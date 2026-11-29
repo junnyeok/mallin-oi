@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
-import { hasSecondFactor, hasNativeSecondFactor, restoreSecondFactor, usesEmailMfa, sessionAllowsAccess, mfaEnabled, safeMfaReturn } from '../assets/js/modules/mfa-session.js';
+import { hasSecondFactor, hasNativeSecondFactor, restoreSecondFactor, usesEmailMfa, sessionAllowsAccess, mfaEnabled, safeMfaReturn, sessionClaims } from '../assets/js/modules/mfa-session.js';
 
 const claims = (aal, sub = 'member') => ({
   access_token: 'test.' + Buffer.from(JSON.stringify({ aal, sub, session_id: 'session' })).toString('base64url') + '.test',
@@ -39,6 +39,116 @@ test('post-verification destinations stay on site and discard callback credentia
   }
   assert.equal(safeMfaReturn('/account/reset-password.html?app=calendar&code=secret#access_token=secret', base, '/'), '/account/reset-password.html?app=calendar');
   assert.equal(safeMfaReturn('/post.html?id=4#comments', base, '/'), '/post.html?id=4#comments');
+});
+
+const startupSource = (await readFile(new URL('../assets/js/main.js', import.meta.url), 'utf8'))
+  .replace(/\bimport\(/g, 'mockModule(');
+
+function startupFixture(page, routePendingSecondFactor, loginForm = null) {
+  const calls = [];
+  const auth = {
+    routePendingSecondFactor,
+    initAuthUI() {},
+    updateAuthUI() {},
+  };
+  const mockModule = async specifier => {
+    if (specifier.split('?')[0].endsWith('/auth-store.js')) return auth;
+    return new Proxy({}, {
+      get: (_, method) => method === 'then' ? undefined : () => { calls.push(method); },
+    });
+  };
+  const start = runInNewContext(startupSource + "\n() => runSafe('startup', initApp)", {
+    mockModule, URLSearchParams,
+    console: { error() {} },
+    sessionStorage: { getItem: () => null },
+    window: { location: new URL('https://mallin-oi.com/' + page + '.html') },
+    document: {
+      readyState: 'loading',
+      addEventListener() {},
+      body: { dataset: { page } },
+      querySelector: () => null,
+      getElementById: id => id === 'loginForm' ? loginForm : null,
+      documentElement: { classList: { contains: () => false } },
+    },
+  });
+  return { calls, start: start() };
+}
+
+test('home controls and login form start while MFA recovery is pending', async () => {
+  let finish;
+  const pendingRoute = new Promise(resolve => { finish = resolve; });
+  const home = startupFixture('home', () => pendingRoute);
+  const login = startupFixture('login', () => pendingRoute);
+
+  await new Promise(setImmediate);
+  finish(false);
+  assert.ok(home.calls.includes('initLayoutIncludes'));
+  assert.ok(home.calls.includes('initScrollButtons'));
+  assert.ok(home.calls.includes('initPickleStatus'));
+  assert.ok(login.calls.includes('initLogin'));
+  await Promise.all([home.start, login.start]);
+});
+
+test('a rejected MFA recovery leaves home controls and the login form usable', async () => {
+  const failRecovery = async () => { throw new Error('auth connection unavailable'); };
+  const home = startupFixture('home', failRecovery);
+  const login = startupFixture('login', failRecovery);
+
+  await Promise.all([home.start, login.start]);
+  await new Promise(setImmediate);
+  assert.ok(home.calls.includes('initScrollButtons'));
+  assert.ok(home.calls.includes('initPickleStatus'));
+  assert.ok(login.calls.includes('initLogin'));
+});
+
+test('public controls mount while protected page initialization still waits for MFA routing', async () => {
+  for (const redirected of [true, false]) {
+    let finish;
+    const pendingRoute = new Promise(resolve => { finish = resolve; });
+    const page = startupFixture('write', () => pendingRoute);
+
+    await new Promise(setImmediate);
+    finish(redirected);
+    assert.ok(page.calls.includes('initScrollButtons'));
+    assert.equal(page.calls.includes('initWrite'), false);
+    await page.start;
+    assert.equal(page.calls.includes('initWrite'), !redirected);
+  }
+});
+
+const authSource = (await readFile(new URL('../assets/js/modules/auth-store.js', import.meta.url), 'utf8'))
+  .replace(/^import[\s\S]*?from '[^']+';\n/gm, '').replace(/^export /gm, '');
+
+test('startup MFA routing does not interrupt an email login submitted during recovery', async () => {
+  for (const submitted of [true, false]) {
+    let finish;
+    const sessionReady = new Promise(resolve => { finish = resolve; });
+    const navigations = [];
+    const location = new URL('https://mallin-oi.com/login.html?redirect=/post.html');
+    location.replace = href => navigations.push(href);
+    const form = { dataset: {} };
+    const getLoginForm = selector => ['loginForm', '#loginForm'].includes(selector) ? form : null;
+    const route = runInNewContext(authSource + '\nroutePendingSecondFactor', {
+      location, URL, URLSearchParams,
+      window: { location, addEventListener() {} },
+      document: {
+        body: { dataset: { page: 'login' } },
+        documentElement: { classList: { contains: () => false } },
+        getElementById: getLoginForm,
+        querySelector: getLoginForm,
+      },
+      sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      supabase: { auth: { getSession: () => sessionReady } },
+      restoreSecondFactor, safeMfaReturn, sessionAllowsAccess, sessionClaims, usesEmailMfa,
+    });
+
+    const login = startupFixture('login', route, form);
+    await new Promise(setImmediate);
+    if (submitted) form.dataset.loginSubmitted = 'true';
+    finish({ data: { session: claims('aal1') }, error: null });
+    await login.start;
+    assert.deepEqual(navigations, submitted ? [] : ['/account/mfa.html']);
+  }
 });
 
 const loginSource = (await readFile(new URL('../assets/js/modules/login.js', import.meta.url), 'utf8'))
@@ -326,4 +436,48 @@ test('email routing requires the password session confirmed by the server and ne
   assert.equal(hasSecondFactor(one),true);
   assert.equal(hasSecondFactor(member('other','password','aal2')),false);
   assert.equal(hasSecondFactor({...one,user:{...one.user,email:'changed@example.test'}}),false);
+});
+
+
+test('the auth network deadline aborts the underlying request and leaves other Supabase loads alone', async () => {
+  const clientSource = (await readFile(new URL('../assets/js/modules/supabase-client.js', import.meta.url), 'utf8'))
+    .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
+  const timers = new Map();
+  const requests = [];
+  const boundedFetch = runInNewContext(clientSource + '\nfetchSupabase', {
+    URL, Request, AbortController, createClient: () => ({}),
+    setTimeout(callback, delay) {
+      assert.equal(delay, 12_000);
+      timers.set(callback, callback);
+      return callback;
+    },
+    clearTimeout: timer => timers.delete(timer),
+    fetch: async (input, options) => {
+      const signal = options?.signal;
+      requests.push(signal);
+      if (!String(input).includes('/auth/v1/token')) return new Response('ready');
+      return new Promise((_, reject) => {
+        if (signal.aborted) reject(signal.reason);
+        else signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    },
+  });
+  const host = 'https://tfztkeihdqkfzwpilyky.supabase.co';
+  const caller = new AbortController();
+  assert.equal(await (await boundedFetch(host + '/storage/v1/test', { signal: caller.signal })).text(), 'ready');
+  assert.equal(requests[0], caller.signal);
+  assert.equal(timers.size, 0);
+
+  const refresh = boundedFetch(host + '/auth/v1/token?grant_type=refresh_token');
+  assert.equal(timers.size, 1);
+  timers.keys().next().value();
+  await assert.rejects(refresh, { name: 'AbortError' });
+  assert.ok(requests[1].aborted);
+  assert.equal(timers.size, 0);
+
+  const login = boundedFetch(host + '/auth/v1/token?grant_type=password', { signal: caller.signal });
+  const cancel = new Error('cancelled');
+  caller.abort(cancel);
+  await assert.rejects(login, error => error === cancel);
+  assert.equal(timers.size, 0);
 });

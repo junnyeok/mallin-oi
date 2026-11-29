@@ -64,7 +64,6 @@ async function initPageModules() {
     if (isCurrentPage()) await module[method]();
   }, () => { if (isCurrentPage()) fallback?.(); });
 
-  void init('./modules/scroll-buttons.js', 'initScrollButtons');
   if (page.startsWith('calendar-') && !document.documentElement.classList.contains('is-calendar-app-mode')) {
     void init('./modules/calendar-app-download-popup.js', 'initCalendarAppDownloadPopup');
   }
@@ -165,6 +164,11 @@ async function initPageModules() {
   }
 }
 
+function initPublicPageControls() {
+  void initFeature('./modules/scroll-buttons.js', 'initScrollButtons');
+  return getPageName() === 'login' ? initPageModules() : null;
+}
+
 async function initWebsiteFeatures(layoutReady, authStore, pageReady) {
   // Ordinary documents already loaded these links from HTML. Only an update needs fresh URLs.
   const refreshAssets = new URLSearchParams(window.location.search).has('_updated');
@@ -193,7 +197,7 @@ async function initWebsiteFeatures(layoutReady, authStore, pageReady) {
           if (version) applyVersionToStaticLinks(version.withAssetVersion);
         }
         void initSocialAuthControls();
-        const loginReady = getPageName() === 'login' ? initPageModules() : null;
+        const loginReady = initPublicPageControls();
         const layout = await layoutReady;
         await layout?.refreshLayoutState();
         await authStore.updateAuthUI();
@@ -214,7 +218,6 @@ async function initWebsiteFeatures(layoutReady, authStore, pageReady) {
   });
 
   void initFeature('./modules/notifications.js', 'initNotifications');
-  void initFeature('./modules/pickle-status.js', 'initPickleStatus');
   void initFeature('./modules/site-stats.js', 'initSiteStats');
   // Keep audio and the two popups in order without holding up page content.
   await navigationReady;
@@ -243,10 +246,18 @@ async function initApp() {
       return layout;
     });
   });
+  void layoutReady.then(layout => {
+    if (layout) void initFeature('./modules/pickle-status.js', 'initPickleStatus');
+  });
   void initSocialAuthControls();
+  const pageRoot = document.querySelector('main');
   const refreshAssets = new URLSearchParams(window.location.search).has('_updated');
+  let loginReady;
   const [calendarMode, authStore] = await Promise.all([
-    modeReady,
+    modeReady.then(mode => {
+      loginReady = initPublicPageControls();
+      return mode;
+    }),
     refreshAssets ? loadModule('./modules/auth-store.js') : import('./modules/auth-store.js'),
   ]);
 
@@ -267,8 +278,9 @@ async function initApp() {
   });
   if (hasAndroidPushFragment) await pushSetup;
 
-  if (await authStore.routePendingSecondFactor()) return;
-  const loginReady = getPageName() === 'login' ? initPageModules() : null;
+  const canResumePendingSignIn = () => pageRoot?.isConnected !== false &&
+    document.getElementById('loginForm')?.dataset.loginSubmitted !== 'true';
+  if (await authStore.routePendingSecondFactor({ canRedirect: canResumePendingSignIn })) return;
   await runSafe('auth session recovery', authStore.initAuthUI);
   if (!calendarMode) {
     void runSafe('native push', async () => {

@@ -11,6 +11,37 @@ const SUPABASE_PUBLISHABLE_KEY =
 export const SUPABASE_AUTH_STORAGE_KEY = 'sb-tfztkeihdqkfzwpilyky-auth-token';
 
 const SUPABASE_SINGLETON_KEY = '__mallinSupabaseClient';
+const AUTH_REQUEST_TIMEOUT_MS = 12_000;
+const MFA_STATUS_PATHS = new Set([
+  '/rest/v1/rpc/require_account_mfa',
+  '/rest/v1/rpc/verified_account_session',
+]);
+
+async function fetchSupabase(input, init) {
+  const request = input instanceof Request ? input : null;
+  const url = new URL(request ? request.url : input, SUPABASE_URL);
+  if (url.origin !== SUPABASE_URL ||
+      !(url.pathname.startsWith('/auth/v1/') || MFA_STATUS_PATHS.has(url.pathname))) {
+    return fetch(input, init);
+  }
+
+  const caller = init?.signal ?? request?.signal;
+  const controller = new AbortController();
+  const forwardAbort = () => controller.abort(caller.reason);
+  if (caller?.aborted) forwardAbort();
+  else caller?.addEventListener('abort', forwardAbort, { once: true });
+  const timer = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(input, { ...init, signal: controller.signal });
+    // These responses are small. Keep the deadline active until the body arrives.
+    await response.clone().arrayBuffer();
+    return response;
+  } finally {
+    clearTimeout(timer);
+    caller?.removeEventListener('abort', forwardAbort);
+  }
+}
 
 const memoryStorage = new Map();
 const pendingRemovals = new Set();
@@ -124,6 +155,7 @@ export async function checkPasswordWithoutReplacingSession(user, password) {
 
 function createSupabaseSingleton() {
   return createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    global: { fetch: fetchSupabase },
     auth: {
       persistSession: true,
       autoRefreshToken: true,

@@ -274,8 +274,9 @@ export function beginSecondFactor(destination, session) {
 }
 
 // Recover an unfinished login even on a direct URL, reload or email confirmation.
-export async function routePendingSecondFactor() {
+export async function routePendingSecondFactor({ canRedirect = () => true } = {}) {
   const { data, error } = await supabase.auth.getSession();
+  if (!canRedirect()) return false;
   const session = error ? readStoredAuthSession() : data.session;
   if (!session) return false;
   const recovery = isResetPasswordPage() && usesEmailMfa(session.user) &&
@@ -286,9 +287,10 @@ export async function routePendingSecondFactor() {
   if (sessionAllowsAccess(session)) {
     // A member can enable protection on a different device while this token is still valid.
     const { error: gateError } = await supabase.rpc('require_account_mfa');
-    if (gateError?.message !== 'MFA_REQUIRED') return false;
+    if (gateError?.message !== 'MFA_REQUIRED' || !canRedirect()) return false;
     await supabase.auth.refreshSession();
   } else if (await restoreSecondFactor(session, supabase)) return false;
+  if (!canRedirect()) return false;
   const destination = ['login', 'signup'].includes(page)
     ? new URLSearchParams(location.search).get('redirect') || consumeRedirect()
     : location.href;

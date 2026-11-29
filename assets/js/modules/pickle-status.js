@@ -1,6 +1,7 @@
 // assets/js/modules/pickle-status.js
-import { supabase } from './supabase-client.js';
-import { getCurrentUser, showLoginRequiredPopup } from './auth-store.js';
+
+const PICKLE_LOAD_TIMEOUT_MS = 8000;
+let panelRevision = 0;
 
 function $(id) {
   return document.getElementById(id);
@@ -45,6 +46,7 @@ function getTodayPicklePopupStats(entries = []) {
 }
 
 async function loadMyPickleStatus(userId) {
+  const { supabase } = await import('./supabase-client.js');
   const [
     { data: profileRow, error: profileError },
     { data: ledgerRows, error: ledgerError },
@@ -71,7 +73,17 @@ async function loadMyPickleStatus(userId) {
   };
 }
 
+async function loadCurrentPickleStatus() {
+  const { getCurrentUser, showLoginRequiredPopup } = await import('./auth-store.js');
+  const user = await getCurrentUser();
+  return {
+    status: user?.id ? await loadMyPickleStatus(user.id) : null,
+    showLoginRequiredPopup,
+  };
+}
+
 function closePicklePanel() {
+  panelRevision += 1;
   const btn = $('pickleBtn');
   const panel = $('picklePanel');
 
@@ -156,34 +168,20 @@ function bindGlobalPanelEvents() {
   });
 }
 
-export async function refreshPickleStatus({ keepPanelOpen = false } = {}) {
-  const menu = $('pickleMenu');
-  const btn = $('pickleBtn');
+async function refreshPickleStatus() {
+  const revision = panelRevision;
+  const { status } = await loadCurrentPickleStatus();
+  if (revision !== panelRevision) return;
 
-  if (!menu || !btn) return;
-
-  menu.hidden = false;
-
-  const user = await getCurrentUser();
-
-  if (!user?.id) {
+  if (!status) {
     renderLoggedOutState();
     return;
   }
 
-  try {
-    const status = await loadMyPickleStatus(user.id);
-    renderPickleStatus(status);
-
-    if (keepPanelOpen) {
-      openPicklePanel();
-    }
-  } catch (error) {
-    console.error('[pickle-status] refresh failed:', error);
-  }
+  renderPickleStatus(status);
 }
 
-export async function initPickleStatus() {
+export function initPickleStatus() {
   const menu = $('pickleMenu');
   const btn = $('pickleBtn');
   const panel = $('picklePanel');
@@ -193,59 +191,64 @@ export async function initPickleStatus() {
   menu.hidden = false;
   bindGlobalPanelEvents();
 
-  if (initialized) {
-    await refreshPickleStatus({ keepPanelOpen: !panel.hidden });
-    return;
-  }
+  if (initialized) return;
 
   initialized = true;
 
   btn.addEventListener('click', async (event) => {
     event.preventDefault();
 
-    const user = await getCurrentUser();
-
-    if (!user?.id) {
-      showLoginRequiredPopup({
-        title: '로그인이 필요해',
-        message: '피클 현황은 로그인 후 확인할 수 있어.',
-      });
+    if (!panel.hidden) {
+      closePicklePanel();
       return;
     }
+    if (btn.disabled) return;
 
-    if (panel.hidden) {
-      await refreshPickleStatus({ keepPanelOpen: true });
-      return;
+    const revision = panelRevision;
+    btn.disabled = true;
+    let timeout;
+    try {
+      const { status, showLoginRequiredPopup } = await Promise.race([
+        loadCurrentPickleStatus(),
+        new Promise((_, reject) => {
+          timeout = window.setTimeout(() => reject(new Error('Pickle load timed out')), PICKLE_LOAD_TIMEOUT_MS);
+        }),
+      ]);
+      if (revision !== panelRevision) return;
+      if (!status) {
+        renderLoggedOutState();
+        showLoginRequiredPopup({
+          title: '로그인이 필요해',
+          message: '피클 현황은 로그인 후 확인할 수 있어.',
+        });
+        return;
+      }
+      renderPickleStatus(status);
+      openPicklePanel();
+    } catch (error) {
+      if (revision !== panelRevision) return;
+      console.error('[pickle-status] open failed:', error);
+      window.alert('피클 현황을 불러오지 못했어요. 잠시 후 다시 눌러 주세요.');
+    } finally {
+      window.clearTimeout(timeout);
+      btn.disabled = false;
     }
-
-    closePicklePanel();
   });
 
-  window.addEventListener('focus', () => {
-    refreshPickleStatus({ keepPanelOpen: !panel.hidden }).catch((error) => {
-      console.error('[pickle-status] focus refresh failed:', error);
+  function refreshOpenPanel() {
+    if (panel.hidden) return;
+    void refreshPickleStatus().catch((error) => {
+      console.error('[pickle-status] refresh failed:', error);
     });
-  });
+  }
 
+  window.addEventListener('focus', refreshOpenPanel);
   window.addEventListener('auth-changed', () => {
-    refreshPickleStatus({ keepPanelOpen: false }).catch((error) => {
-      console.error('[pickle-status] auth refresh failed:', error);
-    });
+    panelRevision += 1;
+    refreshOpenPanel();
   });
-
-  window.addEventListener('pickle-balance-changed', () => {
-    refreshPickleStatus({ keepPanelOpen: !panel.hidden }).catch((error) => {
-      console.error('[pickle-status] reward refresh failed:', error);
-    });
-  });
-
+  window.addEventListener('pickle-balance-changed', refreshOpenPanel);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) return;
-
-    refreshPickleStatus({ keepPanelOpen: !panel.hidden }).catch((error) => {
-      console.error('[pickle-status] visibility refresh failed:', error);
-    });
+    if (!document.hidden) refreshOpenPanel();
   });
-
-  await refreshPickleStatus({ keepPanelOpen: false });
 }

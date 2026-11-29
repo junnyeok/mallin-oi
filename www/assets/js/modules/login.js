@@ -165,6 +165,7 @@ export function initLogin() {
 
   if (hasEmailConfirmationParams()) {
     supabase.auth.getSession().then(({ data }) => {
+      if (form.isConnected === false || form.dataset.loginSubmitted === 'true') return;
       if (usesEmailMfa(data?.session?.user) && !sessionClaims(data.session).amr?.some(p => p.method === 'password')) {
         setMsg(msg, '이메일 확인이 끝났어. 가입한 비밀번호로 로그인해줘.', 'green');
         idInput.value = data.session.user.email || '';
@@ -230,6 +231,7 @@ export function initLogin() {
     }
 
     hideResend();
+    form.dataset.loginSubmitted = 'true';
     submitButton.disabled = true;
     setMsg(msg, '로그인 중...', 'var(--color-text-sub)');
 
