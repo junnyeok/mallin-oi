@@ -81,30 +81,12 @@ enum OfflineSaveError: LocalizedError {
 }
 
 enum PublicPostService {
-    private static let url = URL(string: "https://tfztkeihdqkfzwpilyky.supabase.co/rest/v1/rpc/get_post_detail")!
-    // This is the same public anon key used by the website; RLS and the RPC enforce access.
-    private static let publicKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRmenRrZWloZHFrZnp3cGlseWt5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI4NDYxNjgsImV4cCI6MjA4ODQyMjE2OH0.40iiWIFS_WOcPYgbs09Me7LUXGShODO91RnQOT3SHdQ"
-
     static func load(id: Int64) async throws -> OfflineArticle {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 12
-        configuration.timeoutIntervalForResource = 18
-        let session = URLSession(configuration: configuration)
-        defer { session.finishTasksAndInvalidate() }
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(publicKey, forHTTPHeaderField: "apikey")
-        request.setValue("Bearer \(publicKey)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
+        let requestBody = try JSONSerialization.data(withJSONObject: [
             "p_post_id": id,
             "p_secret_password": NSNull(),
         ])
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse,
-              http.url == url, http.statusCode == 200 else {
-            throw URLError(.badServerResponse)
-        }
+        let data = try await SitePublicRPC.call("get_post_detail", body: requestBody)
         let rows = try JSONDecoder().decode([PostResponse].self, from: data)
         guard let row = rows.first, row.id == id, !row.isPrivate, row.isUnlocked else {
             throw OfflineSaveError.unavailable

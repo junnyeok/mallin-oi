@@ -27,10 +27,8 @@ final class OfflineArticles extends SQLiteOpenHelper {
     private static final Pattern ARTICLE_URL =
         Pattern.compile("https://mallin-oi\\.com/post\\.html\\?id=([0-9]{1,19})");
     private static final Pattern HTML_TAG = Pattern.compile("<[a-z][a-z0-9]*\\b[^>]*>", Pattern.CASE_INSENSITIVE);
-    // This is the same public anonymous key used by the website. No session or private key is used.
-    private static final String PUBLISHABLE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRmenRrZWloZHFrZnp3cGlseWt5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI4NDYxNjgsImV4cCI6MjA4ODQyMjE2OH0.40iiWIFS_WOcPYgbs09Me7LUXGShODO91RnQOT3SHdQ";
     private static final String POST_ENDPOINT =
-        "https://tfztkeihdqkfzwpilyky.supabase.co/rest/v1/rpc/get_post_detail"
+        SiteBackend.REST_URL + "/rpc/get_post_detail"
         + "?select=id,title,body,is_private&is_private=eq.false&is_unlocked=eq.true";
     private static final int MAX_RESPONSE_BYTES = 1_048_576;
 
@@ -84,8 +82,8 @@ final class OfflineArticles extends SQLiteOpenHelper {
             connection.setReadTimeout(7000);
             connection.setRequestProperty("Content-Type", "application/json");
             connection.setRequestProperty("Accept", "application/json");
-            connection.setRequestProperty("apikey", PUBLISHABLE_KEY);
-            connection.setRequestProperty("Authorization", "Bearer " + PUBLISHABLE_KEY);
+            connection.setRequestProperty("apikey", SiteBackend.PUBLISHABLE_KEY);
+            connection.setRequestProperty("Authorization", "Bearer " + SiteBackend.PUBLISHABLE_KEY);
             connection.setDoOutput(true);
             connection.setFixedLengthStreamingMode(payload.length);
             try (OutputStream output = connection.getOutputStream()) {

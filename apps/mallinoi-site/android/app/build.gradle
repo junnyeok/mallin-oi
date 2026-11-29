@@ -2,6 +2,11 @@ plugins {
     id 'com.android.application'
 }
 
+// Client configuration identifies the Firebase project and contains no server credentials.
+def firebaseValue = { String property, String environment ->
+    providers.gradleProperty(property).orElse(providers.environmentVariable(environment)).getOrElse('')
+}
+
 android {
     namespace 'com.mallinoi.site'
     compileSdk 36
@@ -15,12 +20,17 @@ android {
         applicationId 'com.mallinoi.site'
         minSdk 24
         targetSdk 36
-        versionCode 9
-        versionName '1.0.7'
+        versionCode 10
+        versionName '1.0.9'
+        resValue 'string', 'google_app_id', firebaseValue('mallinoiFirebaseAppId', 'MALLINOI_FIREBASE_APP_ID')
+        resValue 'string', 'project_id', firebaseValue('mallinoiFirebaseProjectId', 'MALLINOI_FIREBASE_PROJECT_ID')
+        resValue 'string', 'gcm_defaultSenderId', firebaseValue('mallinoiFirebaseSenderId', 'MALLINOI_FIREBASE_SENDER_ID')
+        resValue 'string', 'google_api_key', firebaseValue('mallinoiFirebaseApiKey', 'MALLINOI_FIREBASE_API_KEY')
     }
 }
 
 dependencies {
+    implementation 'com.google.firebase:firebase-messaging:26.0.2'
     implementation 'androidx.browser:browser:1.10.0'
     implementation 'com.google.android.play:app-update:2.1.0'
 }

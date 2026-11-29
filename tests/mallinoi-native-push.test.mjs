@@ -1,0 +1,267 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+
+const { PGlite } = await import(process.env.PGLITE_MODULE_PATH || '@electric-sql/pglite');
+const migration = await readFile(
+  new URL('../supabase/migrations/20261129000000_mallinoi_native_push.sql', import.meta.url),
+  'utf8',
+);
+
+const id = (suffix) => `00000000-0000-4000-8000-${String(suffix).padStart(12, '0')}`;
+const owner = id(1);
+const secondUser = id(2);
+const ownerSession = id(11);
+const secondSession = id(12);
+const iosDevice = id(21);
+const androidDevice = id(22);
+const installationSecret = 'a'.repeat(64);
+const iosToken = 'a1'.repeat(32);
+const androidToken = 'abc123:ABC_123abc-123xyz';
+
+async function database(t) {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(`
+    create role anon;
+    create role authenticated;
+    create role service_role;
+    create schema auth;
+    create table auth.users (id uuid primary key);
+    create table auth.sessions (
+      id uuid primary key, user_id uuid references auth.users, not_after timestamptz
+    );
+    create function auth.uid() returns uuid language sql stable as $$
+      select nullif(current_setting('test.uid', true), '')::uuid
+    $$;
+    create function auth.jwt() returns jsonb language sql stable as $$
+      select jsonb_build_object('session_id', nullif(current_setting('test.session', true), ''))
+    $$;
+    create function public.require_account_mfa() returns void language plpgsql stable as $$
+    begin
+      if auth.uid() is null or current_setting('test.mfa', true) is distinct from 'verified' then
+        raise exception 'MFA_REQUIRED';
+      end if;
+    end
+    $$;
+    create table public.user_notifications (
+      id bigint generated always as identity primary key,
+      recipient_user_id uuid not null references auth.users,
+      notification_type text not null,
+      post_id bigint,
+      comment_id bigint,
+      title text not null default '개별 알림',
+      message text not null default '잠금 화면에 표시하지 않는 본문',
+      action_url text,
+      is_read boolean not null default false
+    );
+    insert into auth.users values ('${owner}'), ('${secondUser}');
+    insert into auth.sessions (id, user_id) values
+      ('${ownerSession}', '${owner}'), ('${secondSession}', '${secondUser}');
+  `);
+  await db.exec(migration);
+  return db;
+}
+
+async function rpc(db, role, name, args = [], user = owner, session = ownerSession, mfa = 'verified') {
+  await db.query("select set_config('test.uid', $1, false), set_config('test.session', $2, false), set_config('test.mfa', $3, false)", [user, session, mfa]);
+  await db.exec(`set role ${role}`);
+  try {
+    const placeholders = args.map((_, index) => `$${index + 1}`).join(', ');
+    return (await db.query(`select * from public.${name}(${placeholders})`, args)).rows;
+  } finally {
+    await db.exec('reset role');
+  }
+}
+
+function beginArgs(device, code, platform = 'ios', token = iosToken) {
+  return [device, installationSecret, code, platform, token, 'production'];
+}
+
+async function registerIOS(db, device = iosDevice, token = iosToken) {
+  const code = id(31);
+  await rpc(db, 'anon', 'begin_mallinoi_push_pairing', beginArgs(device, code, 'ios', token));
+  await rpc(db, 'authenticated', 'claim_mallinoi_push_device', [code]);
+}
+
+test('pairs installations with the verified account and rejects replay or cross-platform claims', async (t) => {
+  const db = await database(t);
+  const begin = 'begin_mallinoi_push_pairing';
+  const claim = 'claim_mallinoi_push_device';
+  const stage = 'stage_android_mallinoi_push_pairing';
+  const complete = 'complete_android_mallinoi_push_pairing';
+  const linked = 'is_mallinoi_push_device_linked';
+  const iosCode = id(31);
+  const androidCode = id(32);
+
+  await rpc(db, 'anon', begin, beginArgs(iosDevice, iosCode));
+  await rpc(db, 'anon', begin, beginArgs(iosDevice, iosCode));
+  assert.equal((await rpc(db, 'authenticated', linked, [iosDevice]))[0][linked], false);
+  await assert.rejects(rpc(db, 'authenticated', claim, [iosCode], owner, ownerSession, 'pending'), /MFA_REQUIRED/);
+  await assert.rejects(rpc(db, 'authenticated', stage, [iosCode]), /PUSH_PAIRING_UNAVAILABLE/);
+  assert.equal((await rpc(db, 'authenticated', claim, [iosCode]))[0][claim], iosDevice);
+  assert.equal((await rpc(db, 'authenticated', linked, [iosDevice]))[0][linked], true);
+  await assert.rejects(rpc(db, 'authenticated', claim, [iosCode]), /PUSH_PAIRING_UNAVAILABLE/);
+  await assert.rejects(rpc(db, 'anon', begin, beginArgs(iosDevice, iosCode)), /PUSH_PAIRING_UNAVAILABLE/);
+  await assert.rejects(rpc(db, 'anon', begin, beginArgs(id(23), id(33))), /PUSH_TOKEN_ALREADY_BOUND/);
+  await assert.rejects(
+    rpc(db, 'anon', begin, [iosDevice, 'b'.repeat(64), id(33), 'ios', iosToken, 'production']),
+    /PUSH_INSTALLATION_NOT_AUTHORIZED/,
+  );
+
+  await rpc(db, 'anon', begin, beginArgs(androidDevice, androidCode, 'android', androidToken));
+  await assert.rejects(rpc(db, 'authenticated', claim, [androidCode]), /PUSH_PAIRING_UNAVAILABLE/);
+  const proof = (await rpc(db, 'authenticated', stage, [androidCode]))[0][stage];
+  assert.equal(proof.installation_id, androidDevice);
+  assert.equal(typeof proof.claim_proof, 'string');
+  assert.deepEqual((await rpc(db, 'authenticated', stage, [androidCode]))[0][stage], proof);
+  await assert.rejects(
+    rpc(db, 'authenticated', stage, [androidCode], secondUser, secondSession),
+    /PUSH_PAIRING_ALREADY_STAGED/,
+  );
+  assert.equal((await rpc(db, 'authenticated', linked, [androidDevice]))[0][linked], false);
+  await assert.rejects(
+    rpc(db, 'anon', complete, [androidDevice, installationSecret, androidCode, id(199)]),
+    /PUSH_PAIRING_UNAVAILABLE/,
+  );
+  assert.equal(
+    (await rpc(db, 'anon', complete, [androidDevice, installationSecret, androidCode, proof.claim_proof]))[0][complete],
+    androidDevice,
+  );
+  assert.equal((await rpc(db, 'authenticated', linked, [androidDevice]))[0][linked], true);
+
+  const laterAndroidCode = id(37);
+  await rpc(db, 'anon', begin, beginArgs(androidDevice, laterAndroidCode, 'android', androidToken));
+  const otherProof = (await rpc(db, 'authenticated', stage, [laterAndroidCode], secondUser, secondSession))[0][stage];
+  assert.equal((await rpc(db, 'authenticated', linked, [androidDevice]))[0][linked], true);
+  await db.query('delete from auth.sessions where id = $1', [secondSession]);
+  await assert.rejects(
+    rpc(db, 'anon', complete, [androidDevice, installationSecret, laterAndroidCode, otherProof.claim_proof]),
+    /PUSH_PAIRING_SESSION_EXPIRED/,
+  );
+  assert.equal((await rpc(db, 'authenticated', linked, [androidDevice]))[0][linked], true);
+  const expiresCode = id(39);
+  await rpc(db, 'anon', begin, beginArgs(iosDevice, expiresCode));
+  await db.query("update private.mallinoi_push_pairings set expires_at = now() - interval '1 second' where code = $1", [expiresCode]);
+  await assert.rejects(rpc(db, 'authenticated', claim, [expiresCode]), /PUSH_PAIRING_UNAVAILABLE/);
+  await assert.rejects(rpc(db, 'anon', begin, beginArgs(iosDevice, expiresCode)), /PUSH_PAIRING_UNAVAILABLE/);
+
+  const refresh = 'refresh_mallinoi_push_token';
+  await rpc(db, 'anon', 'disable_mallinoi_push_installation', [androidDevice, installationSecret]);
+  assert.equal((await rpc(db, 'authenticated', linked, [androidDevice]))[0][linked], false);
+  await rpc(db, 'anon', refresh, [androidDevice, installationSecret, androidToken]);
+  assert.equal((await rpc(db, 'authenticated', linked, [androidDevice]))[0][linked], true);
+  await rpc(db, 'authenticated', 'unregister_mallinoi_push_device', [androidDevice]);
+  await assert.rejects(rpc(db, 'anon', refresh, [androidDevice, installationSecret, androidToken]), /PUSH_PAIRING_REQUIRED/);
+  await assert.rejects(rpc(db, 'authenticated', 'claim_mallinoi_push_deliveries'), /permission denied/);
+  await assert.rejects(rpc(db, 'anon', claim, [id(99)]), /permission denied/);
+});
+
+function insertNotification(db, kind, postId = null, commentId = null, actionUrl = null, recipient = owner) {
+  return db.query(`
+    insert into public.user_notifications
+      (recipient_user_id, notification_type, post_id, comment_id, action_url)
+    values ($1, $2, $3, $4, $5) returning id
+  `, [recipient, kind, postId, commentId, actionUrl]);
+}
+
+test('aggregates unread transactional events and leases one delivery per device', async (t) => {
+  const db = await database(t);
+  await registerIOS(db);
+  const claim = () => rpc(db, 'service_role', 'claim_mallinoi_push_deliveries', [100]);
+  const finish = (row, outcome) => rpc(db, 'service_role', 'finish_mallinoi_push_delivery', [row.delivery_id, row.lease_id, outcome]);
+
+  await insertNotification(db, 'post_reaction_like', 7);
+  const firstDeadline = (await db.query('select send_after from private.mallinoi_push_batches')).rows[0].send_after;
+  for (let reaction = 0; reaction < 4; reaction += 1) await insertNotification(db, 'post_reaction_like', 7);
+  assert.deepEqual((await db.query('select send_after from private.mallinoi_push_batches')).rows, [{ send_after: firstDeadline }]);
+  assert.deepEqual(await claim(), []);
+
+  for (const comment of [10, 11, 12]) await insertNotification(db, 'post_comment', 7, comment);
+  await insertNotification(db, 'post_participant_comment', 17, 23);
+  await insertNotification(db, 'post_reaction_dislike', 7);
+  await insertNotification(db, 'post_reaction_like', 18);
+  await insertNotification(db, 'post_reaction_like', 18, null, null, secondUser);
+  await db.query("update public.user_notifications set is_read = true where recipient_user_id = $1 and post_id = 18", [owner]);
+  await insertNotification(db, 'suggestion_reply', null, null, '/suggestion.html?thread=23');
+  await insertNotification(db, 'qna_new', null, null, '//example.invalid/qna.html?thread=23');
+  await insertNotification(db, 'admin_announcement');
+  await insertNotification(db, 'store_new_item');
+  await db.exec("update private.mallinoi_push_batches set send_after = now() - interval '1 second'");
+
+  // A later group is unaffected even while the processor is still waiting on the first.
+  await insertNotification(db, 'post_reaction_like', 7);
+  const notifications = await claim();
+  assert.equal(notifications.length, 6);
+  assert.equal(new Set(notifications.map((row) => row.group_id)).size, 6);
+  assert.ok(notifications.every((row) => row.platform === 'ios' && row.token === iosToken));
+  assert.ok(notifications.every((row) => !row.body.includes('잠금 화면에 표시하지 않는 본문')));
+  const like = notifications.find((row) => row.title.includes('좋아요가 5개'));
+  const comment = notifications.find((row) => row.title.includes('댓글·답글이 3개'));
+  assert.equal(like.path, '/post.html?id=7');
+  assert.equal(comment.path, '/post.html?id=7');
+  assert.ok(notifications.some((row) => row.path === '/post.html?id=17&comment=23'));
+  assert.ok(notifications.some((row) => row.path === '/suggestion.html?thread=23'));
+  assert.ok(notifications.some((row) => row.path === '/notifications.html'));
+  assert.ok(!notifications.some((row) => row.path.includes('18')));
+  assert.deepEqual(await claim(), []);
+
+  const finishName = 'finish_mallinoi_push_delivery';
+  assert.equal((await finish(like, 'retry'))[0][finishName], true);
+  assert.equal((await finish(like, 'sent'))[0][finishName], false);
+  assert.deepEqual(await claim(), []);
+  await db.query("update private.mallinoi_push_deliveries set next_attempt_at = now() - interval '1 second' where id = $1", [like.delivery_id]);
+  const [retry] = await claim();
+  assert.equal(retry.delivery_id, like.delivery_id);
+  assert.notEqual(retry.lease_id, like.lease_id);
+  assert.equal(retry.title, like.title);
+  assert.equal((await finish(retry, 'invalid'))[0][finishName], true);
+  assert.equal((await rpc(db, 'authenticated', 'is_mallinoi_push_device_linked', [iosDevice]))[0].is_mallinoi_push_device_linked, false);
+});
+
+test('does not reissue old deliveries to an installation after account switch', async (t) => {
+  const db = await database(t);
+  await registerIOS(db);
+  await insertNotification(db, 'post_reaction_like', 7);
+  await db.exec("update private.mallinoi_push_batches set send_after = now() - interval '1 second'");
+  const [delivery] = await rpc(db, 'service_role', 'claim_mallinoi_push_deliveries');
+  assert.ok(delivery);
+
+  const newCode = id(42);
+  await rpc(db, 'anon', 'begin_mallinoi_push_pairing', beginArgs(iosDevice, newCode));
+  await rpc(db, 'authenticated', 'claim_mallinoi_push_device', [newCode], secondUser, secondSession);
+  await db.exec("update private.mallinoi_push_deliveries set lease_until = now() - interval '1 second'");
+  assert.deepEqual(await rpc(db, 'service_role', 'claim_mallinoi_push_deliveries'), []);
+  await rpc(db, 'service_role', 'finish_mallinoi_push_delivery', [delivery.delivery_id, delivery.lease_id, 'invalid']);
+  await insertNotification(db, 'post_reaction_like', 8, null, null, secondUser);
+  await db.exec("update private.mallinoi_push_batches set send_after = now() - interval '1 second'");
+  const [newRecipient] = await rpc(db, 'service_role', 'claim_mallinoi_push_deliveries');
+  assert.equal(newRecipient.path, '/post.html?id=8');
+});
+
+test('fans out to both platforms and expires stale work', async (t) => {
+  const db = await database(t);
+  await registerIOS(db);
+  const code = id(34);
+  const stage = 'stage_android_mallinoi_push_pairing';
+  await rpc(db, 'anon', 'begin_mallinoi_push_pairing', beginArgs(androidDevice, code, 'android', androidToken));
+  const proof = (await rpc(db, 'authenticated', stage, [code]))[0][stage];
+  await rpc(db, 'anon', 'complete_android_mallinoi_push_pairing', [
+    androidDevice, installationSecret, code, proof.claim_proof,
+  ]);
+  await insertNotification(db, 'post_reaction_like', 7);
+  await db.exec("update private.mallinoi_push_batches set send_after = now() - interval '1 second'");
+  const initial = await rpc(db, 'service_role', 'claim_mallinoi_push_deliveries');
+  assert.deepEqual(initial.map((row) => row.platform).sort(), ['android', 'ios']);
+  assert.equal(initial[0].group_id, initial[1].group_id);
+
+  const oldDevice = id(46);
+  await rpc(db, 'anon', 'begin_mallinoi_push_pairing', beginArgs(oldDevice, id(47), 'ios', 'b1'.repeat(32)));
+  await db.query("update private.mallinoi_push_pairings set expires_at = now() - interval '2 days' where installation_id = $1", [oldDevice]);
+  await db.query("update private.mallinoi_push_installations set updated_at = now() - interval '2 days' where id = $1", [oldDevice]);
+  await db.query("update private.mallinoi_push_batches set send_after = now() - interval '3 days' where id = $1", [initial[0].group_id]);
+  assert.deepEqual(await rpc(db, 'service_role', 'claim_mallinoi_push_deliveries'), []);
+  assert.deepEqual((await db.query('select id from private.mallinoi_push_installations where id = $1', [oldDevice])).rows, []);
+  assert.deepEqual((await db.query('select id from private.mallinoi_push_batches')).rows, []);
+  assert.deepEqual((await db.query('select id from private.mallinoi_push_deliveries')).rows, []);
+});

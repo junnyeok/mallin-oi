@@ -6,7 +6,17 @@
     objects = {
         110000000000000000000001 /* Project */ = {
             isa = PBXProject;
-            attributes = { BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2660; };
+            attributes = {
+                BuildIndependentTargetsInParallel = 1;
+                LastUpgradeCheck = 2660;
+                TargetAttributes = {
+                    110000000000000000000002 = {
+                        SystemCapabilities = {
+                            com.apple.Push = { enabled = 1; };
+                        };
+                    };
+                };
+            };
             buildConfigurationList = 110000000000000000000010;
             developmentRegion = ko;
             knownRegions = (ko, Base);

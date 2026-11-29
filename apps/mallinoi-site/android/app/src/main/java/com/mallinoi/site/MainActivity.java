@@ -14,50 +14,113 @@ public final class MainActivity extends Activity {
     static final Uri HOME = Uri.parse("https://mallin-oi.com/");
     private static final Uri PROFILE = Uri.withAppendedPath(HOME, "profile.html");
     private SiteAppUpdate appUpdate;
+    private SitePushRegistration pushRegistration;
+    private Uri pendingDestination;
+    private boolean askingPermission;
+    private boolean permissionAskedThisLaunch;
+    private boolean launcherResumed;
+    private boolean updateResumed;
+    private int browserRequest;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.site_launcher);
-        boolean opensProfile = isProfileLink(getIntent());
+        pushRegistration = new SitePushRegistration(this);
+        if (savedInstanceState != null) {
+            askingPermission = savedInstanceState.getBoolean("asking_permission");
+            permissionAskedThisLaunch = savedInstanceState.getBoolean("permission_asked_this_launch");
+        }
         boolean firstLaunch = savedInstanceState == null;
-        appUpdate = new SiteAppUpdate(this, firstLaunch && !opensProfile, () -> openSite(HOME));
+        if (firstLaunch) pendingDestination = destinationFrom(getIntent());
+        appUpdate = new SiteAppUpdate(this, firstLaunch && pendingDestination == null,
+            () -> openSite(HOME, true));
         findViewById(R.id.open_site).setOnClickListener(view -> {
             appUpdate.leaveLauncher();
-            openSite(HOME);
+            openSite(HOME, true);
         });
         findViewById(R.id.open_offline_articles).setOnClickListener(view -> {
+            browserRequest++;
             appUpdate.leaveLauncher();
             startActivity(new Intent(this, OfflineArticlesActivity.class));
         });
-        if (firstLaunch && opensProfile) openSite(PROFILE);
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (isProfileLink(intent)) {
-            appUpdate.leaveLauncher();
-            openSite(PROFILE);
+        Uri destination = destinationFrom(intent);
+        if (destination != null) {
+            pendingDestination = destination;
+            if (launcherResumed && !askingPermission) openPendingDestination();
         }
     }
 
-    private static boolean isProfileLink(Intent intent) {
-        return Intent.ACTION_VIEW.equals(intent.getAction())
-            && "mallinoisite://profile".equals(intent.getDataString());
+    private static Uri destinationFrom(Intent intent) {
+        if (Intent.ACTION_VIEW.equals(intent.getAction()) && "mallinoisite://profile".equals(intent.getDataString())) {
+            return PROFILE;
+        }
+        if (SiteMessagingService.OPEN_NOTIFICATION.equals(intent.getAction())) {
+            String path = SiteNotificationRoute.trustedPath(intent.getStringExtra(SiteMessagingService.NOTIFICATION_PATH));
+            return Uri.parse("https://" + HOME.getHost() + path);
+        }
+        return null;
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        appUpdate.onResume();
+        launcherResumed = true;
+        if (askingPermission || isFinishing()) return;
+        if (!permissionAskedThisLaunch && pushRegistration.requestFirstPermission(this)) {
+            permissionAskedThisLaunch = true;
+            askingPermission = true;
+            return;
+        }
+        resumeLauncher();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != SitePushRegistration.PERMISSION_REQUEST) return;
+        askingPermission = false;
+        if (grantResults.length > 0) pushRegistration.recordPermissionDecision();
+        if (launcherResumed && !isFinishing()) resumeLauncher();
+    }
+
+    private void resumeLauncher() {
+        if (updateResumed) return;
+        updateResumed = true;
+        pushRegistration.syncPermission();
+        if (pendingDestination != null) {
+            openPendingDestination();
+        } else {
+            appUpdate.onResume();
+        }
+    }
+
+    private void openPendingDestination() {
+        Uri destination = pendingDestination;
+        pendingDestination = null;
+        appUpdate.leaveLauncher();
+        openSite(destination, false);
     }
 
     @Override
     protected void onPause() {
+        launcherResumed = false;
+        updateResumed = false;
         appUpdate.onPause();
         super.onPause();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        state.putBoolean("asking_permission", askingPermission);
+        state.putBoolean("permission_asked_this_launch", permissionAskedThisLaunch);
+        super.onSaveInstanceState(state);
     }
 
     @Override
@@ -66,14 +129,27 @@ public final class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    private void openSite(Uri destination) {
-        View error = findViewById(R.id.browser_error);
-        error.setVisibility(View.GONE);
-        try {
-            openInBrowser(this, destination);
-        } catch (ActivityNotFoundException unavailable) {
-            error.setVisibility(View.VISIBLE);
+    private void openSite(Uri destination, boolean offerPairing) {
+        int currentRequest = ++browserRequest;
+        if (offerPairing) {
+            pushRegistration.prepareBrowserUri(destination, uri -> launchSite(uri, currentRequest));
+        } else {
+            launchSite(destination, currentRequest);
         }
+    }
+
+    private void launchSite(Uri destination, int request) {
+        SiteApplication app = (SiteApplication) getApplication();
+        app.whenBrowserReady(() -> {
+            if (request != browserRequest || !launcherResumed || isFinishing() || isDestroyed()) return;
+            View error = findViewById(R.id.browser_error);
+            error.setVisibility(View.GONE);
+            try {
+                openInBrowser(this, destination);
+            } catch (ActivityNotFoundException unavailable) {
+                error.setVisibility(View.VISIBLE);
+            }
+        });
     }
 
     static void openInBrowser(Activity activity, Uri destination) {
@@ -83,7 +159,8 @@ public final class MainActivity extends Activity {
             new Intent(activity, SaveOfflineArticleActivity.class), mutableFlag);
         PendingIntent library = PendingIntent.getActivity(activity, 1,
             new Intent(activity, OfflineArticlesActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        CustomTabsIntent tab = new CustomTabsIntent.Builder()
+        SiteApplication app = (SiteApplication) activity.getApplication();
+        CustomTabsIntent tab = new CustomTabsIntent.Builder(app.browserSession())
             .setUrlBarHidingEnabled(true)
             .addMenuItem(activity.getString(R.string.save_offline_article), save)
             .addMenuItem(activity.getString(R.string.offline_articles), library)

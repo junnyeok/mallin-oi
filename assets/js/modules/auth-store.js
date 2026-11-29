@@ -612,6 +612,17 @@ export function getDisplayName(user) {
 }
 
 export async function signOutUser() {
+  if (window.location.origin === 'https://mallin-oi.com') {
+    try {
+      if (localStorage.getItem('mallin:native-push-binding:v1')) {
+        const disconnect = import('./native-push.js')
+          .then(push => push.disconnectNativePush(supabase));
+        await Promise.race([disconnect, new Promise(resolve => window.setTimeout(resolve, 1_000))]);
+      }
+    } catch {
+      // Session revocation must still proceed if the device link cannot be reached.
+    }
+  }
   try {
     const { error } = await supabase.auth.signOut();
     if (error) {

@@ -2,10 +2,23 @@ import AuthenticationServices
 import Combine
 import SwiftUI
 import UIKit
+import UserNotifications
 import WebKit
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        UNUserNotificationCenter.current().delegate = SitePushNotifications.shared
+        return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        SitePushNotifications.shared.didRegister(deviceToken)
+    }
+
     func application(
         _ application: UIApplication,
         configurationForConnecting session: UISceneSession,
@@ -30,6 +43,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if connectionOptions.urlContexts.contains(where: { SiteURLs.isProfileLink($0.url) }) {
             controller.openProfile()
         }
+        SitePushNotifications.shared.attach(
+            open: { [weak controller] url in controller?.openPushDestination(url) },
+            changed: { [weak controller] in controller?.announcePushStateChange() },
+            launchResponse: connectionOptions.notificationResponse
+        )
         let window = UIWindow(windowScene: scene)
         window.rootViewController = controller
         self.window = window
@@ -45,6 +63,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let controller = window?.rootViewController as? SiteViewController else { return }
         controller.siteDidBecomeActive()
         controller.checkForAppUpdate()
+        Task { await SitePushNotifications.shared.refreshAuthorization() }
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {
@@ -68,6 +87,8 @@ final class SiteViewController: UIViewController {
     private var backgroundEnteredAt: ContinuousClock.Instant?
     private var activeNavigation: WKNavigation?
     private var needsHomeRecovery = false
+    private var queuedPushDestination: URL?
+    private var isLoadingPushDestination = false
     private var didRetryTerminatedProcess = false
     private var authentication: (request: String, session: ASWebAuthenticationSession)?
     private var isCheckingForAppUpdate = false
@@ -158,7 +179,11 @@ final class SiteViewController: UIViewController {
 
         guard authentication == nil else { return }
         if shouldStartAtHome || needsHomeRecovery {
-            loadHome()
+            if isLoadingPushDestination {
+                loadSite()
+            } else {
+                loadHome()
+            }
         }
     }
 
@@ -263,6 +288,28 @@ final class SiteViewController: UIViewController {
         if isViewLoaded { loadSite() }
     }
 
+    func openPushDestination(_ url: URL) {
+        backgroundEnteredAt = nil
+        queuedPushDestination = url
+        openQueuedPushDestination()
+    }
+
+    private func openQueuedPushDestination() {
+        guard authentication == nil, let destination = queuedPushDestination else { return }
+        queuedPushDestination = nil
+        isLoadingPushDestination = true
+        retryRequest = URLRequest(url: destination)
+        if isViewLoaded { loadSite() }
+    }
+
+    func announcePushStateChange() {
+        guard isViewLoaded, let url = webView.url, SiteURLs.isSitePage(url) else { return }
+        webView.evaluateJavaScript(
+            "document.dispatchEvent(new Event('mallin:push-state-changed'))",
+            completionHandler: nil
+        )
+    }
+
     private func loadHome() {
         retryRequest = URLRequest(url: SiteURLs.home)
         pageHeaderTop = 0
@@ -339,6 +386,13 @@ final class SiteViewController: UIViewController {
         }
 
         switch action {
+        case "pushState":
+            if queuedPushDestination != nil, authentication == nil {
+                reply(["pairCode": NSNull()], nil)
+                openQueuedPushDestination()
+            } else {
+                Task { reply(await SitePushNotifications.shared.pairingState(), nil) }
+            }
         case "authenticate":
             guard let destination = body["url"] as? String, let url = URL(string: destination),
                   SiteURLs.isAuthenticationURL(url),
@@ -500,6 +554,7 @@ final class SiteViewController: UIViewController {
                 self.authentication = nil
                 guard error == nil, let callback, SiteURLs.completedRequest(from: callback) == request else {
                     reply(nil, "PROVIDER_FAILED")
+                    self.openQueuedPushDestination()
                     return
                 }
                 reply(request, nil)
@@ -596,6 +651,7 @@ extension SiteViewController: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let navigation, navigation === activeNavigation else { return }
         didRetryTerminatedProcess = false
+        isLoadingPushDestination = false
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -616,7 +672,11 @@ extension SiteViewController: WKNavigationDelegate {
             showConnectionNotice()
         } else {
             didRetryTerminatedProcess = true
-            loadHome()
+            if isLoadingPushDestination {
+                loadSite()
+            } else {
+                loadHome()
+            }
         }
     }
 

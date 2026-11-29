@@ -16,6 +16,22 @@ enum SiteURLs {
             .appending(queryItems: [URLQueryItem(name: "id", value: String(id))])
     }
 
+    static func pushDestination(_ path: String) -> URL? {
+        guard path.hasPrefix("/"), !path.hasPrefix("//"), path.utf8.count <= 2_048,
+              var parts = URLComponents(string: path),
+              parts.scheme == nil, parts.host == nil,
+              parts.user == nil, parts.password == nil, parts.port == nil else { return nil }
+
+        switch parts.percentEncodedPath {
+        case "/post.html", "/suggestion.html", "/qna.html", "/store-item.html", "/store.html", "/notifications.html":
+            parts.scheme = "https"
+            parts.host = host
+            return parts.url
+        default:
+            return nil
+        }
+    }
+
     static func isSitePage(_ url: URL) -> Bool {
         url.host?.lowercased() == host && isSecureWebURL(url)
     }

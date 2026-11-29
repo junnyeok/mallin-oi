@@ -12,3 +12,7 @@ verify_enabled = true
 [functions.account-email-mfa]
 # The handler validates each bearer token with Auth.getUser, including asymmetric signing keys.
 verify_jwt = false
+
+[functions.mallinoi-site-push]
+# Only the scheduled worker secret can authorize a request.
+verify_jwt = false

@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">말린오이닷컴</string>
+    <string name="site_notification_channel">말린오이닷컴 알림</string>
     <string name="open_site">말린오이닷컴 열기</string>
     <string name="no_browser">사이트를 열 수 있는 브라우저를 설치한 뒤 다시 시도해 주세요.</string>
     <string name="app_update_title">말린오이닷컴 업데이트</string>

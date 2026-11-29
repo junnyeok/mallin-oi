@@ -251,8 +251,27 @@ async function initApp() {
     if (await initFeature('./modules/calendar-native-widgets.js', 'initCalendarWidgetNavigation')) return;
   }
 
+  const pushSetup = runSafe('native push setup', async () => {
+    if (window.location.origin !== 'https://mallin-oi.com' ||
+        !(window.webkit?.messageHandlers?.mallinoiSite ||
+          window.location.hash.startsWith('#mallinoi-push=') ||
+          sessionStorage.getItem('mallin:android-push-pair:v1'))) return;
+    const push = await loadModule('./modules/native-push.js');
+    push.prepareAndroidPush();
+    return push;
+  });
+  if (window.location.hash.startsWith('#mallinoi-push=')) await pushSetup;
+
   if (await authStore.routePendingSecondFactor()) return;
   await runSafe('auth session recovery', authStore.initAuthUI);
+  if (!calendarMode) {
+    void runSafe('native push', async () => {
+      const push = await pushSetup;
+      if (!push?.nativePushIsRelevant()) return;
+      const { supabase } = await import('./modules/supabase-client.js');
+      push.initNativePush({ supabase, getCurrentSession: authStore.getCurrentSession });
+    });
+  }
 
   const pageReady = initPageModules();
   void initFeature('./modules/mobile-stability.js', 'initMobileStability');
