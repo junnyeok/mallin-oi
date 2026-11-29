@@ -117,6 +117,7 @@ html.is-calendar-app-mode .login-calendar-back-row {
   opacity: 0.9;
 }
 
+.login-btn:disabled,
 .login-resend-btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
@@ -125,7 +126,7 @@ html.is-calendar-app-mode .login-calendar-back-row {
 .login-msg {
   text-align: center;
   font-size: var(--text-small);
-  color: red;
+  color: var(--color-text-sub);
 }
 
 /* ✅ 로그인 버튼 아래 링크(회원가입 / 아이디·비밀번호 찾기)

@@ -126,7 +126,10 @@ async function initPageModules() {
     case 'write':
       return init('./modules/write.js', 'initWrite');
     case 'login':
-      return init('./modules/login.js', 'initLogin');
+      return init('./modules/login.js', 'initLogin', () => {
+        const message = document.getElementById('loginMsg');
+        if (message) message.textContent = '로그인을 준비하지 못했어. 페이지를 새로고침해줘.';
+      });
     case 'signup':
       return init('./modules/signup.js', 'initSignup');
     case 'prev-mypage':
@@ -190,12 +193,13 @@ async function initWebsiteFeatures(layoutReady, authStore, pageReady) {
           if (version) applyVersionToStaticLinks(version.withAssetVersion);
         }
         void initSocialAuthControls();
+        const loginReady = getPageName() === 'login' ? initPageModules() : null;
         const layout = await layoutReady;
         await layout?.refreshLayoutState();
         await authStore.updateAuthUI();
         void initFeature('./modules/refresh-control.js', 'initRefreshControls');
         void initFeature('./modules/service-menu.js', 'initServiceMenu');
-        await initPageModules();
+        await (loginReady ?? initPageModules());
         void initFeature('./modules/mobile-stability.js', 'initMobileStability');
       },
     });
@@ -264,6 +268,7 @@ async function initApp() {
   if (hasAndroidPushFragment) await pushSetup;
 
   if (await authStore.routePendingSecondFactor()) return;
+  const loginReady = getPageName() === 'login' ? initPageModules() : null;
   await runSafe('auth session recovery', authStore.initAuthUI);
   if (!calendarMode) {
     void runSafe('native push', async () => {
@@ -274,7 +279,7 @@ async function initApp() {
     });
   }
 
-  const pageReady = initPageModules();
+  const pageReady = loginReady ?? initPageModules();
   void initFeature('./modules/mobile-stability.js', 'initMobileStability');
   void initFeature('./modules/refresh-control.js', 'initRefreshControls');
   void initFeature('./modules/app-update-popup.js', 'initAppUpdatePopup');

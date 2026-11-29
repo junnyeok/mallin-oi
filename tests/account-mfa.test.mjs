@@ -41,6 +41,104 @@ test('post-verification destinations stay on site and discard callback credentia
   assert.equal(safeMfaReturn('/post.html?id=4#comments', base, '/'), '/post.html?id=4#comments');
 });
 
+const loginSource = (await readFile(new URL('../assets/js/modules/login.js', import.meta.url), 'utf8'))
+  .replace(/^import[\s\S]*?from '[^']+';\n/gm, '').replace(/^export /gm, '');
+
+function passwordLoginFixture(signInWithPassword) {
+  const button = { disabled: true };
+  const password = { value: 'fixture-password' };
+  const message = { textContent: '로그인을 준비하고 있어.', style: {} };
+  let onSubmit;
+  const form = {
+    dataset: {},
+    querySelector: () => button,
+    addEventListener(type, listener) {
+      assert.equal(type, 'submit');
+      assert.equal(button.disabled, true);
+      onSubmit = listener;
+    },
+  };
+  const elements = {
+    loginForm: form,
+    loginId: { value: 'member@example.test' },
+    loginPw: password,
+    loginMsg: message,
+    rememberLogin: { checked: true },
+  };
+  const policies = [], destinations = [];
+  const initLogin = runInNewContext(loginSource + '\ninitLogin', {
+    document: { getElementById: id => elements[id] },
+    window: { location: new URL('https://member.test/login.html?redirect=/post.html') },
+    URL, URLSearchParams,
+    supabase: { auth: { signInWithPassword } },
+    isCalendarAppMode: () => false,
+    saveRedirect() {},
+    saveLoginPolicy: ({ autoLogin }) => policies.push(autoLogin),
+    consumeRedirect: fallback => fallback,
+    homeHref: () => '/index.html',
+    beginSecondFactor: (destination, session) => destinations.push([destination, session]),
+    console: { error() {} },
+  });
+  initLogin();
+  const submit = () => {
+    let prevented = false;
+    const result = onSubmit({ preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+    return result;
+  };
+  return { button, password, message, policies, destinations, submit };
+}
+
+test('the email login button stays disabled until its submit handler is installed', async () => {
+  for (const path of ['../login.html', '../www/login.html']) {
+    const html = await readFile(new URL(path, import.meta.url), 'utf8');
+    assert.match(html, /<button type="submit" class="login-btn" disabled>/);
+  }
+});
+
+test('a pending password request blocks duplicate submissions and forwards the session to MFA routing', async () => {
+  const session = claims('aal1');
+  let finish, signIns = 0;
+  const view = passwordLoginFixture(() => {
+    signIns++;
+    return new Promise(resolve => { finish = resolve; });
+  });
+  assert.equal(view.button.disabled, false);
+  assert.equal(view.message.textContent, '');
+  const first = view.submit();
+  assert.equal(view.button.disabled, true);
+  await view.submit();
+  assert.equal(signIns, 1);
+  finish({ data: { session }, error: null });
+  await first;
+  assert.deepEqual(view.destinations, [['/post.html', session]]);
+  assert.deepEqual(view.policies, [true]);
+  assert.equal(view.password.value, '');
+});
+
+test('login failures without navigation keep the form usable for a retry', async () => {
+  for (const failedSignIn of [
+    async () => { throw new Error('connection lost'); },
+    async () => ({ data: { session: null }, error: null }),
+    async () => ({ data: { session: null }, error: { code: 'invalid_credentials' } }),
+  ]) {
+    const session = claims('aal2');
+    let attempts = 0;
+    const view = passwordLoginFixture(async () =>
+      ++attempts === 1 ? failedSignIn() : { data: { session }, error: null });
+
+    await view.submit();
+    assert.equal(view.button.disabled, false);
+    assert.match(view.message.textContent, /실패|잘못/);
+    assert.equal(view.password.value, 'fixture-password');
+    assert.deepEqual(view.destinations, []);
+    assert.deepEqual(view.policies, []);
+
+    await view.submit();
+    assert.deepEqual(view.destinations, [['/post.html', session]]);
+  }
+});
+
 const source = (await readFile(new URL('../assets/js/modules/mfa.js', import.meta.url), 'utf8'))
   .replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
 

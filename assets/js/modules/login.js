@@ -126,7 +126,8 @@ export function initLogin() {
   const form = $('loginForm');
   if (!form) return;
   if (form.dataset.loginBound === 'true') return;
-  form.dataset.loginBound = 'true';
+  const submitButton = form.querySelector('button[type="submit"]');
+  if (!submitButton) return;
 
   const params = new URLSearchParams(window.location.search || '');
   const redirectFromQuery = normalizeRedirectParam(params.get('redirect'));
@@ -211,6 +212,7 @@ export function initLogin() {
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (submitButton.disabled) return;
 
     const email = idInput?.value.trim() || '';
     const password = pwInput?.value || '';
@@ -228,28 +230,32 @@ export function initLogin() {
     }
 
     hideResend();
+    submitButton.disabled = true;
     setMsg(msg, '로그인 중...', 'var(--color-text-sub)');
 
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+      if (error) throw error;
+      if (!data?.session?.user) throw new Error('Password sign-in returned no session');
 
-    if (error) {
+      saveLoginPolicy({ autoLogin: !!rememberInput?.checked });
+      setMsg(msg, '로그인 정보를 확인했어.', 'green');
+      beginSecondFactor(consumeRedirect(redirectFromQuery || homeHref()), data.session);
+      pwInput.value = '';
+    } catch (error) {
       console.error('[login] signInWithPassword error:', error);
       setMsg(msg, getFriendlyLoginError(error), 'red');
       if (isEmailNotConfirmedError(error)) {
         showResend(email);
       }
-      return;
+      submitButton.disabled = false;
     }
-
-    saveLoginPolicy({
-      autoLogin: !!rememberInput?.checked,
-    });
-
-    pwInput.value = '';
-    setMsg(msg, '로그인 정보를 확인했어.', 'green');
-    beginSecondFactor(consumeRedirect(redirectFromQuery || homeHref()), data.session);
   });
+
+  form.dataset.loginBound = 'true';
+  setMsg(msg, '');
+  submitButton.disabled = false;
 }
