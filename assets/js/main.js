@@ -251,16 +251,17 @@ async function initApp() {
     if (await initFeature('./modules/calendar-native-widgets.js', 'initCalendarWidgetNavigation')) return;
   }
 
+  const hasAndroidPushFragment = /^#mallinoi-push(?:=|%3d)/i.test(window.location.hash);
   const pushSetup = runSafe('native push setup', async () => {
     if (window.location.origin !== 'https://mallin-oi.com' ||
         !(window.webkit?.messageHandlers?.mallinoiSite ||
-          window.location.hash.startsWith('#mallinoi-push=') ||
+          hasAndroidPushFragment ||
           sessionStorage.getItem('mallin:android-push-pair:v1'))) return;
     const push = await loadModule('./modules/native-push.js');
     push.prepareAndroidPush();
     return push;
   });
-  if (window.location.hash.startsWith('#mallinoi-push=')) await pushSetup;
+  if (hasAndroidPushFragment) await pushSetup;
 
   if (await authStore.routePendingSecondFactor()) return;
   await runSafe('auth session recovery', authStore.initAuthUI);

@@ -2,6 +2,7 @@ const ORIGIN = 'https://mallin-oi.com';
 const PAIR_KEY = 'mallin:android-push-pair:v1';
 const BINDING_KEY = 'mallin:native-push-binding:v1';
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
+const ANDROID_PAIR_FRAGMENT = /^#mallinoi-push(?:=|%3d)/i;
 
 function read(storage, key) {
   try {
@@ -25,13 +26,22 @@ function getBridge(browser) {
 }
 
 export function prepareAndroidPush(browser = window) {
-  if (browser.location.origin !== ORIGIN || !browser.location.hash.startsWith('#mallinoi-push=')) return;
+  if (browser.location.origin !== ORIGIN || !ANDROID_PAIR_FRAGMENT.test(browser.location.hash)) return;
   const url = new URL(browser.location.href);
-  const params = new URLSearchParams(url.hash.slice(1));
-  const pairCode = params.get('mallinoi-push');
-  const installationId = params.get('installation');
+  let fragment = url.hash.slice(1);
   url.hash = '';
   browser.history.replaceState(browser.history.state, '', url.href);
+  // Android Uri.Builder.fragment encodes the separators in the whole fragment.
+  if (/^mallinoi-push%3d/i.test(fragment)) {
+    try {
+      fragment = decodeURIComponent(fragment);
+    } catch {
+      return;
+    }
+  }
+  const params = new URLSearchParams(fragment);
+  const pairCode = params.get('mallinoi-push');
+  const installationId = params.get('installation');
   if (params.size !== 2 || !UUID.test(pairCode) || !UUID.test(installationId)) return;
   write(browser.sessionStorage, PAIR_KEY, {
     pairCode, installationId, expiresAt: Date.now() + 5 * 60_000,
@@ -41,7 +51,7 @@ export function prepareAndroidPush(browser = window) {
 export function nativePushIsRelevant(browser = window) {
   return browser.location.origin === ORIGIN && (
     typeof getBridge(browser)?.postMessage === 'function' ||
-    browser.location.hash.startsWith('#mallinoi-push=') ||
+    ANDROID_PAIR_FRAGMENT.test(browser.location.hash) ||
     Boolean(read(browser.sessionStorage, PAIR_KEY))
   );
 }

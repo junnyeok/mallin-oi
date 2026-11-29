@@ -57,8 +57,22 @@ test('captures only exact Android app fragments on the trusted site', () => {
   assert.equal(repeated.sessionStorage.getItem(pairKey), null);
 });
 
+test('recognizes the percent-encoded Android fragment and rejects malformed input', () => {
+  const encoded = encodeURIComponent('mallinoi-push=' + code + '&installation=' + installationId);
+  const trusted = browserFor('https://mallin-oi.com/#' + encoded);
+  prepareAndroidPush(trusted);
+  assert.equal(trusted.location.hash, '');
+  assert.equal(JSON.parse(trusted.sessionStorage.getItem(pairKey)).installationId, installationId);
+
+  const malformed = browserFor('https://mallin-oi.com/#' + encoded + '%');
+  prepareAndroidPush(malformed);
+  assert.equal(malformed.location.hash, '');
+  assert.equal(malformed.sessionStorage.getItem(pairKey), null);
+});
+
 test('an Android web link needs the native app and a confirmed binding before it is recorded', async () => {
-  const browser = browserFor('https://mallin-oi.com/#mallinoi-push=' + code + '&installation=' + installationId);
+  const fragment = encodeURIComponent('mallinoi-push=' + code + '&installation=' + installationId);
+  const browser = browserFor('https://mallin-oi.com/#' + fragment);
   const methods = [];
   let attached = false;
   const supabase = {
