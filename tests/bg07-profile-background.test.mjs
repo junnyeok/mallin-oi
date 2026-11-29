@@ -43,10 +43,15 @@ test('방울토마토리토 아지트가 지구대 오이소년 다음이며 625
   assert.equal(catalog.getStoreItemDetailHref(itemId), './store-item.html?id=BG-07');
 });
 
-test('프로필배경 카탈로그에서 PC·모바일 파일을 구분하며 ID와 순서가 중복되지 않는다', () => {
-  assert.deepEqual(catalog.getProfileBackgroundByItemId(itemId), {
-    itemId, name:'방울토마토리토 아지트', pcImagePath:desktop, mobileImagePath:mobile,
-    thumbImagePath:desktop, displayOrder:7,
+test('BG-07의 PC·모바일 이미지와 밝은 소개 글씨를 유지하며 배경 ID와 순서가 중복되지 않는다', () => {
+  assert.partialDeepStrictEqual(catalog.getProfileBackgroundByItemId(itemId), {
+    itemId,
+    name: '방울토마토리토 아지트',
+    pcImagePath: desktop,
+    mobileImagePath: mobile,
+    thumbImagePath: desktop,
+    displayOrder: 7,
+    profileBioTone: 'light',
   });
   for (const values of [
     catalog.STORE_ITEMS.map(item=>item.id),

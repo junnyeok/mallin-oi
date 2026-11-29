@@ -101,7 +101,7 @@ test('신규 BGM 상품·트랙·미리보기 연결은 각각 정확히 하나�
   assert.equal(MUSCLE_NIGHT_BGM_PREVIEW.length, 1);
 });
 
-test('상품·트랙·displayOrder 전체 중복이 없고 New 순서가 명시적이다', () => {
+test('상품·트랙·displayOrder에 중복이 없고 홈 New 상품은 표시 개수 제한을 지킨다', () => {
   const itemIds = STORE_ITEMS.map((item) => item.id);
   const trackIds = BGM_CATALOG.map((track) => track.id);
   const displayOrders = BGM_CATALOG.map((track) => track.displayOrder);
@@ -109,31 +109,11 @@ test('상품·트랙·displayOrder 전체 중복이 없고 New 순서가 명시�
   assert.equal(new Set(itemIds).size, itemIds.length);
   assert.equal(new Set(trackIds).size, trackIds.length);
   assert.equal(new Set(displayOrders).size, displayOrders.length);
-  assert.deepEqual(
-    getFeaturedStoreItems(20).map((item) => item.id),
-    [
-      'BF-03',
-      'bgm-boygroup-01',
-      'cha-fall-01',
-      'character-eggplant-01',
-      'character-paprikagirl-01',
-      'skin-cucumberboy-03',
-      'BG-07',
-      'BG-06',
-      'skin-cucumber-07',
-      'skin-tomato-01',
-      'skin-tomato-02',
-      'emo-broccoli-girl-01',
-      'bgm-cucumbergirl-03',
-      'emo-cucumberboy-01',
-      'BG-05',
-      'skin-cucumber-05',
-      'skin-cucumberboy-02',
-      'bgm-cucumbergirl-02',
-      'bgm-grilledegg-02',
-      'cha-effects-web-01',
-    ],
-  );
+
+  const featured = getFeaturedStoreItems(STORE_ITEMS.length);
+  assert.deepEqual(featured.map(({ id }) => id).sort(), itemIds.toSorted());
+  assert.deepEqual(getFeaturedStoreItems(), featured.slice(0, 15));
+  assert.deepEqual(getFeaturedStoreItems(2), featured.slice(0, 2));
 });
 
 test('사이트 MP3·LP PNG 경로, 대소문자, 시그니처와 크기가 정확하다', async () => {

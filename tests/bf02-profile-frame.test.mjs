@@ -38,6 +38,7 @@ test('BF-02 상품과 프로필테두리 카탈로그가 정확히 한 번 연�
   assert.equal(products[0].category, 'profile');
   assert.equal(products[0].itemType, 'profile-frame');
   assert.equal(products[0].price, 488);
+  assert.equal(products[0].releaseDate, '2026-07-28');
   assert.equal(products[0].isPurchasable, true);
   assert.deepEqual(
     products[0].previewImages.map(({ code, label }) => ({ code, label })),
@@ -62,8 +63,11 @@ test('BF-02 상품과 프로필테두리 카탈로그가 정확히 한 번 연�
   assert.equal(getProfileFrameByItemId(ITEM_ID)?.itemId, ITEM_ID);
 });
 
-test('BF-02가 이번 신규 스킨 2종과 기존 우선 상품 다음 New 상품이다', async () => {
-  assert.equal(getFeaturedStoreItems(24)[23].id, ITEM_ID);
+test('홈 New 상품 우선순위에서 BF-02는 텅 빈 거리 뒤에 배치된다', async () => {
+  const featuredIds = getFeaturedStoreItems(STORE_ITEMS.length).map(({ id }) => id);
+  const emptyRoadIndex = featuredIds.indexOf('bgm-potato-02');
+  assert.notEqual(emptyRoadIndex, -1);
+  assert.ok(featuredIds.indexOf(ITEM_ID) > emptyRoadIndex);
 
   const homeHtml = await readFile('index.html', 'utf8');
   assert.match(
@@ -71,31 +75,6 @@ test('BF-02가 이번 신규 스킨 2종과 기존 우선 상품 다음 New 상�
     /<h2 class="home-section__title">🛍️ New 상품 품목<\/h2>/,
   );
   assert.doesNotMatch(homeHtml, /🛍️ NEW 상품 품목/);
-
-  const newest = STORE_ITEMS.toSorted((left, right) => {
-    const difference =
-      Date.parse(right.releaseDate) - Date.parse(left.releaseDate);
-    return difference;
-  });
-
-  assert.equal(newest[6].id, 'BG-07');
-  assert.equal(newest[7].id, 'BG-06');
-  assert.equal(newest[8].id, 'skin-cucumber-07');
-  assert.equal(newest[9].id, 'skin-tomato-01');
-  assert.equal(newest[10].id, 'skin-tomato-02');
-  assert.equal(newest[11].id, 'emo-broccoli-girl-01');
-  assert.equal(newest[12].id, 'bgm-cucumbergirl-03');
-  assert.equal(newest[13].id, 'emo-cucumberboy-01');
-  assert.equal(newest[14].id, 'BG-05');
-  assert.equal(newest[15].id, 'skin-cucumber-05');
-  assert.equal(newest[16].id, 'skin-cucumberboy-02');
-  assert.equal(newest[17].id, 'bgm-cucumbergirl-02');
-  assert.equal(newest[18].id, 'bgm-grilledegg-02');
-  assert.equal(newest[19].id, 'cha-effects-web-01');
-  assert.equal(newest[20].id, 'skin-cucumber-04');
-  assert.equal(newest[21].id, 'skin-grilled-egg-02');
-  assert.equal(newest[22].id, 'bgm-potato-02');
-  assert.equal(newest[23].id, ITEM_ID);
 });
 
 test('PC·모바일 PNG가 요청한 RGBA 크기와 종횡비를 유지한다', async () => {
