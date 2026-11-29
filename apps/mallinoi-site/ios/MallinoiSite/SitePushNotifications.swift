@@ -7,7 +7,7 @@ import UserNotifications
 final class SitePushNotifications: NSObject, UNUserNotificationCenterDelegate {
     static let shared = SitePushNotifications()
 
-    private struct Link {
+    private struct Link: Sendable {
         let identifier: String
         let url: URL
 
@@ -157,17 +157,24 @@ final class SitePushNotifications: NSObject, UNUserNotificationCenterDelegate {
 
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
         // The web notification center handles foreground activity.
-        []
+        DispatchQueue.main.async { completionHandler([]) }
     }
 
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse
-    ) async {
-        if let link = Link(response) { await route(link) }
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let link = Link(response)
+        // UIKit also resumes the notification's scene transition during completion.
+        DispatchQueue.main.async { [weak self] in
+            if let link { self?.route(link) }
+            completionHandler()
+        }
     }
 
     private func route(_ link: Link) {
