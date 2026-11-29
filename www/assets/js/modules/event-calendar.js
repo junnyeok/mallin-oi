@@ -49,7 +49,7 @@ import {
 } from './calendar-time.js';
 
 let appendCalendarGroupBoard;
-let fetchCalendarGroups;
+let prepareCalendarGroup;
 let getVisiblePersonalTodos;
 let initCalendarGroupBar;
 let isCalendarGroupActive;
@@ -65,7 +65,7 @@ async function loadCalendarGroupsModule() {
 
   const module = await calendarGroupsModulePromise;
   appendCalendarGroupBoard = module.appendCalendarGroupBoard;
-  fetchCalendarGroups = module.fetchCalendarGroups;
+  prepareCalendarGroup = module.prepareCalendarGroup;
   getVisiblePersonalTodos = module.getVisiblePersonalTodos;
   initCalendarGroupBar = module.initCalendarGroupBar;
   isCalendarGroupActive = module.isCalendarGroupActive;
@@ -1380,10 +1380,8 @@ async function initPageCalendar(loadingController, user, isCurrent) {
 
   const today = new Date();
 
-  // The group list does not depend on categories or the personal schedule.
-  const groupsPromise = fetchCalendarGroups();
-  // The group bar handles the error when it consumes this request.
-  void groupsPromise.catch(() => {});
+  const viewDate = new Date(today.getFullYear(), today.getMonth(), 1);
+  const initialGroup = prepareCalendarGroup('event', viewDate);
   const [categories, store] = await Promise.all([
     ensureDefaultCategories(user.id),
     fetchUserTodos(user.id),
@@ -1392,22 +1390,18 @@ async function initPageCalendar(loadingController, user, isCurrent) {
 
   const state = {
     userId: user.id,
-    viewDate: new Date(today.getFullYear(), today.getMonth(), 1),
+    viewDate,
     selectedDateKey: getTodayKey(),
     categories,
     store,
-    personalStore: null,
     isAddingTodo: false,
     onSelect: null,
     onSelectGroupEvent: null,
     group: null,
   };
-  state.personalStore = state.store;
-  async function handleGroupModeChange() {
-    state.personalStore = await fetchUserTodos(state.userId); state.store = state.personalStore;
-  }
-  async function reloadStoreForMode() {
-    state.personalStore = await fetchUserTodos(state.userId); state.store = state.personalStore;
+  async function reloadStoreForMode(isCurrent = () => true) {
+    const store = await fetchUserTodos(state.userId);
+    if (isCurrent()) state.store = store;
   }
 
   startDateInput.value = state.selectedDateKey;
@@ -1483,10 +1477,14 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     endDateInput.min = dateKey;
     updateDateToggleLabel();
 
+    const monthChanged = toDateKey(state.viewDate).slice(0, 7) !== dateKey.slice(0, 7);
     const [year, month] = dateKey.split('-').map(Number);
     state.viewDate = new Date(year, month - 1, 1);
 
     renderAll();
+    if (monthChanged) {
+      void state.group?.refresh?.()?.catch((error) => console.error('[event-calendar] month load failed:', error));
+    }
     scheduleCalendarSelectionScroll({
       target: document.querySelector('.event-calendar-todo-panel'),
     });
@@ -1602,9 +1600,13 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     await reloadStoreForMode();
 
     if (!nextDateKeys.includes(state.selectedDateKey)) {
+      const monthChanged = toDateKey(state.viewDate).slice(0, 7) !== nextStartDate.slice(0, 7);
       state.selectedDateKey = nextStartDate;
       const [year, month] = nextStartDate.split('-').map(Number);
       state.viewDate = new Date(year, month - 1, 1);
+      if (monthChanged) {
+        void state.group?.refresh?.()?.catch((error) => console.error('[event-calendar] month load failed:', error));
+      }
     }
 
     renderAll();
@@ -1787,6 +1789,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
             const created = await createTodoRange({ startDateKey: nextStart.date, endDateKey: nextEnd.date,
               text: nextText, memo: String(values.memo || ''), eventTime: nextStart.time,
               eventEndTime: normalizeOptionalEventTime(nextEnd.time), category: nextCategory });
+            state.group?.markBackupNeeded?.(nextCategory?.shared_group_id);
             createdOnce = true;
             const row = (Array.isArray(created) ? created : [created]).find((item) => item?.user_id === state.userId);
             if (!row?.id) throw new Error('일정은 저장됐지만 알람 연결 정보를 확인하지 못했어요. 일정을 다시 열어 주세요.');
@@ -1802,17 +1805,21 @@ async function initPageCalendar(loadingController, user, isCurrent) {
           if (saved) savedAlarmKey = `event:${state.userId}:${saved.eventRangeId || saved.id}`;
           const result = await alarmEditor.commit(savedAlarmKey, alarmEvent, prepared);
           if (!dateKeys.includes(state.selectedDateKey)) {
+            const monthChanged = toDateKey(state.viewDate).slice(0, 7) !== nextStart.date.slice(0, 7);
             state.selectedDateKey = nextStart.date;
             const [year, month] = nextStart.date.split('-').map(Number);
             state.viewDate = new Date(year, month - 1, 1);
+            if (monthChanged) {
+              void state.group?.refresh?.()?.catch((error) => console.error('[event-calendar] month load failed:', error));
+            }
           }
           renderAll();
-          refreshGroupBackupNeeded();
+          if (isEdit) refreshGroupBackupNeeded();
           if (result.skipped) alert('일정을 저장했어요. 이미 지난 알람 시각은 제외하고 등록했어요.');
         } catch (error) {
           if (eventSaved) {
             renderAll();
-            refreshGroupBackupNeeded();
+            if (isEdit) refreshGroupBackupNeeded();
           }
           const detail = eventSaved
             ? `일정은 저장됐지만 알람 반영을 완료하지 못했어요. ${error.message || ''} 저장을 눌러 다시 시도해 주세요.`
@@ -1847,12 +1854,12 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     calendarType: 'event',
     userId: user.id,
     userNickname: getNicknameValue(user),
-    groupsPromise,
+    initialGroup,
     isCurrent,
     pageRoot,
     getViewDate: () => state.viewDate,
     renderAll,
-    onModeChange: handleGroupModeChange,
+    onModeChange: reloadStoreForMode,
     runCalendarLoad: loadingController?.runLatest,
   });
   if (!isCurrent()) return;
@@ -2236,6 +2243,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
         eventEndTime,
         category,
       });
+      state.group?.markBackupNeeded?.(category?.shared_group_id);
       await reloadStoreForMode();
 
       input.value = '';
@@ -2249,7 +2257,6 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       autoResizeTextarea(memoInput);
 
       renderAll();
-      refreshGroupBackupNeeded();
 
     } catch (error) {
       alert('일정 추가에 실패했어. 잠시 후 다시 시도해줘.');

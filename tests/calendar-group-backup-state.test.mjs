@@ -224,23 +224,24 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function backupControllerHarness({ check = async () => false, rpc = async () => [] } = {}) {
+function backupControllerHarness({ check = async () => false, rpc = async () => [], refreshCalendar = async () => {} } = {}) {
   const state = { selectedGroup: { id: 'group' }, userId: 'user', calendarType: 'study',
-    backupNeeded: false, backupChecking: false, backupRunning: false, backupCheckId: 0, backupStatus: 'idle' };
+    backupNeeded: false, backupRunning: false, backupCheckId: 0, backupStatus: 'idle' };
   const backupButton = { dataset: {}, attributes: {}, classList: { toggle() {} },
     setAttribute(key, value) { this.attributes[key] = value; }, addEventListener(_, listener) { this.click = listener; } };
   const context = vm.createContext({ state, backupButton,
-    BACKUP_STATUS: { IDLE: 'idle', PENDING: 'pending', CHECKING: 'checking', RUNNING: 'running' },
+    BACKUP_STATUS: { IDLE: 'idle', UNVERIFIED: 'unverified', PENDING: 'pending', CHECKING: 'checking', RUNNING: 'running' },
     isCalendarGroupActive: value => Boolean(value.selectedGroup?.id), calendarType: 'study',
     CALENDAR_LABELS: { study: '자기개발' }, checkBackupNeeded: check, rpc,
-    console: { error() {} }, setStatus() {}, refreshCalendar: async () => {},
+    console: { error() {} }, setStatus() {}, refreshCalendar, scheduleCalendarWidgetRefresh() {},
   });
   const listener = groupsSource.slice(groupsSource.indexOf("  backupButton.addEventListener('click', async () => {"),
     groupsSource.indexOf('\n\n  try {\n    await loadGroups();'));
-  vm.runInContext(['updateBackupButtonState', 'setBackupNeeded', 'refreshBackupNeeded']
+  vm.runInContext(['updateBackupButtonState', 'setBackupNeeded', 'markBackupNeeded', 'refreshBackupNeeded']
     .map(name => functionSource(name, '  ')).join('\n') +
     '\nfunction renderSelect() { updateBackupButtonState(); }\n' + listener, context);
-  return { state, backupButton, refresh: () => context.refreshBackupNeeded(), setNeeded: value => context.setBackupNeeded(value) };
+  return { state, backupButton, refresh: () => context.refreshBackupNeeded(), setNeeded: value => context.setBackupNeeded(value),
+    markNeeded: groupId => context.markBackupNeeded(groupId) };
 }
 
 test('그룹 화면에서 상태 재확인은 즉시 버튼을 갱신하고 백업 RPC를 호출하지 않는다', async () => {
@@ -277,6 +278,52 @@ test('늦게 완료된 비교가 새 변경 또는 새 그룹의 백업 상태�
   next.resolve(false);
   await oldGroup;
   assert.equal(switched.state.backupNeeded, true);
+});
+
+test('느린 백업 비교 중에도 버튼을 눌러 현재 그룹에 한 번만 백업한다', async () => {
+  const comparison = deferred();
+  const write = deferred();
+  const groupView = deferred();
+  const finalComparison = deferred();
+  const calls = [];
+  let readCount = 0;
+  const fixture = backupControllerHarness({
+    check: () => ++readCount === 1 ? comparison.promise : finalComparison.promise,
+    rpc(name, params) { calls.push([name, params.p_group_id]); return write.promise; },
+    refreshCalendar: () => groupView.promise,
+  });
+  const checking = fixture.refresh();
+  assert.equal(fixture.backupButton.disabled, false);
+  const backingUp = fixture.backupButton.click();
+  assert.deepEqual(calls, [['backup_my_calendar_to_group', 'group']]);
+  comparison.resolve(false);
+  await checking;
+  assert.equal(fixture.backupButton.disabled, true);
+  await fixture.backupButton.click();
+  write.resolve([{ event_count: 1 }]);
+  await new Promise(setImmediate);
+  assert.equal(fixture.state.backupRunning, false);
+  assert.equal(fixture.backupButton.textContent, '백업');
+  assert.equal(fixture.backupButton.disabled, true);
+  await fixture.backupButton.click();
+  assert.equal(calls.length, 1);
+  finalComparison.resolve(false);
+  await backingUp;
+  groupView.resolve();
+});
+
+test('개인 일정 등록 완료를 알리면 이전 비교가 끝나기 전에 백업 필요를 표시한다', async () => {
+  const comparison = deferred();
+  const fixture = backupControllerHarness({ check: () => comparison.promise });
+  const checking = fixture.refresh();
+  fixture.markNeeded('another-group');
+  assert.equal(fixture.state.backupNeeded, false);
+  fixture.markNeeded();
+  assert.equal(fixture.backupButton.dataset.backupNeeded, 'true');
+  assert.equal(fixture.backupButton.disabled, false);
+  comparison.resolve(false);
+  await checking;
+  assert.equal(fixture.state.backupNeeded, true);
 });
 
 test('백업 중 수정·새로고침은 중복 백업을 열지 않으며 완료 뒤 새 변경을 다시 비교한다', async () => {

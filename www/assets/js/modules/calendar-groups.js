@@ -12,6 +12,7 @@ import {
 } from './auth-store.js';
 import { isCalendarAppMode } from './app-calendar-mode.js';
 import { normalizeBackupPayload } from './calendar-group-backup-comparison.js';
+import { waitForCalendarPaint } from './calendar-loading.js';
 import { orderWidgetMembers, readWidgetMemberOrder, saveWidgetMemberOrder } from './calendar-widget-member-order.js';
 import { appendKoreanHolidayBadge } from './calendar-holidays.js';
 import { openCalendarManagePopup } from './service-menu.js';
@@ -53,6 +54,7 @@ const GROUP_COLORS = [
 const GROUP_DESCRIPTION_MAX_LENGTH = 100;
 const BACKUP_STATUS = {
   IDLE: 'idle',
+  UNVERIFIED: 'unverified',
   PENDING: 'pending',
   CHECKING: 'checking',
   RUNNING: 'running',
@@ -126,13 +128,16 @@ function toDateKey(date) {
   )}`;
 }
 
-function getMonthRange(viewDate) {
-  const start = new Date(viewDate.getFullYear(), viewDate.getMonth() - 1, 1);
-  const end = new Date(viewDate.getFullYear(), viewDate.getMonth() + 2, 0);
-  return {
-    startDate: toDateKey(start),
-    endDate: toDateKey(end),
-  };
+function getMonthRange(viewDate, calendarType) {
+  const year = viewDate.getFullYear();
+  const month = viewDate.getMonth();
+  const firstDay = new Date(year, month, 1).getDay();
+  const lastDate = new Date(year, month + 1, 0);
+  const start = new Date(year, month, 1 - firstDay);
+  const end = calendarType === 'work'
+    ? new Date(year, month, 42 - firstDay)
+    : new Date(year, month, lastDate.getDate() + 6 - lastDate.getDay());
+  return { start, end };
 }
 
 function getSelectedGroupId() {
@@ -519,6 +524,28 @@ async function rpc(name, params = {}) {
 
 export async function fetchCalendarGroups() {
   return (await rpc('get_my_calendar_groups')) || [];
+}
+
+function fetchGroupEvents(groupId, calendarType, { start, end }) {
+  return rpc('get_group_calendar_view', {
+    p_group_id: groupId,
+    p_calendar_type: calendarType,
+    p_start_date: toDateKey(start),
+    p_end_date: toDateKey(end),
+  });
+}
+
+export function prepareCalendarGroup(calendarType, viewDate) {
+  const groupsPromise = fetchCalendarGroups();
+  const requestedGroup = new URL(window.location.href).searchParams.get('widgetGroup');
+  const selectedId = requestedGroup ?? getSelectedGroupId();
+  const eventsPromise = groupsPromise.then((groups) => {
+    const group = getAllowedGroups(groups, calendarType).find(({ id }) => id === selectedId);
+    return group ? fetchGroupEvents(group.id, calendarType, getMonthRange(viewDate, calendarType)) : null;
+  });
+  // The bar consumes both requests after the personal calendar is ready.
+  void eventsPromise.catch(() => {});
+  return { groupsPromise, eventsPromise, selectedId, requestedGroup };
 }
 
 function getRelatedCategory(row, relation) {
@@ -1028,7 +1055,7 @@ export async function initCalendarGroupBar({
   calendarType,
   userId,
   userNickname,
-  groupsPromise,
+  initialGroup,
   pageRoot,
   getViewDate,
   renderAll,
@@ -1050,7 +1077,6 @@ export async function initCalendarGroupBar({
     eventsByDate: {},
     lastBackupAt: '',
     backupNeeded: false,
-    backupChecking: false,
     backupRunning: false,
     backupCheckId: 0,
     groupLoadId: 0,
@@ -1345,27 +1371,12 @@ export async function initCalendarGroupBar({
   function updateBackupButtonState() {
     const isActive = isCalendarGroupActive(state);
     backupButton.hidden = !isActive;
-    const isChecking = state.backupStatus === BACKUP_STATUS.CHECKING;
-    const isRunning = state.backupRunning;
-    const hasPendingPersonalCalendarChanges =
-      state.backupStatus === BACKUP_STATUS.PENDING ||
-      (state.backupNeeded && !isChecking && !isRunning);
-    const canBackup =
-      isActive &&
-      hasPendingPersonalCalendarChanges &&
-      !isChecking &&
-      !isRunning;
-    const isHighlighted = canBackup;
-    const label =
-      !isActive
-        ? '백업할 변경사항 없음'
-        : isRunning
-          ? '백업 중'
-          : isChecking
-            ? '백업 상태 확인 중'
-            : canBackup
-              ? '백업 필요: 그룹 캘린더에 변경사항 반영'
-              : '백업 완료';
+    const canBackup = isActive && !state.backupRunning && state.backupStatus !== BACKUP_STATUS.IDLE;
+    const isHighlighted = canBackup && state.backupNeeded;
+    let label = '백업 완료';
+    if (state.backupRunning) label = '백업 중';
+    else if (isHighlighted) label = '백업 필요: 그룹 캘린더에 변경사항 반영';
+    else if (canBackup) label = '내 일정을 그룹 캘린더에 백업';
 
     backupButton.disabled = !canBackup;
     backupButton.classList.toggle('is-backup-needed', isHighlighted);
@@ -1384,7 +1395,15 @@ export async function initCalendarGroupBar({
     updateBackupButtonState();
   }
 
-  async function refreshBackupNeeded() {
+  function markBackupNeeded(sharedGroupId) {
+    if (!isCalendarGroupActive(state)) return;
+    if (sharedGroupId && sharedGroupId !== state.selectedGroup.id) return;
+    state.backupCheckId += 1;
+    state.backupNeeded = true;
+    if (!state.backupRunning) setBackupNeeded(true);
+  }
+
+  async function refreshBackupNeeded({ keepConfirmed = false } = {}) {
     // A source edit or group refresh can arrive while the explicit backup RPC is
     // running. Keep it single-flight; the final comparison checks the latest data.
     if (state.backupRunning) return state.backupNeeded;
@@ -1393,14 +1412,14 @@ export async function initCalendarGroupBar({
     const groupId = state.selectedGroup?.id || '';
 
     if (!isCalendarGroupActive(state)) {
-      state.backupChecking = false;
       setBackupNeeded(false);
       return false;
     }
 
-    state.backupChecking = true;
-    state.backupStatus = BACKUP_STATUS.CHECKING;
-    updateBackupButtonState();
+    if (!keepConfirmed) {
+      state.backupStatus = BACKUP_STATUS.CHECKING;
+      updateBackupButtonState();
+    }
 
     try {
       const isNeeded = await checkBackupNeeded({ userId: state.userId, groupId, calendarType });
@@ -1412,19 +1431,18 @@ export async function initCalendarGroupBar({
         return state.backupNeeded;
       }
 
-      state.backupChecking = false;
       setBackupNeeded(isNeeded);
       return isNeeded;
     } catch (error) {
       console.error('[calendar-groups] backup state check failed:', error);
       if (
+        !keepConfirmed &&
         checkId === state.backupCheckId &&
         groupId === state.selectedGroup?.id
       ) {
-        state.backupChecking = false;
         state.backupStatus = state.backupNeeded
           ? BACKUP_STATUS.PENDING
-          : BACKUP_STATUS.IDLE;
+          : BACKUP_STATUS.UNVERIFIED;
         updateBackupButtonState();
       }
       return state.backupNeeded;
@@ -1449,82 +1467,79 @@ export async function initCalendarGroupBar({
     updateBackupButtonState();
   }
 
-  async function loadGroupEvents(reason, { isCurrent = () => true } = {}) {
+  async function preloadAdjacentGroupEvents(groupId, viewDate, range, isCurrentView) {
+    // The swipe preview can use adjacent dates once the displayed month has painted.
+    await waitForCalendarPaint();
+    if (!isCurrentView()) return;
+    const year = viewDate.getFullYear();
+    const month = viewDate.getMonth();
+    const before = new Date(range.start);
+    before.setDate(before.getDate() - 1);
+    const after = new Date(range.end);
+    after.setDate(after.getDate() + 1);
+    const ranges = [
+      { start: new Date(year, month - 1, 1), end: before },
+      { start: after, end: new Date(year, month + 2, 0) },
+    ];
+    await Promise.allSettled(ranges.map(async (adjacent) => {
+      const rows = await fetchGroupEvents(groupId, calendarType, adjacent);
+      if (isCurrentView()) Object.assign(state.eventsByDate, groupEventsByDateAndUser(rows || []));
+    }));
+  }
+
+  async function loadGroupEvents(reason, { isCurrent = () => pageRoot.isConnected } = {}) {
     if (!isCurrent()) return;
 
     const loadId = ++state.groupLoadId;
     const selectedGroup = state.selectedGroup;
     const isInitialLoad = reason === 'initial-group';
-    const isMonthNavigation = reason === 'month-navigation';
-    const reloadPersonalStore = !isInitialLoad && !isMonthNavigation;
-    if (!isMonthNavigation) state.eventsByDate = {};
+    const isGroupSelection = reason === 'group-selection';
+    const isCurrentView = () => pageRoot.isConnected && loadId === state.groupLoadId &&
+      selectedGroup?.id === state.selectedGroup?.id;
+    let groupRowsReady = !selectedGroup;
     state.mode = getCalendarMode(selectedGroup);
+    if (isGroupSelection) {
+      state.eventsByDate = {};
+      // Personal details can refresh independently of the group schedule.
+      void onModeChange?.(isCurrentView).then(() => {
+        if (groupRowsReady && isCurrentView()) renderAll?.();
+      }).catch((error) => console.error('[calendar-groups] personal details refresh failed:', error));
+    }
 
-    if (!state.selectedGroup?.id) {
+    if (!selectedGroup?.id) {
       copyPaste?.setGroup(null);
       setStatus('그룹 연동 OFF 상태야.');
-      state.backupChecking = false;
       setBackupNeeded(false);
-      if (reloadPersonalStore) {
-        await onModeChange?.({ group: null, rows: [], mode: CALENDAR_MODES.PERSONAL });
-        if (!isCurrent() || loadId !== state.groupLoadId || state.selectedGroup) return;
-        renderAll?.();
-      }
+      if (isGroupSelection) renderAll?.();
       return;
     }
 
-    copyPaste?.setGroup(state.selectedGroup);
+    copyPaste?.setGroup(selectedGroup);
 
-    if (!isAllowed(state.selectedGroup, calendarType)) {
+    if (!isAllowed(selectedGroup, calendarType)) {
       setStatus(`이 그룹은 ${CALENDAR_LABELS[calendarType]} 캘린더 연동이 꺼져 있어.`);
-      state.backupChecking = false;
       setBackupNeeded(false);
       renderAll?.();
       return;
     }
 
-    if (reloadPersonalStore) {
-      await onModeChange?.({ group: selectedGroup, rows: [], mode: CALENDAR_MODES.SHARED_GROUP });
-    }
-
-    if (
-      !isCurrent() ||
-      loadId !== state.groupLoadId ||
-      selectedGroup?.id !== state.selectedGroup?.id
-    ) {
-      return;
-    }
-
-    if (!isMonthNavigation) {
-      state.backupCheckId += 1;
-      state.backupChecking = false;
-      setBackupNeeded(false);
-    }
-    const { startDate, endDate } = getMonthRange(getViewDate());
-    setStatus('그룹 일정을 불러오는 중...');
-    if (reloadPersonalStore) renderAll?.();
-
-    const rows = await rpc('get_group_calendar_view', {
-      p_group_id: selectedGroup.id,
-      p_calendar_type: calendarType,
-      p_start_date: startDate,
-      p_end_date: endDate,
-    });
-
-    if (
-      !isCurrent() ||
-      loadId !== state.groupLoadId ||
-      selectedGroup.id !== state.selectedGroup?.id
-    ) {
-      return;
-    }
+    const viewDate = getViewDate();
+    const range = getMonthRange(viewDate, calendarType);
+    if (isInitialLoad || isGroupSelection) setStatus('그룹 일정을 불러오는 중...');
+    if (isGroupSelection) renderAll?.();
+    const rows = await (isInitialLoad
+      ? initialGroup.eventsPromise
+      : fetchGroupEvents(selectedGroup.id, calendarType, range));
+    if (!isCurrent() || !isCurrentView()) return;
 
     state.eventsByDate = groupEventsByDateAndUser(rows || []);
-    setStatus(
-      `${selectedGroup.name} · ${CALENDAR_LABELS[calendarType]} 그룹 일정 표시 중`,
-    );
+    groupRowsReady = true;
+    if (isInitialLoad || isGroupSelection) {
+      setStatus(`${selectedGroup.name} · ${CALENDAR_LABELS[calendarType]} 그룹 일정 표시 중`);
+      void refreshBackupNeeded();
+    }
     if (!isInitialLoad) renderAll?.();
-    void refreshBackupNeeded();
+    void preloadAdjacentGroupEvents(selectedGroup.id, viewDate, range, isCurrentView);
   }
 
   function getCalendarLoadKey(reason) {
@@ -1540,26 +1555,27 @@ export async function initCalendarGroupBar({
   }
 
   function refreshCalendar({ reason = 'refresh' } = {}) {
-    if (reason === 'month-navigation' && !isCalendarGroupActive(state)) return;
+    if (reason !== 'group-selection' && !isCalendarGroupActive(state)) return;
 
     const task = (loadContext) => loadGroupEvents(reason, loadContext);
-    return typeof runCalendarLoad === 'function'
+    const showLoading = reason === 'month-navigation' || reason === 'group-selection';
+    return showLoading && typeof runCalendarLoad === 'function'
       ? runCalendarLoad(task, { key: getCalendarLoadKey(reason) })
       : task();
   }
 
   async function loadGroups() {
-    const groups = await (groupsPromise ?? fetchCalendarGroups());
+    const { groupsPromise, requestedGroup, selectedId } = initialGroup;
+    const groups = await groupsPromise;
     if (!isInitialLoadCurrent()) return;
 
     state.groups = groups;
     const widgetUrl = new URL(window.location.href);
-    const requestedGroup = widgetUrl.searchParams.get('widgetGroup');
-    const selectedId = requestedGroup ?? getSelectedGroupId();
     // 선택 키는 세 캘린더가 공유하므로 저장값은 보존하고,
     // 현재 캘린더에서 허용되는 그룹만 이 화면의 선택으로 복원한다.
     state.selectedGroup = getAllowedGroups(state.groups, calendarType)
       .find((group) => group.id === selectedId) || null;
+    if (state.selectedGroup) state.backupStatus = BACKUP_STATUS.UNVERIFIED;
 
     if (requestedGroup !== null) {
       setSelectedGroupId(state.selectedGroup?.id || '');
@@ -1577,8 +1593,8 @@ export async function initCalendarGroupBar({
       .find((group) => group.id === groupId) || null;
     setSelectedGroupId(state.selectedGroup?.id || '');
     state.backupCheckId += 1;
-    state.backupChecking = false;
-    setBackupNeeded(false);
+    state.backupNeeded = false;
+    state.backupStatus = state.selectedGroup ? BACKUP_STATUS.UNVERIFIED : BACKUP_STATUS.IDLE;
     renderSelect();
 
     try {
@@ -1594,8 +1610,6 @@ export async function initCalendarGroupBar({
   backupButton.addEventListener('click', async () => {
     if (
       !isCalendarGroupActive(state) ||
-      !state.backupNeeded ||
-      state.backupChecking ||
       state.backupRunning ||
       backupButton.disabled
     ) {
@@ -1605,7 +1619,6 @@ export async function initCalendarGroupBar({
     const backupGroupId = state.selectedGroup.id;
     state.backupCheckId += 1;
     state.backupRunning = true;
-    state.backupChecking = true;
     state.backupStatus = BACKUP_STATUS.RUNNING;
     updateBackupButtonState();
     backupButton.textContent = '백업 중';
@@ -1623,7 +1636,6 @@ export async function initCalendarGroupBar({
 
       state.lastBackupAt = backedUpAt;
 
-      state.backupChecking = false;
       setBackupNeeded(false);
       setStatus(
         `${CALENDAR_LABELS[calendarType]} ${count}개 백업 완료 · ${new Date(
@@ -1631,7 +1643,9 @@ export async function initCalendarGroupBar({
         ).toLocaleString('ko-KR')}`,
       );
       scheduleCalendarWidgetRefresh();
-      await refreshCalendar({ reason: 'group-backup' });
+      void Promise.resolve(refreshCalendar({ reason: 'group-backup' })).catch((error) => {
+        console.error('[calendar-groups] backed up group view refresh failed:', error);
+      });
     } catch (error) {
       console.error('[calendar-groups] backup failed:', error);
       if (backupGroupId === state.selectedGroup?.id) {
@@ -1639,10 +1653,9 @@ export async function initCalendarGroupBar({
       }
     } finally {
       state.backupRunning = false;
-      state.backupChecking = false;
       backupButton.textContent = '백업';
       renderSelect();
-      await refreshBackupNeeded();
+      await refreshBackupNeeded({ keepConfirmed: state.backupStatus === BACKUP_STATUS.IDLE });
     }
   });
 
@@ -1660,6 +1673,7 @@ export async function initCalendarGroupBar({
     state,
     refresh: refreshCalendar,
     refreshBackupNeeded,
+    markBackupNeeded,
   };
 }
 

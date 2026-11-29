@@ -582,7 +582,35 @@ test('현재와 동일한 요청만 중복 실행하지 않고 재방문한 최�
   await firstPromise;
 });
 
-test('그룹 일정 표시는 최초 개인 일정 재조회와 백업 비교를 기다리지 않는다', async () => {
+test('가입한 그룹의 첫 조회는 11월 화면의 날짜만 미리 요청한다', async () => {
+  const source = await readFile('assets/js/modules/calendar-groups.js', 'utf8');
+  const methods = ['toDateKey', 'getMonthRange', 'fetchGroupEvents', 'prepareCalendarGroup']
+    .map(name => source.match(new RegExp(`^(?:export )?function ${name}\\([\\s\\S]*?^}`, 'm'))[0]);
+  const membership = deferred();
+  const calls = [];
+  const prepare = runInNewContext(`${methods.join('\n').replace('export function', 'function')}\nprepareCalendarGroup;`, {
+    URL, window: { location: { href: 'https://example.test/calendar-event.html?widgetGroup=widget-group' } },
+    fetchCalendarGroups: () => membership.promise,
+    getSelectedGroupId: () => 'stored-group',
+    getAllowedGroups: (groups, type) => groups.filter(group => group[`allow_${type}`]),
+    rpc: (name, params) => { calls.push([name, { ...params }]); return Promise.resolve([]); },
+  });
+  const november = new Date(2026, 10, 1);
+  const event = prepare('event', november);
+  const work = prepare('work', november);
+  const study = prepare('study', november);
+  assert.equal(calls.length, 0);
+  membership.resolve([{ id: 'widget-group', allow_event: true, allow_work: true }, { id: 'stored-group', allow_study: true }]);
+  await flushMicrotasks();
+  assert.deepEqual(calls, [
+    ['get_group_calendar_view', { p_group_id: 'widget-group', p_calendar_type: 'event', p_start_date: '2026-11-01', p_end_date: '2026-12-05' }],
+    ['get_group_calendar_view', { p_group_id: 'widget-group', p_calendar_type: 'work', p_start_date: '2026-11-01', p_end_date: '2026-12-12' }],
+  ]);
+  await Promise.all([event.eventsPromise, work.eventsPromise]);
+  assert.equal(await study.eventsPromise, null);
+});
+
+test('그룹 일정 표시는 개인 일정 및 백업 비교가 끝날 때까지 기다리지 않는다', async () => {
   const source = await readFile('assets/js/modules/calendar-groups.js', 'utf8');
   const methods = ['loadGroupEvents', 'getCalendarLoadKey', 'refreshCalendar', 'loadGroups']
     .map(name => source.match(new RegExp(`^  (?:async )?function ${name}\\([\\s\\S]*?^  }`, 'm'))[0]);
@@ -590,38 +618,43 @@ test('그룹 일정 표시는 최초 개인 일정 재조회와 백업 비교를
   const state = { eventsByDate: {}, groupLoadId: 0, backupCheckId: 0 };
   const firstView = deferred();
   const nextView = deferred();
+  const selectedView = deferred();
+  const personal = deferred();
   const backup = deferred();
   const rpcCalls = [];
   let viewDate = new Date(2026, 10, 1);
   let renderCount = 0;
   let loaderCount = 0;
   let comparisonCount = 0;
+  let personalReloadCount = 0;
   const { loadGroups, refreshCalendar } = runInNewContext(
     `${methods.join('\n')}\n({ loadGroups, refreshCalendar });`,
     {
       state,
       URL, window: { location: { href: "https://example.test/calendar-work.html" } },
-      groupsPromise: Promise.resolve([group]),
-      fetchCalendarGroups: () => assert.fail('이미 시작한 그룹 요청을 재사용해야 한다'),
+      initialGroup: { groupsPromise: Promise.resolve([group]), eventsPromise: firstView.promise,
+        requestedGroup: null, selectedId: group.id },
       calendarType: 'work',
       CALENDAR_LABELS: { work: '업무' },
+      BACKUP_STATUS: { UNVERIFIED: 'unverified' },
+      pageRoot: { isConnected: true },
       isInitialLoadCurrent: () => true,
       copyPaste: null,
-      getSelectedGroupId: () => group.id,
       getAllowedGroups: groups => groups,
       getCalendarMode: selected => selected ? 'shared-group' : 'personal',
       isCalendarGroupActive: value => Boolean(value.selectedGroup),
       isAllowed: () => true,
-      onModeChange: () => assert.fail('초기 및 월 이동에 개인 일정을 재조회해서는 안 된다'),
+      onModeChange: () => { personalReloadCount += 1; return personal.promise; },
       renderSelect() {},
       setBackupNeeded() {},
       setStatus() {},
       getViewDate: () => viewDate,
       getMonthRange: date => ({ startDate: date.getMonth(), endDate: date.getMonth() + 2 }),
-      rpc(name, params) {
-        rpcCalls.push([name, params.p_group_id, params.p_start_date, params.p_end_date]);
-        return rpcCalls.length === 1 ? firstView.promise : nextView.promise;
+      fetchGroupEvents(groupId, type, range) {
+        rpcCalls.push([groupId, type, range.startDate, range.endDate]);
+        return rpcCalls.length === 1 ? nextView.promise : selectedView.promise;
       },
+      preloadAdjacentGroupEvents() {},
       groupEventsByDateAndUser: rows => ({ '2026-11-21': rows }),
       renderAll() { renderCount += 1; },
       refreshBackupNeeded() {
@@ -639,7 +672,8 @@ test('그룹 일정 표시는 최초 개인 일정 재조회와 백업 비교를
   await flushMicrotasks();
   assert.equal(state.selectedGroup, group);
   assert.equal(loaderCount, 0);
-  assert.deepEqual(rpcCalls, [['get_group_calendar_view', group.id, 10, 12]]);
+  assert.equal(state.backupStatus, 'unverified');
+  assert.equal(rpcCalls.length, 0);
 
   const firstRows = [{ title: '첫 일정' }];
   firstView.resolve(firstRows);
@@ -656,12 +690,27 @@ test('그룹 일정 표시는 최초 개인 일정 재조회와 백업 비교를
   await nextLoad;
   assert.equal(state.eventsByDate['2026-11-21'], nextRows);
   assert.equal(renderCount, 1);
+  assert.equal(comparisonCount, 1, '월 이동에는 기간 전체의 백업을 다시 비교하지 않는다');
+  assert.equal(personalReloadCount, 0);
+
+  state.selectedGroup = { id: 'new-group', name: '새 그룹', allow_work: true };
+  const selecting = refreshCalendar({ reason: 'group-selection' });
+  assert.equal(personalReloadCount, 1);
+  assert.deepEqual(rpcCalls, [[group.id, 'work', 11, 13], ['new-group', 'work', 11, 13]]);
+  const selectedRows = [{ title: '새 그룹 일정' }];
+  selectedView.resolve(selectedRows);
+  await selecting;
+  assert.equal(state.eventsByDate['2026-11-21'], selectedRows);
   assert.equal(comparisonCount, 2);
+  assert.equal(renderCount, 3);
+  personal.resolve();
+  await flushMicrotasks();
+  assert.equal(renderCount, 4);
 
   state.selectedGroup = null;
   await refreshCalendar({ reason: 'month-navigation' });
   assert.equal(rpcCalls.length, 2);
-  assert.equal(loaderCount, 1);
+  assert.equal(loaderCount, 2);
   backup.resolve();
 });
 
@@ -688,10 +737,8 @@ test('세 캘린더의 최초·이전·다음·그룹 적용 로딩 경로와 �
 
   assert.match(groups, /refreshCalendar\(\{ reason: 'group-selection' \}\)/);
   assert.match(groups, /refreshCalendar\(\{ reason: 'group-backup' \}\)/);
-  assert.match(groups, /loadId !== state\.groupLoadId/);
-  assert.match(groups, /selectedGroup\.id !== state\.selectedGroup\?\.id/);
-  assert.match(groups, /viewDate\.getMonth\(\) - 1/);
-  assert.match(groups, /viewDate\.getMonth\(\) \+ 2/);
+  assert.match(groups, /loadId === state\.groupLoadId/);
+  assert.match(groups, /selectedGroup\?\.id === state\.selectedGroup\?\.id/);
   const panelOpenHandler = groups.match(
     /function setGroupPanelOpen\(isOpen\) \{[\s\S]*?\n  \}\n\n  toggleButton/,
   )?.[0];
