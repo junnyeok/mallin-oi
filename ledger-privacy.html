@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>말린오이 가계부 개인정보처리방침 및 지원</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font: 16px/1.7 system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+        background: #f8faef;
+        color: #253320;
+      }
+
+      body { margin: 0; }
+      main { width: min(100% - 32px, 760px); margin: 0 auto; padding: 48px 0; }
+      header { margin-bottom: 28px; }
+      h1 { margin: 0 0 8px; font-size: clamp(1.7rem, 5vw, 2.5rem); line-height: 1.2; }
+      h2 { margin: 0 0 12px; font-size: 1.2rem; }
+      h3 { margin: 20px 0 8px; font-size: 1rem; }
+      p { margin: 0 0 12px; }
+      p:last-child { margin-bottom: 0; }
+      ul, ol { margin: 8px 0 14px; padding-left: 1.5rem; }
+      li + li { margin-top: 4px; }
+      a { color: #3c6321; text-underline-offset: 3px; }
+      a:focus-visible { outline: 2px solid #57772d; outline-offset: 4px; }
+      nav { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 14px; }
+      section { margin: 14px 0; padding: 20px 22px; background: white; border: 1px solid #dce5cd; border-radius: 16px; }
+      section:target { border-color: #779b4b; }
+      .brand { color: #3c6321; font-weight: 700; }
+      .updated { color: #55634a; font-size: .9rem; }
+
+      @media (prefers-color-scheme: dark) {
+        :root { color-scheme: dark; background: #171e16; color: #eef3e8; }
+        section { background: #222c1f; border-color: #405238; }
+        a, .brand { color: #c7e39e; }
+        .updated { color: #b3c2a8; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="brand">말린오이 가계부</p>
+        <h1>개인정보처리방침</h1>
+        <p>이 방침은 말린오이닷컴이 운영하는 말린오이 가계부 iOS 및 Android 앱에 적용됩니다.</p>
+        <p class="updated">최종 수정일 <time datetime="2026-11-30">2026년 11월 30일</time></p>
+        <nav aria-label="바로가기">
+          <a href="#account-deletion">계정 및 데이터 삭제</a>
+          <a href="#support">지원 문의</a>
+        </nav>
+      </header>
+
+      <section aria-labelledby="data-heading">
+        <h2 id="data-heading">처리하는 정보와 목적</h2>
+        <p>수입·지출 기록과 예산 관리는 로그인 없이 이용할 수 있습니다. 말린오이닷컴 계정으로 로그인하면 아래의 계정·인증 정보를 처리합니다.</p>
+        <ul>
+          <li><strong>계정 및 프로필.</strong> 이메일 주소, 서비스 계정 식별자, 닉네임, 장착 캐릭터와 효과 등 프로필 정보를 로그인, 계정 확인, 프로필 표시를 위해 처리합니다.</li>
+          <li><strong>소셜 로그인.</strong> Google, 카카오 또는 Apple 로그인 사용 시 선택한 제공자, 제공자의 계정 식별자, 제공된 이메일과 인증 상태를 계정 생성 또는 로그인에 사용합니다. 가입 과정의 약관 동의 정보도 처리합니다.</li>
+          <li><strong>인증 및 보안.</strong> 비밀번호와 2차 인증 코드 입력값은 해당 인증 처리에 사용됩니다. 로그인 세션, 인증 요청 정보와 결과 및 접근·오류 기록은 로그인 유지, 보안과 장애 대응에 사용됩니다.</li>
+          <li><strong>가계부 기록.</strong> 직접 입력한 수입·지출의 이름, 날짜, 금액, 분류, 결제 수단, 메모와 예산은 이 기기에 저장합니다. 가계부 서버에 업로드되거나 계정을 통해 다른 기기로 동기화되지 않습니다.</li>
+        </ul>
+        <p>이 버전은 직접 입력하는 가계부입니다. 은행·카드 계정에 접속하거나 금융기관의 거래내역을 자동으로 가져오는 기능은 제공하지 않습니다.</p>
+      </section>
+
+      <section aria-labelledby="retention-heading">
+        <h2 id="retention-heading">보관과 외부 서비스</h2>
+        <p>계정 정보는 회원 탈퇴 또는 삭제 요청까지 보관됩니다. 법령상 보존이 필요한 정보에는 해당 기간이 적용됩니다. 계정 인증, 소셜 로그인, 관련 기록의 보관과 삭제에 관한 세부 내용은 <a href="https://mallin-oi.com/privacy.html">말린오이닷컴 개인정보처리방침</a>을 참고해 주세요.</p>
+        <p>로그인과 계정 관리는 Supabase를 이용합니다. 이메일 가입, 인증 및 비밀번호 관련 메일은 Resend를 통해 발송됩니다. 선택한 소셜 로그인을 위해 해당 제공자의 인증 화면이 열립니다. 앱에서 웹사이트나 외부 앱을 열면 해당 서비스의 개인정보처리방침이 적용됩니다. 가계부 기록을 이들 로그인 제공자에게 보내지 않습니다.</p>
+        <p>로그인 없이 사용하는 가계부와 로그인한 계정의 가계부는 이 기기에 따로 저장됩니다. 로그아웃해도 계정에 연결된 기기 내 기록은 남아 있으며, 같은 계정으로 다시 로그인하면 해당 기록을 볼 수 있습니다. 기기 초기화, 앱 삭제 또는 운영체제의 저장소 정리 시 기록에 접근할 수 없게 될 수 있습니다.</p>
+      </section>
+
+      <section id="account-deletion" aria-labelledby="deletion-heading">
+        <h2 id="deletion-heading">계정 및 데이터 삭제</h2>
+        <h3>이 기기의 가계부 기록 삭제</h3>
+        <p>앱의 <strong>설정 → 가계부 기록 삭제</strong>에서 지금 사용 중인 가계부의 수입·지출과 예산을 삭제할 수 있습니다. 로그인 중에는 현재 계정의 기기 내 기록이, 로그인 없이 사용 중에는 해당 가계부의 기록이 삭제됩니다. 다른 기기의 기록은 해당 기기에서 각각 삭제할 수 있습니다.</p>
+        <h3>말린오이닷컴 계정 삭제</h3>
+        <ol>
+          <li>앱의 <strong>설정 → 말린오이닷컴 계정 삭제</strong>를 선택하거나 웹에서 <a href="https://mallin-oi.com/mypage.html#mypageAccount">말린오이닷컴 계정 관리</a>를 엽니다.</li>
+          <li>가입한 방식으로 로그인하고 본인 확인을 마친 뒤 <strong>회원탈퇴</strong>를 선택합니다.</li>
+          <li>삭제 범위를 검토하고 안내에 따라 탈퇴를 완료합니다.</li>
+        </ol>
+        <p>탈퇴하면 공통 계정과 연결된 프로필 및 웹사이트·캘린더의 계정 데이터도 삭제 대상이 됩니다. 되돌릴 수 없으니 탈퇴 화면의 안내를 확인해 주세요. 가계부 기록은 기기에만 저장되므로, 기록까지 지우려면 탈퇴 전에 앱에서 <strong>가계부 기록 삭제</strong>를 먼저 진행해 주세요.</p>
+        <p>로그인할 수 없으면 <a href="mailto:junna961@icloud.com?subject=%EB%A7%90%EB%A6%B0%EC%98%A4%EC%9D%B4%20%EA%B0%80%EA%B3%84%EB%B6%80%20%EA%B3%84%EC%A0%95%20%EC%82%AD%EC%A0%9C">이메일로 계정 삭제를 요청</a>해 주세요. 가입 방법과 닉네임을 알려주시면 본인 확인 절차를 안내합니다. 비밀번호와 인증번호는 보내지 마세요.</p>
+      </section>
+
+      <section id="support" aria-labelledby="support-heading">
+        <h2 id="support-heading">지원 문의</h2>
+        <p>말린오이 가계부 이용, 개인정보 열람·정정·삭제, 로그인에 관한 문의는 말린오이닷컴에 보내 주세요.</p>
+        <p><a href="mailto:junna961@icloud.com?subject=%EB%A7%90%EB%A6%B0%EC%98%A4%EC%9D%B4%20%EA%B0%80%EA%B3%84%EB%B6%80%20%EB%AC%B8%EC%9D%98">junna961@icloud.com</a></p>
+      </section>
+    </main>
+  </body>
+</html>
