@@ -6,7 +6,7 @@ import test from 'node:test';
 const source = await readFile('assets/js/modules/store.js', 'utf8');
 const initSource = source.slice(
   source.indexOf('function initHomeStoreSection()'),
-  source.indexOf('\nasync function loadMyPickles()'),
+  source.indexOf('\nasync function loadMyPickles('),
 );
 
 function createHarness({ width = 390, count = 15, reduced = false } = {}) {

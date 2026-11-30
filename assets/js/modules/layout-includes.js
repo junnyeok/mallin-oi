@@ -340,7 +340,7 @@ export async function refreshLayoutState() {
 
 let layoutInjected = false;
 
-export async function initLayoutIncludes() {
+export async function initLayoutIncludes({ onHeaderReady } = {}) {
   const base = detectBasePath();
 
   if (document.body) {
@@ -357,7 +357,7 @@ export async function initLayoutIncludes() {
 
   if (!layoutInjected) {
     await Promise.all([
-      injectPartial(headerHost, 'header.html', base),
+      injectPartial(headerHost, 'header.html', base).then(onHeaderReady),
       injectPartial(footerHost, 'footer.html', base),
     ]);
     layoutInjected = true;

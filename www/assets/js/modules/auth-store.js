@@ -789,7 +789,7 @@ export async function updateAuthUI() {
   }
 }
 
-export async function initAuthUI() {
+export async function initAuthUI({ updateHeader = true } = {}) {
   if (!authState.authUiBound) {
     authState.authUiBound = true;
     supabase.auth.onAuthStateChange((event, session) => {
@@ -855,7 +855,7 @@ export async function initAuthUI() {
 
   await initializeAuthSession();
   await enforceLoginPolicy();
-  await updateAuthUI();
+  if (updateHeader) await updateAuthUI();
 }
 
 if (!authState.authChangedBound) {

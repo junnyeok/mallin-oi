@@ -52,9 +52,100 @@
     <link rel="stylesheet" href="./assets/css/main/store-main.css" />
     <link rel="stylesheet" href="./assets/css/main/section-landing.css" />
     <link rel="stylesheet" href="./assets/css/main/home-landing.css" />
+    <style>
+      #homeAppLaunch:not([hidden]) {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483647;
+        display: grid;
+        place-items: center;
+        background: #f5fbdd;
+      }
+      html.is-home-app-launching { overflow: hidden; }
+      html.is-home-app-launching body > :not(#homeAppLaunch) { visibility: hidden; }
+      #homeAppLaunch img { display: block; margin: 0 auto 20px; object-fit: contain; }
+      #homeAppLaunch progress {
+        display: block;
+        width: min(180px, 64vw);
+        height: 6px;
+        accent-color: #5d862a;
+        border: 0;
+        border-radius: 99px;
+        overflow: hidden;
+        background: #dfeabf;
+      }
+      #homeAppLaunch progress::-webkit-progress-bar { background: #dfeabf; }
+      #homeAppLaunch progress::-webkit-progress-value {
+        background: #5d862a;
+        border-radius: 99px;
+        transition: width 160ms ease-out;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #homeAppLaunch progress::-webkit-progress-value { transition: none; }
+      }
+    </style>
   </head>
 
   <body data-page="home">
+    <div id="homeAppLaunch" hidden>
+      <div>
+        <img src="./images/logo-home.png" alt="말린오이닷컴" width="82" height="104" loading="lazy" />
+        <progress aria-label="홈 화면 불러오는 중" max="100" value="25"></progress>
+      </div>
+    </div>
+    <script id="homeAppLaunchScript">
+      (() => {
+        const entry = new URL(window.location.href);
+        const android = entry.searchParams.get('_app_launch') === 'android';
+        const native = window.__MALLINOI_HOME_LAUNCH__
+          ? window.webkit?.messageHandlers?.mallinoiSite
+          : null;
+        if (!android && !native) return;
+
+        const root = document.documentElement;
+        const cover = document.getElementById('homeAppLaunch');
+        const progress = cover.querySelector('progress');
+        const pending = new Set(['layout', 'store', 'posts']);
+        const deadline = window.setTimeout(() => {
+          document.querySelectorAll('[data-home-launch-placeholder]').forEach(placeholder => {
+            placeholder.textContent = '불러오는 데 조금 더 걸리고 있어.';
+          });
+          finish();
+        }, 2500);
+
+        function finish() {
+          window.clearTimeout(deadline);
+          document.removeEventListener('mallin:home-launch-step', onStep);
+          window.removeEventListener('mallin:before-pjax-swap', finish);
+          delete root.dataset.homeLaunch;
+          root.classList.remove('is-home-app-launching');
+          cover.hidden = true;
+          document.dispatchEvent(new Event('mallin:home-launch-end'));
+        }
+
+        function onStep(event) {
+          if (!pending.delete(event.detail)) return;
+          progress.value = 100 - pending.size * 25;
+          try {
+            native?.postMessage({ action: 'homeLaunchProgress', progress: progress.value })
+              ?.catch(() => {});
+          } finally {
+            if (!pending.size) finish();
+          }
+        }
+        document.addEventListener('mallin:home-launch-step', onStep);
+        window.addEventListener('mallin:before-pjax-swap', finish, { once: true });
+        root.dataset.homeLaunch = 'true';
+
+        if (android) {
+          root.classList.add('is-home-app-launching');
+          cover.querySelector('img').loading = 'eager';
+          cover.hidden = false;
+          entry.searchParams.delete('_app_launch');
+          window.history.replaceState(window.history.state, '', entry);
+        }
+      })();
+    </script>
     <div class="page">
       <div data-include="header"></div>
 
@@ -114,20 +205,22 @@
                 type="button"
                 class="store-showcase__nav store-showcase__nav--prev"
                 id="storePrevBtn"
-                aria-label="이전 품목 보기"
+                aria-label="이전 품목 보기" disabled
               >
                 ‹
               </button>
 
               <div class="store-showcase__viewport" id="storeFeaturedViewport">
-                <div class="store-showcase__track" id="storeFeaturedGrid"></div>
+                <div class="store-showcase__track" id="storeFeaturedGrid">
+                  <p class="section-note" role="status" data-home-launch-placeholder>상품을 불러오고 있어.</p>
+                </div>
               </div>
 
               <button
                 type="button"
                 class="store-showcase__nav store-showcase__nav--next"
                 id="storeNextBtn"
-                aria-label="다음 품목 보기"
+                aria-label="다음 품목 보기" disabled
               >
                 ›
               </button>
@@ -155,7 +248,9 @@
                 >
               </div>
               <p class="section-note home-community__desc">지금, 말린오이에서 나누는 이야기들.</p>
-              <div class="mini" id="latestList" aria-live="polite"></div>
+              <div class="mini" id="latestList" aria-live="polite">
+                <p class="panel__desc" data-home-launch-placeholder>최신 글을 불러오고 있어.</p>
+              </div>
             </div>
             <aside class="home-community__side" aria-label="기록 아이디어와 나만의 공간">
               <section class="section-card home-writing-prompt" aria-labelledby="homePromptTitle">

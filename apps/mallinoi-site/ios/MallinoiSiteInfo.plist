@@ -17,6 +17,8 @@
     <string>$(MALLINOI_APS_ENVIRONMENT)</string>
     <key>NSCameraUsageDescription</key>
     <string>게시글에 첨부할 사진을 직접 찍을 때 카메라를 사용합니다.</string>
+    <key>UILaunchStoryboardName</key>
+    <string>LaunchScreen</string>
     <key>WKAppBoundDomains</key>
     <array>
         <string>mallin-oi.com</string>

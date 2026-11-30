@@ -461,6 +461,7 @@
 ./apps/cucumber-grow-mobile/package.json
 ./apps/cucumber-grow-mobile/scripts/build-web.mjs
 ./apps/mallinoi-site/android/app/src/main/java/com/mallinoi/site/SiteAppUpdate.java
+./apps/mallinoi-site/ios/MallinoiSite/LaunchScreen.storyboard
 ./apps/mallinoi-site/ios/MallinoiSite/PrivacyInfo.xcprivacy
 ./apps/mallinoi-site/ios/MallinoiSite/SiteAppUpdate.swift
 ./apps/mallinoi-site/ios/MallinoiSite/SiteURLs.swift
@@ -1649,6 +1650,7 @@
 ./tests/fixtures/event-alarm-browser.html
 ./tests/fixtures/study-completion-celebration-browser.html
 ./tests/free-emoticon-equipment.test.mjs
+./tests/home-app-launch.test.mjs
 ./tests/inventory-order.test.mjs
 ./tests/new-character-skins.test.mjs
 ./tests/paprikagirl-character.test.mjs

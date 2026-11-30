@@ -24,6 +24,7 @@ async function harness(search = '') {
     $: s => s==='#storeGrid'?grid:s==='[data-store-sort-direction]'?direction:null,
     $all:s=>s==='[data-store-filter]'?filters:sorts,
     prepareCharacterEffects(){}, loadMyPickles:async()=>null,
+    loadStoreAccount:async()=>({loginHref: () => './login.html'}),
     getStoreItemDetailHref:id=>'./store-item.html?id='+id,
     renderStoreCard:(item,options)=>JSON.stringify({id:item.id,href:options.detailHref})+'\n',
   });

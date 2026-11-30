@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">말린오이닷컴</string>
     <string name="site_notification_channel">말린오이닷컴 알림</string>
+    <string name="home_launch_progress">홈 화면 불러오는 중</string>
     <string name="open_site">말린오이닷컴 열기</string>
     <string name="no_browser">사이트를 열 수 있는 브라우저를 설치한 뒤 다시 시도해 주세요.</string>
     <string name="app_update_title">말린오이닷컴 업데이트</string>
@@ -25,6 +26,7 @@
     <string name="go_back">뒤로</string>
     <color name="site_paper">#F5FBDD</color>
     <color name="site_green">#B5D76C</color>
+    <color name="site_progress">#5D862A</color>
     <color name="site_ink">#233510</color>
     <style name="SiteTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorAccent">@color/site_ink</item>

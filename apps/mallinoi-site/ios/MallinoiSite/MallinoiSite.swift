@@ -76,11 +76,18 @@ final class SiteViewController: UIViewController {
     private static let themeWorld = WKContentWorld.world(name: "MallinoiSiteTheme")
     private static let themeMessage = "mallinoiTheme"
     private static let resumeHomeAfter = Duration.seconds(300)
+    private static let homeLaunchTimeout = Duration.milliseconds(2500)
+    private static let homeLaunchBackground = UIColor(red: 245 / 255, green: 251 / 255, blue: 221 / 255, alpha: 1)
 
     private let library = OfflineLibrary()
     private var offlineLibraryObservation: AnyCancellable?
     private let loading = UIActivityIndicatorView(style: .medium)
+    private let homeLaunchCover = UIView()
+    private let homeLaunchProgress = UIProgressView(progressViewStyle: .default)
+    private var homeLaunchDeadline: Task<Void, Never>?
+    private var homeLaunchCommitted = false
     private let connectionNotice = UIStackView()
+    private let connectionNoticeTitle = UILabel()
     private let topTheme = UIView()
     private var scrollObservation: NSKeyValueObservation?
     private var retryRequest = URLRequest(url: SiteURLs.home)
@@ -99,7 +106,9 @@ final class SiteViewController: UIViewController {
     private var pageHeaderBottom: CGFloat = 0
     private var themeStatusBarStyle: UIStatusBarStyle = .darkContent
 
-    override var preferredStatusBarStyle: UIStatusBarStyle { themeStatusBarStyle }
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        homeLaunchDeadline == nil ? themeStatusBarStyle : .darkContent
+    }
 
     private lazy var webView: WKWebView = {
         let configuration = WKWebViewConfiguration()
@@ -112,6 +121,10 @@ final class SiteViewController: UIViewController {
         content.addScriptMessageHandler(handler, contentWorld: Self.themeWorld, name: Self.themeMessage)
         content.addUserScript(WKUserScript(
             source: Self.themeScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: Self.themeWorld
+        ))
+        content.addUserScript(WKUserScript(
+            source: "window.__MALLINOI_HOME_LAUNCH__ = true",
+            injectionTime: .atDocumentStart, forMainFrameOnly: true
         ))
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self
@@ -164,6 +177,8 @@ final class SiteViewController: UIViewController {
         ])
 
         configureConnectionNotice()
+        configureHomeLaunch()
+        if let url = retryRequest.url, SiteURLs.isHome(url) { beginHomeLaunch() }
         loadSite()
     }
 
@@ -225,7 +240,8 @@ final class SiteViewController: UIViewController {
 
     private func presentAppUpdate(_ version: String) {
         guard viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
-              presentedViewController == nil, authentication == nil else { return }
+              presentedViewController == nil, authentication == nil,
+              homeLaunchDeadline == nil else { return }
         pendingAppUpdate = nil
         guard !SiteAppUpdate.isPostponed(version) else { return }
 
@@ -246,17 +262,78 @@ final class SiteViewController: UIViewController {
         present(alert, animated: true)
     }
 
+    private func configureHomeLaunch() {
+        let mark = UIImageView(image: UIImage(named: "SiteMark"))
+        mark.contentMode = .scaleAspectFit
+        mark.isAccessibilityElement = true
+        mark.accessibilityLabel = "말린오이닷컴"
+        homeLaunchProgress.accessibilityLabel = "홈 화면 불러오는 중"
+        homeLaunchProgress.progressTintColor = UIColor(red: 93 / 255, green: 134 / 255, blue: 42 / 255, alpha: 1)
+        homeLaunchProgress.trackTintColor = UIColor(red: 223 / 255, green: 234 / 255, blue: 191 / 255, alpha: 1)
+
+        homeLaunchCover.backgroundColor = Self.homeLaunchBackground
+        homeLaunchCover.accessibilityViewIsModal = true
+        homeLaunchCover.isHidden = true
+        [homeLaunchCover, mark, homeLaunchProgress].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
+        view.addSubview(homeLaunchCover)
+        homeLaunchCover.addSubview(mark)
+        homeLaunchCover.addSubview(homeLaunchProgress)
+        NSLayoutConstraint.activate([
+            homeLaunchCover.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            homeLaunchCover.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            homeLaunchCover.topAnchor.constraint(equalTo: view.topAnchor),
+            homeLaunchCover.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            mark.centerXAnchor.constraint(equalTo: homeLaunchCover.centerXAnchor),
+            mark.centerYAnchor.constraint(equalTo: homeLaunchCover.centerYAnchor, constant: -20),
+            mark.widthAnchor.constraint(equalToConstant: 136),
+            mark.heightAnchor.constraint(equalTo: mark.widthAnchor),
+            homeLaunchProgress.centerXAnchor.constraint(equalTo: mark.centerXAnchor),
+            homeLaunchProgress.topAnchor.constraint(equalTo: mark.bottomAnchor, constant: 8),
+            homeLaunchProgress.widthAnchor.constraint(equalToConstant: 180),
+            homeLaunchProgress.heightAnchor.constraint(equalToConstant: 6),
+        ])
+    }
+
+    private func beginHomeLaunch() {
+        homeLaunchProgress.setProgress(0.12, animated: false)
+        homeLaunchCommitted = false
+        homeLaunchCover.isHidden = false
+        webView.accessibilityElementsHidden = true
+        homeLaunchDeadline = Task { [weak self] in
+            try? await Task.sleep(for: Self.homeLaunchTimeout)
+            guard !Task.isCancelled, let self else { return }
+            finishHomeLaunch()
+            if !homeLaunchCommitted {
+                connectionNoticeTitle.text = "연결이 지연되고 있어요."
+                connectionNotice.isHidden = false
+            }
+        }
+        setNeedsStatusBarAppearanceUpdate()
+    }
+
+    private func finishHomeLaunch() {
+        guard let deadline = homeLaunchDeadline else { return }
+        deadline.cancel()
+        homeLaunchDeadline = nil
+        homeLaunchCover.isHidden = true
+        webView.accessibilityElementsHidden = false
+        setNeedsStatusBarAppearanceUpdate()
+        if let pendingAppUpdate { presentAppUpdate(pendingAppUpdate) }
+    }
+
     private func configureConnectionNotice() {
-        let title = UILabel()
-        title.text = "인터넷 연결을 확인해 주세요."
-        title.font = .preferredFont(forTextStyle: .subheadline)
-        title.adjustsFontForContentSizeCategory = true
-        title.textAlignment = .center
-        title.numberOfLines = 0
+        connectionNoticeTitle.font = .preferredFont(forTextStyle: .subheadline)
+        connectionNoticeTitle.adjustsFontForContentSizeCategory = true
+        connectionNoticeTitle.textAlignment = .center
+        connectionNoticeTitle.numberOfLines = 0
 
         let retry = UIButton(type: .system)
         retry.setTitle("다시 시도", for: .normal)
-        retry.addAction(UIAction { [weak self] _ in self?.loadSite() }, for: .touchUpInside)
+        retry.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            if let url = retryRequest.url, SiteURLs.isHome(url), webView.url == nil { beginHomeLaunch() }
+            loadSite()
+        }, for: .touchUpInside)
 
         let saved = UIButton(type: .system)
         saved.setTitle("저장된 글", for: .normal)
@@ -264,7 +341,7 @@ final class SiteViewController: UIViewController {
 
         let actions = UIStackView(arrangedSubviews: [retry, saved])
         actions.distribution = .fillEqually
-        [title, actions].forEach(connectionNotice.addArrangedSubview)
+        [connectionNoticeTitle, actions].forEach(connectionNotice.addArrangedSubview)
         connectionNotice.axis = .vertical
         connectionNotice.spacing = 4
         connectionNotice.isLayoutMarginsRelativeArrangement = true
@@ -319,6 +396,7 @@ final class SiteViewController: UIViewController {
     }
 
     private func loadSite() {
+        if let url = retryRequest.url, !SiteURLs.isHome(url) { finishHomeLaunch() }
         connectionNotice.isHidden = true
         needsHomeRecovery = false
         loading.startAnimating()
@@ -326,8 +404,10 @@ final class SiteViewController: UIViewController {
     }
 
     private func showConnectionNotice() {
+        finishHomeLaunch()
         loading.stopAnimating()
         needsHomeRecovery = true
+        connectionNoticeTitle.text = "인터넷 연결을 확인해 주세요."
         connectionNotice.isHidden = false
     }
 
@@ -386,6 +466,18 @@ final class SiteViewController: UIViewController {
         }
 
         switch action {
+        case "homeLaunchProgress":
+            guard SiteURLs.isHome(url), homeLaunchDeadline != nil,
+                  let progress = body["progress"] as? Int, (50...100).contains(progress) else {
+                reply(nil, "UNAVAILABLE")
+                return
+            }
+            homeLaunchProgress.setProgress(
+                max(homeLaunchProgress.progress, Float(progress) / 100),
+                animated: !UIAccessibility.isReduceMotionEnabled
+            )
+            if progress == 100 { finishHomeLaunch() }
+            reply(true, nil)
         case "pushState":
             if queuedPushDestination != nil, authentication == nil {
                 reply(["pairCode": NSNull()], nil)
@@ -646,6 +738,14 @@ extension SiteViewController: WKNavigationDelegate {
         loading.stopAnimating()
         connectionNotice.isHidden = true
         needsHomeRecovery = false
+        if homeLaunchDeadline != nil {
+            if let url = webView.url, SiteURLs.isHome(url) {
+                homeLaunchCommitted = true
+                homeLaunchProgress.setProgress(max(homeLaunchProgress.progress, 0.25), animated: !UIAccessibility.isReduceMotionEnabled)
+            } else {
+                finishHomeLaunch()
+            }
+        }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -664,6 +764,7 @@ extension SiteViewController: WKNavigationDelegate {
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         activeNavigation = nil
+        finishHomeLaunch()
         loading.stopAnimating()
         needsHomeRecovery = true
         guard view.window?.windowScene?.activationState == .foregroundActive,

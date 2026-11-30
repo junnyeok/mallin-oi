@@ -209,7 +209,7 @@ test('인벤토리 장착값이 프로필·게시물·댓글 표시 경로로 �
   assert.match(serviceWorker, new RegExp(`const SITE_VERSION = '${siteVersion}';`));
   assert.match(storeJs, /const item = getStoreItemById\(itemId\);\s*if \(!item\) \{[\s\S]*?품목 정보를 찾지 못했어/);
   assert.match(storeJs, /getSkinParentRequirementByStoreItemId\(item\.id\)/);
-  assert.match(storeJs, /loadOwnedCharacterCodes\(\)/);
+  assert.match(storeJs, /loadOwnedCharacterCodes\(account\)/);
   assert.match(profileJs, /CHARACTER_SKIN_CATALOG\.map\(\(item\) =>/);
   assert.match(profileJs, /is_parent_owned/);
   assert.match(profileJs, /data-can-equip/);

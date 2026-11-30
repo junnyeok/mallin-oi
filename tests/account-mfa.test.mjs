@@ -44,21 +44,22 @@ test('post-verification destinations stay on site and discard callback credentia
 const startupSource = (await readFile(new URL('../assets/js/main.js', import.meta.url), 'utf8'))
   .replace(/\bimport\(/g, 'mockModule(');
 
-function startupFixture(page, routePendingSecondFactor, loginForm = null) {
+function startupFixture(page, routePendingSecondFactor, loginForm = null, { appLaunch = false } = {}) {
   const calls = [];
   const auth = {
     routePendingSecondFactor,
-    initAuthUI() {},
+    initAuthUI(options) { if (appLaunch) calls.push(options.updateHeader ? 'awaitHeader' : 'deferHeader'); },
     updateAuthUI() {},
   };
   const mockModule = async specifier => {
     if (specifier.split('?')[0].endsWith('/auth-store.js')) return auth;
+    if (specifier.split('?')[0].endsWith('/posts-ui.js')) calls.push('downloadPostsModule');
     return new Proxy({}, {
       get: (_, method) => method === 'then' ? undefined : () => { calls.push(method); },
     });
   };
   const start = runInNewContext(startupSource + "\n() => runSafe('startup', initApp)", {
-    mockModule, URLSearchParams,
+    mockModule, URLSearchParams, CustomEvent,
     console: { error() {} },
     sessionStorage: { getItem: () => null },
     window: { location: new URL('https://mallin-oi.com/' + page + '.html') },
@@ -66,9 +67,11 @@ function startupFixture(page, routePendingSecondFactor, loginForm = null) {
       readyState: 'loading',
       addEventListener() {},
       body: { dataset: { page } },
-      querySelector: () => null,
+      querySelector: selector => appLaunch && ['main', '#latestList, #careerBestList'].includes(selector)
+        ? { isConnected: true } : null,
       getElementById: id => id === 'loginForm' ? loginForm : null,
-      documentElement: { classList: { contains: () => false } },
+      dispatchEvent(event) { calls.push(event.detail); },
+      documentElement: { classList: { contains: () => false }, dataset: appLaunch ? { homeLaunch: 'true' } : {} },
     },
   });
   return { calls, start: start() };
@@ -87,6 +90,21 @@ test('home controls and login form start while MFA recovery is pending', async (
   assert.ok(home.calls.includes('initPickleStatus'));
   assert.ok(login.calls.includes('initLogin'));
   await Promise.all([home.start, login.start]);
+});
+
+test('app home prepares the catalog and downloads posts code during MFA without reading posts early', async () => {
+  let finish;
+  const pendingRoute = new Promise(resolve => { finish = resolve; });
+  const home = startupFixture('home', () => pendingRoute, null, { appLaunch: true });
+
+  await new Promise(setImmediate);
+  assert.ok(home.calls.includes('initStore'));
+  assert.ok(home.calls.includes('downloadPostsModule'));
+  assert.equal(home.calls.includes('initPostsUI'), false);
+  finish(false);
+  await home.start;
+  assert.ok(home.calls.includes('deferHeader'));
+  assert.ok(home.calls.includes('initPostsUI'));
 });
 
 test('a rejected MFA recovery leaves home controls and the login form usable', async () => {

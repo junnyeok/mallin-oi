@@ -48,13 +48,30 @@ function renderHomeFallback(selector, message) {
   if (root) root.innerHTML = `<div class="empty">${message}</div>`;
 }
 
+function reportHomeLaunchStep(root, step) {
+  if (root?.isConnected && document.documentElement.dataset?.homeLaunch) {
+    document.dispatchEvent(new CustomEvent('mallin:home-launch-step', { detail: step }));
+  }
+}
+
+function initHomeStore(root) {
+  return runSafe('initStore', async () => {
+    const { initStore } = await loadModule('./modules/store.js');
+    if (root?.isConnected) await initStore();
+  }, () => {
+    if (root?.isConnected) {
+      renderHomeFallback('#storeFeaturedGrid', '상점 품목을 불러오지 못했어. 잠시 후 다시 시도해줘.');
+    }
+  });
+}
+
 function initSocialAuthControls() {
   if (['login', 'signup', 'prev-mypage', 'mypage'].includes(getPageName())) {
     return initFeature('./modules/social-auth.js', 'initSocialAuthUI');
   }
 }
 
-async function initPageModules() {
+async function initPageModules({ homeStoreStarted = false } = {}) {
   const root = document.querySelector('main');
   const page = getPageName();
   const isCurrentPage = () => root?.isConnected !== false;
@@ -82,10 +99,8 @@ async function initPageModules() {
           renderHomeFallback('#latestList', '최신 업로드를 불러오지 못했어.');
         })
         : undefined;
-      if (document.getElementById('storeFeaturedGrid')) {
-        void init('./modules/store.js', 'initStore', () => {
-          renderHomeFallback('#storeFeaturedGrid', '상점 품목을 불러오지 못했어. 잠시 후 다시 시도해줘.');
-        });
+      if (!homeStoreStarted && document.getElementById('storeFeaturedGrid')) {
+        void initHomeStore(root);
       }
       if (document.getElementById('studyCalendarPreview')) {
         void init('./modules/study-calendar.js', 'initStudyCalendar');
@@ -237,12 +252,22 @@ async function initApp() {
     const moduleName = calendarType === 'groups' ? 'calendar-groups' : `${calendarType}-calendar`;
     void runSafe('calendar preload', () => loadModule(`./modules/${moduleName}.js`));
   }
+  const pageRoot = document.querySelector('main');
+  const launchingHome = getPageName() === 'home' &&
+    Boolean(document.documentElement.dataset?.homeLaunch);
+  if (launchingHome) {
+    void initHomeStore(pageRoot).finally(() => reportHomeLaunchStep(pageRoot, 'store'));
+    // Download the list module now. Start its queries only after the MFA and login checks.
+    void runSafe('home posts preload', () => loadModule('./modules/posts-ui.js'));
+  }
   const modeReady = initFeature('./modules/app-calendar-mode.js', 'initCalendarAppMode');
   const layoutReady = modeReady.then(calendarMode => {
     if (calendarMode) return null;
     return runSafe('layout includes', async () => {
       const layout = await loadModule('./modules/layout-includes.js');
-      await layout.initLayoutIncludes();
+      await layout.initLayoutIncludes({
+        onHeaderReady: launchingHome ? () => reportHomeLaunchStep(pageRoot, 'layout') : undefined,
+      });
       return layout;
     });
   });
@@ -250,7 +275,6 @@ async function initApp() {
     if (layout) void initFeature('./modules/pickle-status.js', 'initPickleStatus');
   });
   void initSocialAuthControls();
-  const pageRoot = document.querySelector('main');
   const refreshAssets = new URLSearchParams(window.location.search).has('_updated');
   let loginReady;
   const [calendarMode, authStore] = await Promise.all([
@@ -281,7 +305,7 @@ async function initApp() {
   const canResumePendingSignIn = () => pageRoot?.isConnected !== false &&
     document.getElementById('loginForm')?.dataset.loginSubmitted !== 'true';
   if (await authStore.routePendingSecondFactor({ canRedirect: canResumePendingSignIn })) return;
-  await runSafe('auth session recovery', authStore.initAuthUI);
+  await runSafe('auth session recovery', () => authStore.initAuthUI({ updateHeader: !launchingHome }));
   if (!calendarMode) {
     void runSafe('native push', async () => {
       const push = await pushSetup;
@@ -291,7 +315,8 @@ async function initApp() {
     });
   }
 
-  const pageReady = loginReady ?? initPageModules();
+  const pageReady = loginReady ?? initPageModules({ homeStoreStarted: launchingHome });
+  if (launchingHome) void pageReady.finally(() => reportHomeLaunchStep(pageRoot, 'posts'));
   void initFeature('./modules/mobile-stability.js', 'initMobileStability');
   void initFeature('./modules/refresh-control.js', 'initRefreshControls');
   void initFeature('./modules/app-update-popup.js', 'initAppUpdatePopup');

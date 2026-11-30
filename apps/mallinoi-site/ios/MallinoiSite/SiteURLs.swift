@@ -32,6 +32,10 @@ enum SiteURLs {
         }
     }
 
+    static func isHome(_ url: URL) -> Bool {
+        isSitePage(url) && ["", "/", "/index.html"].contains(url.path)
+    }
+
     static func isSitePage(_ url: URL) -> Bool {
         url.host?.lowercased() == host && isSecureWebURL(url)
     }

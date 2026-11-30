@@ -1,6 +1,3 @@
-import { supabase } from './supabase-client.js';
-import { getCurrentUser, loginHref } from './auth-store.js';
-
 let STORE_ITEMS;
 let getFeaturedStoreItems;
 let getStoreItemById;
@@ -48,6 +45,14 @@ async function ensureStoreDeps() {
     characterEffectsModule.prepareCharacterEffects;
   renderCharacterEffectHtml =
     characterEffectsModule.renderCharacterEffectHtml;
+}
+
+async function loadStoreAccount() {
+  const [{ supabase }, { getCurrentUser, loginHref }] = await Promise.all([
+    import('./supabase-client.js'),
+    import('./auth-store.js'),
+  ]);
+  return { supabase, getCurrentUser, loginHref };
 }
 
 const HOME_STORE_MOBILE_BREAKPOINT = 768;
@@ -388,6 +393,7 @@ function renderStoreCard(item, { compact = false, detailHref = getStoreItemDetai
 }
 
 function initHomeStoreSection() {
+  const preloadFeaturedImages = Boolean(document.documentElement?.dataset?.homeLaunch);
   homeStoreCleanup?.();
   homeStoreCleanup = null;
 
@@ -406,7 +412,11 @@ function initHomeStoreSection() {
   prepareCharacterEffects(trackEl);
 
   const cardEls = Array.from(trackEl.querySelectorAll('.store-card'));
-  if (!cardEls.length) return;
+  if (!cardEls.length) {
+    trackEl.innerHTML = '<p class="section-note">등록된 상품이 아직 없어.</p>';
+    prevBtn.disabled = nextBtn.disabled = true;
+    return;
+  }
 
   let visibleCount = getVisibleCount();
   let viewportWidth = viewportEl.clientWidth;
@@ -462,7 +472,8 @@ function initHomeStoreSection() {
   function startAutoPlay() {
     clearInterval(autoTimer);
 
-    if (getStepCount() <= 1 || gesture || document.hidden || reducedMotion.matches) return;
+    if (getStepCount() <= 1 || gesture || document.hidden || reducedMotion.matches ||
+        (preloadFeaturedImages && document.documentElement.dataset.homeLaunch)) return;
 
     autoTimer = window.setInterval(() => {
       goToStep(currentStep + 1, { resetTimer: false });
@@ -641,6 +652,9 @@ function initHomeStoreSection() {
     }
   }, { capture: true, signal });
 
+  if (preloadFeaturedImages) {
+    document.addEventListener('mallin:home-launch-end', startAutoPlay, { once: true, signal });
+  }
   document.addEventListener('visibilitychange', () => {
     finishGesture({ cancelled: true, animate: false, resetTimer: false });
     if (document.hidden) {
@@ -670,9 +684,16 @@ function initHomeStoreSection() {
 
   updateSlider({ animate: false });
   startAutoPlay();
+  if (preloadFeaturedImages) {
+    cardEls.slice(0, visibleCount).forEach(card => {
+      card.querySelectorAll('.store-card__thumb img').forEach(image => {
+        image.loading = 'eager';
+      });
+    });
+  }
 }
 
-async function loadMyPickles() {
+async function loadMyPickles({ getCurrentUser, supabase }) {
   const user = await getCurrentUser();
   if (!user?.id) return null;
 
@@ -690,7 +711,7 @@ async function loadMyPickles() {
   return Number(data?.pickles || 0);
 }
 
-async function loadOwnedItemIds() {
+async function loadOwnedItemIds({ getCurrentUser, supabase }) {
   const user = await getCurrentUser();
   if (!user?.id) return new Set();
 
@@ -707,7 +728,7 @@ async function loadOwnedItemIds() {
   return new Set((data || []).map((row) => String(row.item_id || '').trim()));
 }
 
-async function loadOwnedCharacterCodes() {
+async function loadOwnedCharacterCodes({ getCurrentUser, supabase }) {
   const user = await getCurrentUser();
   if (!user?.id) return new Set();
 
@@ -732,7 +753,7 @@ async function loadOwnedCharacterCodes() {
   return ownedCharacterCodes;
 }
 
-async function loadMyEquippedCharacterImageUrl() {
+async function loadMyEquippedCharacterImageUrl({ getCurrentUser, supabase }) {
   const user = await getCurrentUser();
   if (!user?.id) return './images/characters/cucumber.png';
 
@@ -1058,7 +1079,9 @@ async function initStorePage() {
     shouldScroll: false,
   });
 
-  const myPickles = await loadMyPickles();
+  const account = await loadStoreAccount();
+  const { loginHref } = account;
+  const myPickles = await loadMyPickles(account);
 
   if (myPickles === null) {
     if (balanceValueEl) balanceValueEl.textContent = '로그인 필요';
@@ -1255,6 +1278,9 @@ async function initStoreItemPage() {
     return;
   }
 
+  const account = await loadStoreAccount();
+  const { getCurrentUser, loginHref, supabase } = account;
+
   async function renderDetail(message = '') {
     const skinRequirement =
       item.category === 'skin'
@@ -1263,9 +1289,9 @@ async function initStoreItemPage() {
 
     const [user, myPickles, ownedIds, ownedCharacterCodes] = await Promise.all([
       getCurrentUser(),
-      loadMyPickles(),
-      loadOwnedItemIds(),
-      skinRequirement ? loadOwnedCharacterCodes() : Promise.resolve(new Set()),
+      loadMyPickles(account),
+      loadOwnedItemIds(account),
+      skinRequirement ? loadOwnedCharacterCodes(account) : Promise.resolve(new Set()),
     ]);
 
     const isLoggedIn = !!user?.id;
@@ -1305,7 +1331,7 @@ async function initStoreItemPage() {
 
     const effectPreviewCharacterImage =
       item.category === 'cha-effects'
-        ? await loadMyEquippedCharacterImageUrl()
+        ? await loadMyEquippedCharacterImageUrl(account)
         : '';
 
     root.innerHTML = `

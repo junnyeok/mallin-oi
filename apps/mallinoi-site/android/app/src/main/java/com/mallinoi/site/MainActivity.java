@@ -33,6 +33,7 @@ public final class MainActivity extends Activity {
         }
         boolean firstLaunch = savedInstanceState == null;
         if (firstLaunch) pendingDestination = destinationFrom(getIntent());
+        showOpening(firstLaunch && pendingDestination == null);
         appUpdate = new SiteAppUpdate(this, firstLaunch && pendingDestination == null,
             () -> openSite(HOME, true));
         findViewById(R.id.open_site).setOnClickListener(view -> {
@@ -113,6 +114,7 @@ public final class MainActivity extends Activity {
         launcherResumed = false;
         updateResumed = false;
         appUpdate.onPause();
+        showOpening(false);
         super.onPause();
     }
 
@@ -129,8 +131,18 @@ public final class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    private void showOpening(boolean opening) {
+        findViewById(R.id.home_launch_progress).setVisibility(opening ? View.VISIBLE : View.GONE);
+        findViewById(R.id.open_site).setVisibility(opening ? View.GONE : View.VISIBLE);
+        findViewById(R.id.open_offline_articles).setVisibility(opening ? View.GONE : View.VISIBLE);
+    }
+
     private void openSite(Uri destination, boolean offerPairing) {
         int currentRequest = ++browserRequest;
+        if (HOME.equals(destination)) {
+            showOpening(true);
+            destination = destination.buildUpon().appendQueryParameter("_app_launch", "android").build();
+        }
         if (offerPairing) {
             pushRegistration.prepareBrowserUri(destination, uri -> launchSite(uri, currentRequest));
         } else {
@@ -147,6 +159,7 @@ public final class MainActivity extends Activity {
             try {
                 openInBrowser(this, destination);
             } catch (ActivityNotFoundException unavailable) {
+                showOpening(false);
                 error.setVisibility(View.VISIBLE);
             }
         });

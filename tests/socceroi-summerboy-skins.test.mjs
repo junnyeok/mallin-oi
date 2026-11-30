@@ -240,7 +240,7 @@ test('공통 장착 이미지 값이 프로필·인벤토리·게시물·댓글�
 
   assert.deepEqual(mobileStoreData, rootStoreData);
   assert.match(storeJs, /getSkinParentRequirementByStoreItemId\(item\.id\)/);
-  assert.match(storeJs, /loadOwnedCharacterCodes\(\)/);
+  assert.match(storeJs, /loadOwnedCharacterCodes\(account\)/);
   assert.match(profileJs, /CHARACTER_SKIN_CATALOG\.map\(\(item\) =>/);
   assert.match(profileJs, /is_parent_owned/);
   assert.match(profileJs, /data-can-equip/);
