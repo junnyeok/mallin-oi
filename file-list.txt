@@ -2068,3 +2068,6 @@
 ./tests/mallinoi-push-service.test.mjs
 ./tests/mallinoi-push-web.test.mjs
 ./www/assets/js/modules/native-push.js
+./supabase-SQLEditor/20261130-work-calendar-repeat-atomic.sql
+./supabase/migrations/20261130000000_work_calendar_repeat_atomic.sql
+./tests/calendar-work-repeat.test.mjs

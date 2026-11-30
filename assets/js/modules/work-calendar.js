@@ -744,63 +744,13 @@ function buildWorkPatternFromRange(store, startDateKey, endDateKey) {
   }));
 }
 
-async function insertRepeatTodos(rows = []) {
-  if (rows.length === 0) return [];
-
-  const { data, error } = await supabase
-    .from(TABLE_NAME)
-    .insert(rows)
-    .select(
-      `
-      id,
-      user_id,
-      work_date,
-      work_type,
-      category_id,
-      work_text,
-      memo,
-      start_time,
-      end_time,
-      ends_next_day,
-      has_time_override,
-      is_done,
-      created_at,
-      work_calendar_categories (
-        id,
-        name,
-        slug,
-        color,
-        start_time,
-        end_time,
-        ends_next_day
-      )
-    `,
-    );
-
-  if (error) {
-    console.error('[work-calendar] insertRepeatTodos error:', error.message);
-    throw error;
-  }
-
-  return data || [];
-}
-
-async function deleteTodosByDateKeys({ userId, dateKeys }) {
-  if (!userId || dateKeys.length === 0) return;
-
-  const { error } = await supabase
-    .from(TABLE_NAME)
-    .delete()
-    .eq('user_id', userId)
-    .in('work_date', dateKeys);
-
-  if (error) {
-    console.error(
-      '[work-calendar] deleteTodosByDateKeys error:',
-      error.message,
-    );
-    throw error;
-  }
+async function replaceRepeatTodos({ startDateKey, endDateKey, rows }) {
+  const { error } = await supabase.rpc('replace_work_calendar_repeat', {
+    p_start_date: startDateKey,
+    p_end_date: endDateKey,
+    p_rows: rows,
+  });
+  if (error) throw error;
 }
 
 async function saveTodoAtomic({
@@ -1561,7 +1511,10 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     repeatMessage.textContent = message;
   }
 
+  let isApplyingRepeat = false;
+
   function setRepeatLoading(isLoading) {
+    isApplyingRepeat = isLoading;
     if (!repeatButton) return;
 
     repeatButton.disabled = isLoading;
@@ -1573,7 +1526,8 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     patternEndKey,
     repeatUntilKey,
   }) {
-    if (!patternStartKey || !patternEndKey || !repeatUntilKey) {
+    if (isApplyingRepeat) return;
+    if (![patternStartKey, patternEndKey, repeatUntilKey].every(isValidDateKey)) {
       alert('반복근무 날짜를 모두 선택해줘.');
       return;
     }
@@ -1603,14 +1557,11 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       return;
     }
 
-    const repeatDateKeys = getDateKeysBetween(
-      addDays(patternEndKey, 1),
-      repeatUntilKey,
-    );
+    const repeatStartKey = addDays(patternEndKey, 1);
+    const repeatDateKeys = getDateKeysBetween(repeatStartKey, repeatUntilKey);
 
     const patternLength = pattern.length;
     const rowsToInsert = [];
-    const targetDateKeys = new Set(repeatDateKeys);
 
     repeatDateKeys.forEach((targetDateKey, index) => {
       const patternDay = pattern[index % patternLength];
@@ -1622,7 +1573,6 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       const times = resolveWorkCalendarTimeRange({ todo, category });
 
       rowsToInsert.push({
-        user_id: state.userId,
         work_date: targetDateKey,
         work_type: todo.type || category?.slug || 'etc',
         category_id: todo.categoryId || category?.id || null,
@@ -1631,8 +1581,6 @@ async function initPageCalendar(loadingController, user, isCurrent) {
         start_time: times.startTime || null,
         end_time: times.endTime || null,
         ends_next_day: times.endsNextDay,
-        has_time_override: true,
-        is_done: false,
       });
     });
 
@@ -1642,7 +1590,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     }
 
     const ok = window.confirm(
-      `기존 일정이 있는 날짜는 삭제하고 반복근무 ${rowsToInsert.length}개를 적용할까?`,
+      `선택한 기간의 기존 일정을 반복근무로 바꾸고 ${rowsToInsert.length}개를 등록할까?\n패턴에서 비어 있는 날은 적용 기간에도 비워져.`,
     );
 
     if (!ok) return;
@@ -1650,24 +1598,36 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     setRepeatLoading(true);
     setRepeatMessage('반복근무를 적용하는 중이야.');
 
+    let saved = false;
+    let message;
     try {
-      await deleteTodosByDateKeys({ userId: state.userId, dateKeys: [...targetDateKeys] });
-      await insertRepeatTodos(rowsToInsert);
+      await replaceRepeatTodos({
+        startDateKey: repeatStartKey,
+        endDateKey: repeatUntilKey,
+        rows: rowsToInsert,
+      });
+      saved = true;
+      state.group?.markBackupNeeded?.();
       await reloadStoreForMode();
       renderAll();
-      refreshGroupBackupNeeded();
-
-      const message = '반복근무를 덮어쓰기 방식으로 적용했어.';
-
-      setRepeatMessage(message);
-      alert(message);
+      message = '반복근무를 덮어쓰기 방식으로 적용했어.';
     } catch (error) {
       console.error('[work-calendar] applyWorkRepeatPattern error:', error);
-      setRepeatMessage('반복 적용 중 오류가 발생했어.');
-      alert('반복 적용 중 오류가 발생했어. 잠시 후 다시 시도해줘.');
+      if (saved) {
+        scheduleCalendarWidgetRefresh();
+        message = '반복근무는 저장됐어. 새로고침해서 적용된 일정을 확인해줘.';
+      } else if (error?.code === 'PGRST202') {
+        message = '반복근무를 저장할 수 없는 상태야. 기존 일정은 그대로야.';
+      } else if (/^2[23]/.test(error?.code || '') || error?.code === '42501') {
+        message = '반복근무 저장에 실패했어. 기존 일정은 그대로야.';
+      } else {
+        message = '반복 적용 결과를 확인하지 못했어. 새로고침해서 일정을 확인해줘.';
+      }
     } finally {
       setRepeatLoading(false);
     }
+    setRepeatMessage(message);
+    alert(message);
   }
 
   async function deleteTodo(todoId) {
