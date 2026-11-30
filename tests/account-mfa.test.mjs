@@ -194,9 +194,14 @@ function passwordLoginFixture(signInWithPassword) {
     rememberLogin: { checked: true },
   };
   const policies = [], destinations = [];
+  const timers = new Map();
   const initLogin = runInNewContext(loginSource + '\ninitLogin', {
     document: { getElementById: id => elements[id] },
-    window: { location: new URL('https://member.test/login.html?redirect=/post.html') },
+    window: {
+      location: new URL('https://member.test/login.html?redirect=/post.html'),
+      setTimeout(callback, delay) { timers.set(delay, callback); return delay; },
+      clearTimeout(id) { timers.delete(id); },
+    },
     URL, URLSearchParams,
     supabase: { auth: { signInWithPassword } },
     isCalendarAppMode: () => false,
@@ -214,7 +219,7 @@ function passwordLoginFixture(signInWithPassword) {
     assert.equal(prevented, true);
     return result;
   };
-  return { button, password, message, policies, destinations, submit };
+  return { button, password, message, policies, destinations, submit, timers };
 }
 
 test('the email login button stays disabled until its submit handler is installed', async () => {
@@ -265,6 +270,30 @@ test('login failures without navigation keep the form usable for a retry', async
     await view.submit();
     assert.deepEqual(view.destinations, [['/post.html', session]]);
   }
+});
+
+test('a slow password response and a gateway failure are distinguished from invalid credentials', async () => {
+  let respond;
+  let attempts = 0;
+  const session = claims('aal1');
+  const view = passwordLoginFixture(() => {
+    attempts++;
+    return attempts === 1
+      ? new Promise(resolve => { respond = resolve; })
+      : Promise.resolve({ data: { session }, error: null });
+  });
+  const first = view.submit();
+  view.timers.get(5000)();
+  assert.match(view.message.textContent, /응답을 기다리고/);
+  respond({ data: { session: null }, error: { name: 'AuthRetryableFetchError', status: 504 } });
+  await first;
+  assert.match(view.message.textContent, /서버에 연결이 지연/);
+  assert.equal(view.button.disabled, false);
+  assert.equal(view.password.value, 'fixture-password');
+  assert.equal(view.timers.size, 0);
+  await view.submit();
+  assert.deepEqual(view.destinations, [['/post.html', session]]);
+  assert.equal(view.timers.size, 0);
 });
 
 const source = (await readFile(new URL('../assets/js/modules/mfa.js', import.meta.url), 'utf8'))
@@ -465,8 +494,7 @@ test('the auth network deadline aborts the underlying request and leaves other S
   const boundedFetch = runInNewContext(clientSource + '\nfetchSupabase', {
     URL, Request, AbortController, createClient: () => ({}),
     setTimeout(callback, delay) {
-      assert.equal(delay, 12_000);
-      timers.set(callback, callback);
+      timers.set(callback, delay);
       return callback;
     },
     clearTimeout: timer => timers.delete(timer),
@@ -487,13 +515,14 @@ test('the auth network deadline aborts the underlying request and leaves other S
   assert.equal(timers.size, 0);
 
   const refresh = boundedFetch(host + '/auth/v1/token?grant_type=refresh_token');
-  assert.equal(timers.size, 1);
+  assert.deepEqual([...timers.values()], [12_000]);
   timers.keys().next().value();
   await assert.rejects(refresh, { name: 'AbortError' });
   assert.ok(requests[1].aborted);
   assert.equal(timers.size, 0);
 
   const login = boundedFetch(host + '/auth/v1/token?grant_type=password', { signal: caller.signal });
+  assert.deepEqual([...timers.values()], [25_000]);
   const cancel = new Error('cancelled');
   caller.abort(cancel);
   await assert.rejects(login, error => error === cancel);

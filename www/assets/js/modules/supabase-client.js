@@ -12,6 +12,7 @@ export const SUPABASE_AUTH_STORAGE_KEY = 'sb-tfztkeihdqkfzwpilyky-auth-token';
 
 const SUPABASE_SINGLETON_KEY = '__mallinSupabaseClient';
 const AUTH_REQUEST_TIMEOUT_MS = 12_000;
+const PASSWORD_LOGIN_TIMEOUT_MS = 25_000;
 const MFA_STATUS_PATHS = new Set([
   '/rest/v1/rpc/require_account_mfa',
   '/rest/v1/rpc/verified_account_session',
@@ -30,7 +31,10 @@ async function fetchSupabase(input, init) {
   const forwardAbort = () => controller.abort(caller.reason);
   if (caller?.aborted) forwardAbort();
   else caller?.addEventListener('abort', forwardAbort, { once: true });
-  const timer = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS);
+  const isPasswordLogin = url.pathname === '/auth/v1/token' &&
+    url.searchParams.get('grant_type') === 'password';
+  const timeout = isPasswordLogin ? PASSWORD_LOGIN_TIMEOUT_MS : AUTH_REQUEST_TIMEOUT_MS;
+  const timer = setTimeout(() => controller.abort(), timeout);
 
   try {
     const response = await fetch(input, { ...init, signal: controller.signal });

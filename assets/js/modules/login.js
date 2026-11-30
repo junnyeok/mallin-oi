@@ -48,6 +48,7 @@ function isRateLimitError(error) {
   const message = String(error?.message || '').toLowerCase();
 
   return (
+    error?.status === 429 ||
     code === 'over_email_send_rate_limit' ||
     code === 'over_request_rate_limit' ||
     message.includes('rate limit')
@@ -88,6 +89,18 @@ function getFriendlyLoginError(error) {
     message.includes('invalid credentials')
   ) {
     return '이메일 또는 비밀번호가 잘못됐어';
+  }
+
+  if (isRateLimitError(error)) {
+    return '로그인 요청이 너무 많았어. 잠시 후 다시 시도해줘.';
+  }
+
+  if (
+    ['AuthRetryableFetchError', 'AbortError', 'TimeoutError'].includes(error?.name) ||
+    error?.status === 0 ||
+    (error?.status >= 500 && error?.status < 600)
+  ) {
+    return '로그인 서버에 연결이 지연되고 있어. 잠시 후 로그인 버튼을 다시 눌러줘.';
   }
 
   return '로그인에 실패했어. 잠시 후 다시 시도해줘.';
@@ -233,7 +246,10 @@ export function initLogin() {
     hideResend();
     form.dataset.loginSubmitted = 'true';
     submitButton.disabled = true;
-    setMsg(msg, '로그인 중...', 'var(--color-text-sub)');
+    setMsg(msg, '로그인 중...');
+    const slowResponseNotice = window.setTimeout(() => {
+      setMsg(msg, '로그인 서버의 응답을 기다리고 있어.');
+    }, 5000);
 
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
@@ -248,12 +264,16 @@ export function initLogin() {
       beginSecondFactor(consumeRedirect(redirectFromQuery || homeHref()), data.session);
       pwInput.value = '';
     } catch (error) {
-      console.error('[login] signInWithPassword error:', error);
+      console.error('[login] signInWithPassword failed:', {
+        name: error?.name, code: error?.code, status: error?.status,
+      });
       setMsg(msg, getFriendlyLoginError(error), 'red');
       if (isEmailNotConfirmedError(error)) {
         showResend(email);
       }
       submitButton.disabled = false;
+    } finally {
+      window.clearTimeout(slowResponseNotice);
     }
   });
 
