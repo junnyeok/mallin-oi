@@ -475,6 +475,16 @@ begin
     v_name := 'シャキッ！ムキッ！マッスル祭！';
     v_category := 'bgm';
 
+  elsif p_item_id = 'bgm-eggplant-01' then
+    v_price := 532;
+    v_name := 'Where the Streetlights Quit';
+    v_category := 'bgm';
+
+  elsif p_item_id = 'bgm-paprikegirl-01' then
+    v_price := 578;
+    v_name := 'Shop''s Closed';
+    v_category := 'bgm';
+
   elsif p_item_id = 'bgm-boygroup-01' then
     v_price := 655;
     v_name := '네가 머문 자리';
@@ -603,6 +613,10 @@ begin
       v_can_bypass_store_balance := false;
     end if;
 
+    if p_item_id in ('bgm-eggplant-01', 'bgm-paprikegirl-01') then
+      v_can_bypass_store_balance := false;
+    end if;
+
     if p_item_id = 'bgm-cucumbergirl&grilledegg-01' then
       v_can_bypass_store_balance := false;
     end if;
@@ -668,6 +682,10 @@ begin
       end if;
 
       if p_item_id = 'cha-fall-01' then
+        v_is_auto_topup_admin := false;
+      end if;
+
+      if p_item_id in ('bgm-eggplant-01', 'bgm-paprikegirl-01') then
         v_is_auto_topup_admin := false;
       end if;
 
@@ -1566,6 +1584,12 @@ begin
   elsif p_item_id = 'bgm-cucumbergirl&grilledegg-01' then
     null;
 
+  elsif p_item_id = 'bgm-eggplant-01' then
+    null;
+
+  elsif p_item_id = 'bgm-paprikegirl-01' then
+    null;
+
   elsif p_item_id = 'bgm-boygroup-01' then
     null;
 
@@ -1855,6 +1879,10 @@ begin
         then 'PIXEL HEART 구매가 완료됐어. 588피클이 차감됐고 내프로필 BGM 인벤토리에서 선택할 수 있어.'
       when p_item_id = 'bgm-cucumbergirl&grilledegg-01'
         then 'シャキッ！ムキッ！マッスル祭！ 구매가 완료됐어. 687피클이 차감됐고 내프로필 BGM 인벤토리에서 선택할 수 있어.'
+      when p_item_id = 'bgm-eggplant-01'
+        then 'Where the Streetlights Quit 구매가 완료됐어. 532피클이 차감됐고 내프로필 BGM 인벤토리에서 선택할 수 있어.'
+      when p_item_id = 'bgm-paprikegirl-01'
+        then 'Shop''s Closed 구매가 완료됐어. 578피클이 차감됐고 내프로필 BGM 인벤토리에서 선택할 수 있어.'
       when p_item_id = 'bgm-boygroup-01'
         then '네가 머문 자리 구매가 완료됐어. 655피클이 차감됐고 내프로필 BGM 인벤토리에서 선택할 수 있어.'
       when p_item_id = 'cha-effects-cucumberheart-01'

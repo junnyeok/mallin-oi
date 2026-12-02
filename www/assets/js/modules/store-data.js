@@ -165,6 +165,30 @@ const MUSCLE_FESTIVAL_BGM_PREVIEW = [
   },
 ];
 
+const STREETLIGHTS_BGM_ITEM_ID = 'bgm-eggplant-01';
+const STREETLIGHTS_BGM_TITLE = 'Where the Streetlights Quit';
+const STREETLIGHTS_BGM_AUDIO = withAssetVersion('./assets/mp3/Where the Streetlights Quit.mp3');
+const STREETLIGHTS_BGM_PREVIEW = [
+  {
+    code: 'bgm-eggplant-01-lp',
+    label: `${STREETLIGHTS_BGM_TITLE} LP`,
+    imagePath: withAssetVersion('./images/BGM/Where the Streetlights Quit.png'),
+    displayOrder: 1,
+  },
+];
+
+const SHOP_CLOSED_BGM_ITEM_ID = 'bgm-paprikegirl-01';
+const SHOP_CLOSED_BGM_TITLE = "Shop's Closed";
+const SHOP_CLOSED_BGM_AUDIO = withAssetVersion("./assets/mp3/Shop's Closed.mp3");
+const SHOP_CLOSED_BGM_PREVIEW = [
+  {
+    code: 'bgm-paprikegirl-01-lp',
+    label: `${SHOP_CLOSED_BGM_TITLE} LP`,
+    imagePath: withAssetVersion("./images/BGM/Shop's Closed.png"),
+    displayOrder: 1,
+  },
+];
+
 export const BGM_CATALOG = [
   {
     id: 'mallin-oi-welcome',
@@ -347,6 +371,26 @@ export const BGM_CATALOG = [
     coverPath: MUSCLE_FESTIVAL_BGM_PREVIEW[0].imagePath,
     isDefault: false,
     displayOrder: 18,
+  },
+  {
+    id: 'mallin-oi-eggplant-01',
+    storeItemId: STREETLIGHTS_BGM_ITEM_ID,
+    title: STREETLIGHTS_BGM_TITLE,
+    artist: '말린오이닷컴',
+    audioPath: STREETLIGHTS_BGM_AUDIO,
+    coverPath: STREETLIGHTS_BGM_PREVIEW[0].imagePath,
+    isDefault: false,
+    displayOrder: 19,
+  },
+  {
+    id: 'mallin-oi-paprikegirl-01',
+    storeItemId: SHOP_CLOSED_BGM_ITEM_ID,
+    title: SHOP_CLOSED_BGM_TITLE,
+    artist: '말린오이닷컴',
+    audioPath: SHOP_CLOSED_BGM_AUDIO,
+    coverPath: SHOP_CLOSED_BGM_PREVIEW[0].imagePath,
+    isDefault: false,
+    displayOrder: 20,
   },
 ];
 
@@ -2532,6 +2576,40 @@ export const STORE_ITEMS = [
     releaseDate: '2026-12-02',
     isPurchasable: true,
   },
+  {
+    id: STREETLIGHTS_BGM_ITEM_ID,
+    name: STREETLIGHTS_BGM_TITLE,
+    category: 'bgm',
+    badge: 'BGM',
+    icon: '🍆🎵',
+    thumbImagePath: STREETLIGHTS_BGM_PREVIEW[0].imagePath,
+    previewAudioPath: STREETLIGHTS_BGM_AUDIO,
+    price: 532,
+    state: '판매 중',
+    description: '가지소년의 첫번째 곡이야.',
+    detailDescription:
+      '구매하면 내프로필의 인벤토리에 추가되고, 장착 후 상단 BGM 버튼 팝업에서 재생할 수 있어.',
+    previewImages: STREETLIGHTS_BGM_PREVIEW,
+    releaseDate: '2026-12-02',
+    isPurchasable: true,
+  },
+  {
+    id: SHOP_CLOSED_BGM_ITEM_ID,
+    name: SHOP_CLOSED_BGM_TITLE,
+    category: 'bgm',
+    badge: 'BGM',
+    icon: '🍅👧🏼🎵',
+    thumbImagePath: SHOP_CLOSED_BGM_PREVIEW[0].imagePath,
+    previewAudioPath: SHOP_CLOSED_BGM_AUDIO,
+    price: 578,
+    state: '판매 중',
+    description: '파프리카걸의 취미생활은 치어리딩이야.',
+    detailDescription:
+      '구매하면 내프로필의 인벤토리에 추가되고, 장착 후 상단 BGM 버튼 팝업에서 재생할 수 있어.',
+    previewImages: SHOP_CLOSED_BGM_PREVIEW,
+    releaseDate: '2026-12-02',
+    isPurchasable: true,
+  },
 ].map((item, index) => ({
   ...item,
   // 정확한 출시일 데이터가 없어서 현재 등록 순서를 기준으로 임시값 부여
@@ -2541,6 +2619,8 @@ export const STORE_ITEMS = [
 }));
 
 const FEATURED_STORE_ITEM_PRIORITY = [
+  STREETLIGHTS_BGM_ITEM_ID,
+  SHOP_CLOSED_BGM_ITEM_ID,
   'skin-paprikagirl-01',
   MUSCLE_FESTIVAL_BGM_ITEM_ID,
   'emo-sportsday-01',

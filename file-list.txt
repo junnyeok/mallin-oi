@@ -2076,3 +2076,9 @@
 ./tests/calendar-work-repeat.test.mjs
 ./supabase-SQLEditor/20261202-paprika-cheerleader-skin.sql
 ./supabase/migrations/20261202000000_paprika_cheerleader_skin.sql
+./assets/mp3/Where the Streetlights Quit.mp3
+./assets/mp3/Shop's Closed.mp3
+./images/BGM/Where the Streetlights Quit.png
+./images/BGM/Shop's Closed.png
+./supabase-SQLEditor/20261202-streetlights-shop-closed-bgm.sql
+./supabase/migrations/20261202010000_streetlights_shop_closed_bgm.sql

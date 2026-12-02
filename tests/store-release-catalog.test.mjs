@@ -72,13 +72,13 @@ test('the deployment command exports the actual store catalog to JSON', async (t
   });
 });
 
-test('Paprika Girl cheerleader skin leads the showcase and uses the parent inventory', async () => {
+test('Paprika Girl cheerleader is the first featured skin and uses the parent inventory', async () => {
   globalThis.window = { __SITE_VERSION__: 'test', location: new URL('https://mallin-oi.com/') };
   const catalog = await import('../assets/js/modules/store-data.js');
   const item = catalog.getStoreItemById('skin-paprikagirl-01');
   const skin = catalog.getSkinCatalogItemBySkinCode('char-paprika-girl-cheerleader');
 
-  assert.equal(catalog.getFeaturedStoreItems(1)[0], item);
+  assert.equal(catalog.getFeaturedStoreItems().find(({ category }) => category === 'skin'), item);
   assert.equal(item.price, 544);
   assert.equal(item.category, 'skin');
   assert.equal(item.isPurchasable, true);
@@ -96,7 +96,38 @@ test('Paprika Girl cheerleader skin leads the showcase and uses the parent inven
     { id: item.id, name: '치어리더 파프리카걸', price: 544 });
 });
 
-test('the festival BGM is the first featured BGM and shares its preview media with the inventory track', async () => {
+test('the two new BGM tracks lead the showcase and share the same media in the shop and inventory', async () => {
+  globalThis.window = { __SITE_VERSION__: 'test', location: new URL('https://mallin-oi.com/') };
+  const catalog = await import('../assets/js/modules/store-data.js');
+  const specs = [
+    { id: 'bgm-eggplant-01', name: 'Where the Streetlights Quit', price: 532, description: '가지소년의 첫번째 곡이야.' },
+    { id: 'bgm-paprikegirl-01', name: "Shop's Closed", price: 578, description: '파프리카걸의 취미생활은 치어리딩이야.' },
+  ];
+  assert.deepEqual(catalog.getFeaturedStoreItems(2).map(({ id }) => id), specs.map(({ id }) => id));
+  const released = buildStoreReleaseCatalog(catalog.STORE_ITEMS).items;
+  for (const { id, name, price, description } of specs) {
+    const item = catalog.getStoreItemById(id);
+    assert.deepEqual(released.find((entry) => entry.id === id), { id, name, price });
+    assert.equal(item.description, description);
+    assert.equal(item.detailDescription, '구매하면 내프로필의 인벤토리에 추가되고, 장착 후 상단 BGM 버튼 팝업에서 재생할 수 있어.');
+    assert.equal(item.category, 'bgm');
+    assert.equal(item.previewImages[0].imagePath, item.thumbImagePath);
+    const [track] = catalog.BGM_CATALOG.filter((entry) => entry.storeItemId === id);
+    assert.equal(track.title, name);
+    assert.equal(track.audioPath, item.previewAudioPath);
+    assert.equal(track.coverPath, item.thumbImagePath);
+    for (const [asset, expected] of [
+      [track.audioPath, `/assets/mp3/${name}.mp3`],
+      [track.coverPath, `/images/BGM/${name}.png`],
+    ]) {
+      const actual = decodeURIComponent(new URL(asset, 'https://mallin-oi.com/').pathname);
+      assert.equal(actual, expected);
+      assert.ok((await readFile('.' + actual)).length > 0);
+    }
+  }
+});
+
+test('the festival BGM leads previously released tracks and shares its preview media with the inventory track', async () => {
   globalThis.window = { __SITE_VERSION__: 'test', location: new URL('https://mallin-oi.com/') };
   const catalog = await import('../assets/js/modules/store-data.js');
   const id = 'bgm-cucumbergirl&grilledegg-01';
@@ -105,8 +136,9 @@ test('the festival BGM is the first featured BGM and shares its preview media wi
   const track = catalog.BGM_CATALOG.find((entry) => entry.storeItemId === id);
   const newest = catalog.STORE_ITEMS.toSorted((left, right) => right.releaseDate.localeCompare(left.releaseDate));
 
-  assert.equal(catalog.getFeaturedStoreItems().find(({ category }) => category === 'bgm'), item);
-  assert.equal(newest.find(({ category }) => category === 'bgm'), item);
+  const previouslyReleasedBgm = (entry) => entry.category === 'bgm' && entry.releaseDate <= item.releaseDate;
+  assert.equal(catalog.getFeaturedStoreItems().find(previouslyReleasedBgm), item);
+  assert.equal(newest.find(previouslyReleasedBgm), item);
   assert.equal(item.category, 'bgm');
   assert.equal(item.isPurchasable, true);
   assert.equal(item.previewAudioPath, `/assets/mp3/${encodeURIComponent(title)}.mp3?v=test`);
