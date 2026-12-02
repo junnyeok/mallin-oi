@@ -486,7 +486,6 @@
 ./assets/css/components/forms.css
 ./assets/css/components/nav.css
 ./assets/css/components/post-btn.css
-./assets/css/components/pwa-install.css
 ./assets/css/components/refresh-control.css
 ./assets/css/components/saved-articles.css
 ./assets/css/components/scroll-buttons.css
@@ -598,7 +597,6 @@
 ./assets/js/modules/profile-background-contrast.js
 ./assets/js/modules/profile-history.js
 ./assets/js/modules/profile.js
-./assets/js/modules/pwa-install.js
 ./assets/js/modules/qna-board.js
 ./assets/js/modules/refresh-control.js
 ./assets/js/modules/saved-articles-page.js
@@ -1187,6 +1185,7 @@
 ./images/logo-word.png
 ./images/logo-work.png
 ./images/mallin-plus/cucumber-grow.png
+./images/mallin-plus/mallinoi-ledger-icon.png
 ./images/mallin-plus/mallinoi-site-icon.png
 ./images/mallin-plus/mallodat-special-city.png
 ./images/profile-background/CPA-mobile.png
@@ -1705,7 +1704,6 @@
 ./www/assets/css/components/forms.css
 ./www/assets/css/components/nav.css
 ./www/assets/css/components/post-btn.css
-./www/assets/css/components/pwa-install.css
 ./www/assets/css/components/refresh-control.css
 ./www/assets/css/components/saved-articles.css
 ./www/assets/css/components/scroll-buttons.css
@@ -1817,7 +1815,6 @@
 ./www/assets/js/modules/profile-background-contrast.js
 ./www/assets/js/modules/profile-history.js
 ./www/assets/js/modules/profile.js
-./www/assets/js/modules/pwa-install.js
 ./www/assets/js/modules/qna-board.js
 ./www/assets/js/modules/refresh-control.js
 ./www/assets/js/modules/saved-articles-page.js
@@ -1913,6 +1910,7 @@
 ./www/images/logo-word.png
 ./www/images/logo-work.png
 ./www/images/mallin-plus/cucumber-grow.png
+./www/images/mallin-plus/mallinoi-ledger-icon.png
 ./www/images/mallin-plus/mallinoi-site-icon.png
 ./www/images/mallin-plus/mallodat-special-city.png
 ./www/images/profile-background/DAEGU-mobile.png

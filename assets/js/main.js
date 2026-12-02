@@ -184,7 +184,7 @@ function initPublicPageControls() {
   return getPageName() === 'login' ? initPageModules() : null;
 }
 
-async function initWebsiteFeatures(layoutReady, authStore, pageReady) {
+async function initWebsiteFeatures(layoutReady, authStore) {
   // Ordinary documents already loaded these links from HTML. Only an update needs fresh URLs.
   const refreshAssets = new URLSearchParams(window.location.search).has('_updated');
   const versionReady = runSafe('site updates', async () => {
@@ -194,7 +194,6 @@ async function initWebsiteFeatures(layoutReady, authStore, pageReady) {
     return version;
   });
 
-  void initFeature('./modules/pwa-install.js', 'initPwaInstall', { pageReady });
   void initFeature('./modules/cursor-buddy.js', 'initCursorBuddy', {
     selector: '#cukeBuddy',
     offsetX: 8,
@@ -322,7 +321,7 @@ async function initApp() {
   void initFeature('./modules/app-update-popup.js', 'initAppUpdatePopup');
 
   if (!calendarMode) {
-    void runSafe('website features', () => initWebsiteFeatures(layoutReady, authStore, pageReady));
+    void runSafe('website features', () => initWebsiteFeatures(layoutReady, authStore));
   } else if (refreshAssets) {
     void runSafe('refresh assets', async () => {
       const { withAssetVersion } = await loadModule('./modules/site-version.js');
