@@ -2509,6 +2509,29 @@ export const STORE_ITEMS = [
     releaseDate: '2026-11-22',
     isPurchasable: true,
   },
+  {
+    id: 'skin-paprikagirl-01',
+    name: '치어리더 파프리카걸',
+    category: 'skin',
+    badge: '스킨',
+    icon: '👧🏼🫑',
+    thumbImagePath: withAssetVersion('./images/skins/paprikagirl-cheerleader.png'),
+    price: 544,
+    state: '판매 중',
+    description: '퇴근 후 취미로 치어리딩을 하는 파프리카걸이야.',
+    detailDescription:
+      '구매하면 내프로필의 스킨 인벤토리에 추가되고, 클릭해서 바로 착용할 수 있어.',
+    previewImages: [
+      {
+        code: 'skin-paprikagirl-01-preview',
+        label: '치어리더 파프리카걸 미리보기',
+        imagePath: withAssetVersion('./images/skins/paprikagirl-cheerleader.png'),
+        displayOrder: 1,
+      },
+    ],
+    releaseDate: '2026-12-02',
+    isPurchasable: true,
+  },
 ].map((item, index) => ({
   ...item,
   // 정확한 출시일 데이터가 없어서 현재 등록 순서를 기준으로 임시값 부여
@@ -2518,6 +2541,7 @@ export const STORE_ITEMS = [
 }));
 
 const FEATURED_STORE_ITEM_PRIORITY = [
+  'skin-paprikagirl-01',
   MUSCLE_FESTIVAL_BGM_ITEM_ID,
   'emo-sportsday-01',
   'cha-cash-01',
@@ -2848,6 +2872,14 @@ export const CHARACTER_SKIN_CATALOG = [
     image_path: withAssetVersion('./images/characters/paprikagirl.png'),
     display_order: 901,
     store_item_id: 'character-paprikagirl-01',
+  },
+  {
+    character_code: 'char-paprika-girl',
+    skin_code: 'char-paprika-girl-cheerleader',
+    skin_name: '치어리더 파프리카걸',
+    image_path: withAssetVersion('./images/skins/paprikagirl-cheerleader.png'),
+    display_order: 902,
+    store_item_id: 'skin-paprikagirl-01',
   },
 
   {

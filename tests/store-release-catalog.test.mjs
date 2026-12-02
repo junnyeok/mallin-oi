@@ -72,7 +72,31 @@ test('the deployment command exports the actual store catalog to JSON', async (t
   });
 });
 
-test('the festival BGM leads New and shares its preview media with the inventory track', async () => {
+test('Paprika Girl cheerleader skin leads the showcase and uses the parent inventory', async () => {
+  globalThis.window = { __SITE_VERSION__: 'test', location: new URL('https://mallin-oi.com/') };
+  const catalog = await import('../assets/js/modules/store-data.js');
+  const item = catalog.getStoreItemById('skin-paprikagirl-01');
+  const skin = catalog.getSkinCatalogItemBySkinCode('char-paprika-girl-cheerleader');
+
+  assert.equal(catalog.getFeaturedStoreItems(1)[0], item);
+  assert.equal(item.price, 544);
+  assert.equal(item.category, 'skin');
+  assert.equal(item.isPurchasable, true);
+  assert.equal(item.description, '퇴근 후 취미로 치어리딩을 하는 파프리카걸이야.');
+  assert.equal(item.detailDescription, '구매하면 내프로필의 스킨 인벤토리에 추가되고, 클릭해서 바로 착용할 수 있어.');
+  assert.deepEqual(catalog.getSkinParentRequirementByStoreItemId(item.id), {
+    character_code: 'char-paprika-girl',
+    character_name: '파프리카걸',
+    parent_store_item_id: 'character-paprikagirl-01',
+  });
+  assert.equal(skin.store_item_id, item.id);
+  assert.equal(skin.image_path, item.thumbImagePath);
+  assert.equal(item.previewImages[0].imagePath, item.thumbImagePath);
+  assert.deepEqual(buildStoreReleaseCatalog(catalog.STORE_ITEMS).items.find(({ id }) => id === item.id),
+    { id: item.id, name: '치어리더 파프리카걸', price: 544 });
+});
+
+test('the festival BGM is the first featured BGM and shares its preview media with the inventory track', async () => {
   globalThis.window = { __SITE_VERSION__: 'test', location: new URL('https://mallin-oi.com/') };
   const catalog = await import('../assets/js/modules/store-data.js');
   const id = 'bgm-cucumbergirl&grilledegg-01';
@@ -81,8 +105,8 @@ test('the festival BGM leads New and shares its preview media with the inventory
   const track = catalog.BGM_CATALOG.find((entry) => entry.storeItemId === id);
   const newest = catalog.STORE_ITEMS.toSorted((left, right) => right.releaseDate.localeCompare(left.releaseDate));
 
-  assert.equal(catalog.getFeaturedStoreItems(1)[0], item);
-  assert.equal(newest[0], item);
+  assert.equal(catalog.getFeaturedStoreItems().find(({ category }) => category === 'bgm'), item);
+  assert.equal(newest.find(({ category }) => category === 'bgm'), item);
   assert.equal(item.category, 'bgm');
   assert.equal(item.isPurchasable, true);
   assert.equal(item.previewAudioPath, `/assets/mp3/${encodeURIComponent(title)}.mp3?v=test`);

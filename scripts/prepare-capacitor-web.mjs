@@ -75,6 +75,7 @@ const nativeProfileFrameImageFiles = [
 const nativeSkinImageFiles = [
   'images/skins/cucumber-daegu.png',
   'images/skins/ozyo.png',
+  'images/skins/paprikagirl-cheerleader.png',
   'images/skins/policeboy.png',
   'images/skins/spioi.png',
   'images/skins/inomske.png',

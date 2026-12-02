@@ -172,6 +172,13 @@ begin
     v_required_character_code := 'char-cucumber-boy';
     v_required_character_name := '오이소년 캐릭터';
 
+  elsif p_item_id = 'skin-paprikagirl-01' then
+    v_price := 544;
+    v_name := '치어리더 파프리카걸';
+    v_category := 'skin';
+    v_required_character_code := 'char-paprika-girl';
+    v_required_character_name := '파프리카걸';
+
   elsif p_item_id = 'character-paprikagirl-01' then
     v_price := 622;
     v_name := '파프리카걸';
@@ -616,6 +623,10 @@ begin
       v_can_bypass_store_balance := false;
     end if;
 
+    if p_item_id = 'skin-paprikagirl-01' then
+      v_can_bypass_store_balance := false;
+    end if;
+
     if p_item_id = 'character-paprikagirl-01' then
       v_can_bypass_store_balance := false;
     end if;
@@ -633,6 +644,10 @@ begin
         and p_item_id <> 'BG-06';
 
       if p_item_id = 'skin-cucumberboy-03' then
+        v_is_auto_topup_admin := false;
+      end if;
+
+      if p_item_id = 'skin-paprikagirl-01' then
         v_is_auto_topup_admin := false;
       end if;
 
@@ -982,6 +997,21 @@ begin
       '지구대 오이소년',
       './images/skins/policeboy.png',
       504,
+      'store_purchase'
+    )
+    on conflict (user_id, skin_code) do nothing;
+
+  elsif p_item_id = 'skin-paprikagirl-01' then
+    insert into public.user_character_skins (
+      user_id, character_code, skin_code, skin_name, image_path, display_order, acquired_reason
+    )
+    values (
+      v_user_id,
+      'char-paprika-girl',
+      'char-paprika-girl-cheerleader',
+      '치어리더 파프리카걸',
+      './images/skins/paprikagirl-cheerleader.png',
+      902,
       'store_purchase'
     )
     on conflict (user_id, skin_code) do nothing;
@@ -1765,6 +1795,8 @@ begin
         then '대구FC 오이 구매가 완료됐어. 389피클이 차감됐고 기본오이 스킨 인벤토리에서 착용할 수 있어.'
       when p_item_id = 'skin-cucumberboy-03'
         then '지구대 오이소년 구매가 완료됐어. 488피클이 차감됐고 오이소년 캐릭터 스킨 인벤토리에서 착용할 수 있어.'
+      when p_item_id = 'skin-paprikagirl-01'
+        then '치어리더 파프리카걸 구매가 완료됐어. 544피클이 차감됐고 파프리카걸 스킨 인벤토리에서 착용할 수 있어.'
       when p_item_id = 'character-paprikagirl-01'
         then '파프리카걸 구매가 완료됐어. 622피클이 차감됐고 캐릭터 인벤토리에서 착용할 수 있어.'
       when p_item_id = 'character-eggplant-01'

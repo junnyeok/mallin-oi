@@ -1243,6 +1243,7 @@
 ./images/skins/grilledegg-PT.png
 ./images/skins/inomske.png
 ./images/skins/ozyo.png
+./images/skins/paprikagirl-cheerleader.png
 ./images/skins/policeboy.png
 ./images/skins/potato-hot.png
 ./images/skins/socceroi.png
@@ -1958,6 +1959,7 @@
 ./www/images/skins/cucumber-daegu.png
 ./www/images/skins/inomske.png
 ./www/images/skins/ozyo.png
+./www/images/skins/paprikagirl-cheerleader.png
 ./www/images/skins/policeboy.png
 ./www/images/skins/socceroi.png
 ./www/images/skins/spioi.png
@@ -2072,3 +2074,5 @@
 ./supabase-SQLEditor/20261130-work-calendar-repeat-atomic.sql
 ./supabase/migrations/20261130000000_work_calendar_repeat_atomic.sql
 ./tests/calendar-work-repeat.test.mjs
+./supabase-SQLEditor/20261202-paprika-cheerleader-skin.sql
+./supabase/migrations/20261202000000_paprika_cheerleader_skin.sql

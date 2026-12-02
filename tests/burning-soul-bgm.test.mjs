@@ -43,8 +43,11 @@ test('Burning Soul 상품과 BGM 카탈로그가 한 번만 연결된다', () =>
   assert.equal(tracks[0].coverPath, products[0].thumbImagePath);
 });
 
-test('Burning Soul이 신규 BGM 2곡과 기존 우선 품목 다음 New 상품이다', () => {
-  assert.equal(getFeaturedStoreItems(25)[24].id, ITEM_ID);
+test('주요 품목에서 Burning Soul이 BF-02 바로 다음에 있다', () => {
+  const featured = getFeaturedStoreItems(40);
+  const prior = featured.findIndex(({ id }) => id === 'BF-02');
+  assert.ok(prior >= 0);
+  assert.equal(featured[prior + 1].id, ITEM_ID);
 });
 
 test('구매 SQL은 서버 가격, 인벤토리 보유 기록, 원장 기록을 연결한다', async () => {
