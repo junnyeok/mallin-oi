@@ -31,6 +31,9 @@ const NOTIFICATION_TYPE_META = Object.freeze({
 let currentUserId = '';
 let notificationChannel = null;
 let notificationChannelUserId = '';
+let realtimeRefreshTimer;
+let refreshRequestId = 0;
+let readingAll = false;
 let panelOpen = false;
 
 function $(id) {
@@ -173,20 +176,18 @@ export function closeNotificationPanel() {
   panelOpen = false;
 }
 
+function syncReadAllButton() {
+  const button = $('notificationReadAllBtn');
+  if (button) button.disabled = readingAll || $('notificationBadge')?.hidden !== false;
+}
+
 function setBadge(count = 0) {
   const badge = $('notificationBadge');
   if (!badge) return;
-
-  const safeCount = Number(count || 0);
-
-  if (safeCount <= 0) {
-    badge.hidden = true;
-    badge.textContent = '0';
-    return;
-  }
-
-  badge.hidden = false;
+  const safeCount = Math.max(0, Number(count || 0));
+  badge.hidden = safeCount <= 0;
   badge.textContent = safeCount > 99 ? '99+' : String(safeCount);
+  syncReadAllButton();
 }
 
 export function adjustNotificationBadge(delta = 0) {
@@ -207,6 +208,7 @@ function renderEmpty(text) {
 }
 
 function cleanupSubscription() {
+  clearTimeout(realtimeRefreshTimer);
   if (notificationChannel) {
     supabase.removeChannel(notificationChannel);
   }
@@ -239,12 +241,27 @@ function ensureSubscription(userId) {
         filter: `recipient_user_id=eq.${userId}`,
       },
       () => {
-        refreshNotifications({ keepPanelOpen: panelOpen }).catch((error) => {
-          console.error('[notifications] realtime refresh failed:', error);
-        });
+        if (notificationChannelUserId !== userId) return;
+        // One bulk update can emit a realtime event for every unread row.
+        clearTimeout(realtimeRefreshTimer);
+        realtimeRefreshTimer = setTimeout(() => {
+          refreshNotifications().catch((error) => {
+            console.error('[notifications] realtime refresh failed:', error);
+          });
+        }, 200);
       },
     )
     .subscribe();
+}
+
+function updateUnreadNotifications(userId, ids) {
+  const request = supabase
+    .from('user_notifications')
+    .update({ is_read: true, read_at: new Date().toISOString() })
+    .eq('recipient_user_id', userId)
+    .eq('is_read', false);
+
+  return ids ? request.in('id', ids) : request;
 }
 
 export async function markNotificationsRead(ids = [], userId = currentUserId) {
@@ -255,15 +272,7 @@ export async function markNotificationsRead(ids = [], userId = currentUserId) {
 
   if (!recipientUserId || !safeIds.length) return true;
 
-  const { error } = await supabase
-    .from('user_notifications')
-    .update({
-      is_read: true,
-      read_at: new Date().toISOString(),
-    })
-    .in('id', safeIds)
-    .eq('recipient_user_id', recipientUserId)
-    .eq('is_read', false);
+  const { error } = await updateUnreadNotifications(recipientUserId, safeIds);
 
   if (error) {
     console.error('[notifications] mark read failed:', error);
@@ -277,6 +286,40 @@ export async function markNotificationsRead(ids = [], userId = currentUserId) {
   );
 
   return true;
+}
+
+async function markAllNotificationsRead() {
+  const userId = currentUserId;
+  if (!userId || readingAll) return;
+
+  readingAll = true;
+  syncReadAllButton();
+  const description = $('notificationPanelDesc');
+  if (description) description.textContent = '알림을 읽음 처리하는 중이야.';
+
+  try {
+    const { error } = await updateUnreadNotifications(userId);
+    if (error) throw error;
+    if (currentUserId !== userId) return;
+
+    window.dispatchEvent(new CustomEvent('mallin:notifications-read', {
+      detail: { all: true, userId },
+    }));
+    await refreshNotifications().catch((error) => {
+      console.error('[notifications] refresh after mark all read failed:', error);
+      if (currentUserId === userId && description) {
+        description.textContent = '전체 읽기는 완료했어. 알림을 새로고침해줘.';
+      }
+    });
+  } catch (error) {
+    console.error('[notifications] mark all read failed:', error);
+    if (currentUserId === userId && description) {
+      description.textContent = '전체 읽기를 완료하지 못했어. 다시 시도해줘.';
+    }
+  } finally {
+    readingAll = false;
+    syncReadAllButton();
+  }
 }
 
 async function openPanel() {
@@ -294,7 +337,7 @@ async function openPanel() {
 
   if (unreadIds.length) {
     await markNotificationsRead(unreadIds);
-    await refreshNotifications({ keepPanelOpen: true });
+    await refreshNotifications();
   }
 }
 
@@ -359,7 +402,9 @@ export async function refreshNotifications({ keepPanelOpen = false } = {}) {
   const panel = $('notificationPanel');
   if (!panel) return;
 
+  const requestId = ++refreshRequestId;
   const user = await getCurrentUser();
+  if (requestId !== refreshRequestId) return;
 
   if (!user) {
     renderLoggedOut();
@@ -377,6 +422,7 @@ export async function refreshNotifications({ keepPanelOpen = false } = {}) {
       limit: POPUP_NOTIFICATION_LIMIT,
     }),
   ]);
+  if (requestId !== refreshRequestId) return;
 
   let unreadCount = 0;
 
@@ -407,6 +453,7 @@ export async function initNotifications() {
   const menu = $('notificationMenu');
   const button = $('notificationBtn');
   const panel = $('notificationPanel');
+  const readAllButton = $('notificationReadAllBtn');
   const refreshButton = $('notificationRefreshBtn');
 
   if (!menu || !button || !panel) return;
@@ -417,6 +464,8 @@ export async function initNotifications() {
   }
 
   menu.dataset.notificationsBound = 'true';
+
+  readAllButton?.addEventListener('click', markAllNotificationsRead);
 
   button.addEventListener('click', async () => {
     const user = await getCurrentUser();
@@ -442,7 +491,7 @@ export async function initNotifications() {
 
     refreshButton.disabled = true;
     try {
-      await refreshNotifications({ keepPanelOpen: true });
+      await refreshNotifications();
     } finally {
       refreshButton.disabled = false;
     }

@@ -449,6 +449,13 @@ function bindLifecycleEvents() {
     const state = getActiveState();
     if (!state) return;
 
+    if (event.detail?.all === true) {
+      if (event.detail.userId !== state.userId) return;
+      loadSection(state, 'unread', { force: true, page: 1 });
+      loadSection(state, 'all', { force: true });
+      return;
+    }
+
     const ids = (event.detail?.ids || []).map((id) => String(id || '').trim());
     updateRenderedReadState(state, ids);
 
