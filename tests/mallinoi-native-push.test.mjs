@@ -7,6 +7,10 @@ const migration = await readFile(
   new URL('../supabase/migrations/20261129000000_mallinoi_native_push.sql', import.meta.url),
   'utf8',
 );
+const allNotificationsMigration = await readFile(
+  new URL('../supabase/migrations/20261202020000_mallinoi_push_all_notifications.sql', import.meta.url),
+  'utf8',
+);
 
 const id = (suffix) => `00000000-0000-4000-8000-${String(suffix).padStart(12, '0')}`;
 const owner = id(1);
@@ -19,7 +23,7 @@ const installationSecret = 'a'.repeat(64);
 const iosToken = 'a1'.repeat(32);
 const androidToken = 'abc123:ABC_123abc-123xyz';
 
-async function database(t) {
+async function database(t, { upgrade = true } = {}) {
   const db = new PGlite();
   t.after(() => db.close());
   await db.exec(`
@@ -47,9 +51,13 @@ async function database(t) {
     create table public.user_notifications (
       id bigint generated always as identity primary key,
       recipient_user_id uuid not null references auth.users,
+      actor_user_id uuid references auth.users,
+      actor_nickname text,
       notification_type text not null,
       post_id bigint,
       comment_id bigint,
+      item_id text,
+      metadata jsonb,
       title text not null default '개별 알림',
       message text not null default '잠금 화면에 표시하지 않는 본문',
       action_url text,
@@ -60,6 +68,7 @@ async function database(t) {
       ('${ownerSession}', '${owner}'), ('${secondSession}', '${secondUser}');
   `);
   await db.exec(migration);
+  if (upgrade) await db.exec(allNotificationsMigration);
   return db;
 }
 
@@ -82,6 +91,16 @@ async function registerIOS(db, device = iosDevice, token = iosToken) {
   const code = id(31);
   await rpc(db, 'anon', 'begin_mallinoi_push_pairing', beginArgs(device, code, 'ios', token));
   await rpc(db, 'authenticated', 'claim_mallinoi_push_device', [code]);
+}
+
+async function registerAndroid(db) {
+  const code = id(34);
+  const stage = 'stage_android_mallinoi_push_pairing';
+  await rpc(db, 'anon', 'begin_mallinoi_push_pairing', beginArgs(androidDevice, code, 'android', androidToken));
+  const proof = (await rpc(db, 'authenticated', stage, [code]))[0][stage];
+  await rpc(db, 'anon', 'complete_android_mallinoi_push_pairing', [
+    androidDevice, installationSecret, code, proof.claim_proof,
+  ]);
 }
 
 test('pairs installations with the verified account and rejects replay or cross-platform claims', async (t) => {
@@ -185,8 +204,6 @@ test('aggregates unread transactional events and leases one delivery per device'
   await db.query("update public.user_notifications set is_read = true where recipient_user_id = $1 and post_id = 18", [owner]);
   await insertNotification(db, 'suggestion_reply', null, null, '/suggestion.html?thread=23');
   await insertNotification(db, 'qna_new', null, null, '//example.invalid/qna.html?thread=23');
-  await insertNotification(db, 'admin_announcement');
-  await insertNotification(db, 'store_new_item');
   await db.exec("update private.mallinoi_push_batches set send_after = now() - interval '1 second'");
 
   // A later group is unaffected even while the processor is still waiting on the first.
@@ -242,13 +259,7 @@ test('does not reissue old deliveries to an installation after account switch', 
 test('fans out to both platforms and expires stale work', async (t) => {
   const db = await database(t);
   await registerIOS(db);
-  const code = id(34);
-  const stage = 'stage_android_mallinoi_push_pairing';
-  await rpc(db, 'anon', 'begin_mallinoi_push_pairing', beginArgs(androidDevice, code, 'android', androidToken));
-  const proof = (await rpc(db, 'authenticated', stage, [code]))[0][stage];
-  await rpc(db, 'anon', 'complete_android_mallinoi_push_pairing', [
-    androidDevice, installationSecret, code, proof.claim_proof,
-  ]);
+  await registerAndroid(db);
   await insertNotification(db, 'post_reaction_like', 7);
   await db.exec("update private.mallinoi_push_batches set send_after = now() - interval '1 second'");
   const initial = await rpc(db, 'service_role', 'claim_mallinoi_push_deliveries');
@@ -264,4 +275,72 @@ test('fans out to both platforms and expires stale work', async (t) => {
   assert.deepEqual((await db.query('select id from private.mallinoi_push_installations where id = $1', [oldDevice])).rows, []);
   assert.deepEqual((await db.query('select id from private.mallinoi_push_batches')).rows, []);
   assert.deepEqual((await db.query('select id from private.mallinoi_push_deliveries')).rows, []);
+});
+
+test('queues real catalog releases, announcements and new notification types for both platforms', async (t) => {
+  const db = await database(t, { upgrade: false });
+  await registerIOS(db);
+  await registerAndroid(db);
+  await insertNotification(db, 'admin_announcement');
+  await db.exec(allNotificationsMigration);
+  await db.exec(allNotificationsMigration);
+  const claim = () => rpc(db, 'service_role', 'claim_mallinoi_push_deliveries', [100]);
+  assert.deepEqual(await claim(), []);
+
+  const storeReleaseMigration = await readFile(
+    new URL('../supabase/migrations/20261119030000_store_release_notifications.sql', import.meta.url),
+    'utf8',
+  );
+  const releaseFunction = storeReleaseMigration.match(
+    /create or replace function private\.apply_store_release_catalog[\s\S]*?\$apply_store_release\$;/,
+  )[0];
+  await db.exec(`
+    create table public.profiles (id uuid primary key references auth.users);
+    insert into public.profiles (id) select id from auth.users;
+    create table private.store_release_notification_items (item_id text primary key, announced_at timestamptz);
+    create unique index user_notifications_one_store_item_per_recipient
+      on public.user_notifications (recipient_user_id, item_id)
+      where notification_type = 'store_new_item' and item_id is not null;
+    ${releaseFunction}
+  `);
+  const catalog = JSON.stringify({
+    version: 1,
+    items: [{ id: 'bgm-eggplant-01', name: 'Where the Streetlights Quit', price: 532 }],
+  });
+  const announce = async () => (await db.query(
+    'select private.apply_store_release_catalog($1::jsonb) as delivered', [catalog],
+  )).rows[0].delivered;
+  assert.equal(await announce(), 2);
+  assert.equal(await announce(), 0);
+
+  await db.exec(`
+    insert into public.user_notifications (recipient_user_id, notification_type, item_id, message)
+    values ('${owner}', 'store_new_item', 'bgm-cucumbergirl&grilledegg-01', E'두 번째 상품\\n출시'),
+           ('${owner}', 'store_new_item', '../bad?next=//example.invalid', '상품 안내');
+  `);
+  await insertNotification(db, 'admin_announcement', null, null, '/profile-history.html');
+  await insertNotification(db, 'admin_announcement', null, null, '/store.html');
+  await insertNotification(db, 'suggestion_new', null, null, '/suggestion.html?thread=45');
+  await insertNotification(db, 'qna_reply', null, null, '/qna.html?thread=46');
+  await insertNotification(db, 'future_notification', null, null, '//example.invalid/');
+  const { rows: [deleted] } = await insertNotification(db, 'admin_announcement');
+  const { rows: [read] } = await insertNotification(db, 'admin_announcement');
+  await db.query('delete from public.user_notifications where id = $1', [deleted.id]);
+  await db.query('update public.user_notifications set is_read = true where id = $1', [read.id]);
+
+  const deliveries = await claim();
+  for (const platform of ['ios', 'android']) {
+    const rows = deliveries.filter((row) => row.platform === platform);
+    const catalogRelease = rows.find((row) => row.path === '/store-item.html?id=bgm-eggplant-01');
+    assert.equal(catalogRelease.title, '새 상품 출시');
+    assert.match(catalogRelease.body, /Where the Streetlights Quit.*532피클/);
+    assert.equal(rows.find((row) => row.path === '/store-item.html?id=bgm-cucumbergirl%26grilledegg-01').body, '두 번째 상품 출시');
+    assert.equal(rows.find((row) => row.body === '상품 안내').path, '/notifications.html');
+    assert.equal(rows.filter((row) => row.path === '/store.html').length, 1);
+    assert.equal(rows.filter((row) => row.path === '/suggestion.html?thread=45').length, 1);
+    assert.equal(rows.filter((row) => row.path === '/qna.html?thread=46').length, 1);
+    assert.equal(rows.filter((row) => row.path === '/notifications.html' && row.body === '앱에서 내용을 확인해줘.').length, 2);
+    assert.equal(rows.length, 8);
+  }
+  assert.deepEqual(await claim(), []);
 });

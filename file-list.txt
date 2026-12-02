@@ -2082,3 +2082,4 @@
 ./images/BGM/Shop's Closed.png
 ./supabase-SQLEditor/20261202-streetlights-shop-closed-bgm.sql
 ./supabase/migrations/20261202010000_streetlights_shop_closed_bgm.sql
+./supabase/migrations/20261202020000_mallinoi_push_all_notifications.sql

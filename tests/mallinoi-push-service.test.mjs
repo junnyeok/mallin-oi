@@ -71,6 +71,39 @@ test('FCM sends data-only so Android can suppress it while visible, and reuses O
   assert.equal(message.android.ttl, '300s');
 });
 
+test('both providers keep product routes and fall back for invalid links', async () => {
+  const payloads = [];
+  const send = createPushSender({ env: key => config[key], now, fetch: async (url, options) => {
+    if (url === 'https://oauth2.googleapis.com/token') {
+      return Response.json({ access_token: 'mock', expires_in: 3600 });
+    }
+    const payload = JSON.parse(options.body);
+    payloads.push(payload.message?.data || payload);
+    return Response.json({ name: 'fake/response' });
+  } });
+  const productPaths = [
+    '/store-item.html?id=bgm-eggplant-01',
+    '/store-item.html?id=bgm-cucumbergirl%26grilledegg-01',
+    '/store.html',
+  ];
+  const invalidPaths = [
+    '//mallin-oi.com/store-item.html?id=bgm-eggplant-01',
+    '/store-item.html?id=bgm-eggplant-01&next=https://example.invalid',
+    '/store-item.html?id=bgm-eggplant-01%2Ffoo',
+    ['/store.html'],
+  ];
+  for (const platform of ['ios', 'android']) {
+    const token = platform === 'ios' ? defaultRow.token : 'mock-registration-token:one';
+    for (const [path, expected] of [
+      ...productPaths.map(path => [path, path]),
+      ...invalidPaths.map(path => [path, '/notifications.html']),
+    ]) {
+      assert.equal(await send({ ...defaultRow, platform, token, path }), 'sent');
+      assert.equal(payloads.at(-1).path, expected);
+    }
+  }
+});
+
 test('a device is retired only on an explicit invalid-token provider response', async () => {
   const responses = [
     Response.json({ reason: 'Unregistered' }, { status: 410 }),

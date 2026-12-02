@@ -1,6 +1,6 @@
 # 말린오이닷컴 시스템 알림
 
-말린오이닷컴 앱의 기존 알림 목록과 같은 기록에서 푸시를 만든다. 게시글 좋아요, 참신해요, 댓글·답글, 건의사항·Q&A 알림이 대상이다. 상점 상품 안내와 일반 운영 공지는 앱 안 알림에 표시한다. 댓글·비밀글 본문은 시스템 알림에 넣지 않는다.
+말린오이닷컴 알림 목록에 새로 추가되는 읽지 않은 알림은 연결된 기기로 푸시를 보낸다. 새 상품 알림은 상품명과 가격을 표시하고 누르면 상품 페이지를 연다. 운영 공지 등 공통 경로가 없는 알림을 누르면 앱 안 알림 목록을 연다. 공개 상품 안내 외의 본문은 앱 안에서 확인할 수 있다.
 
 같은 사람의 같은 게시물에 같은 종류의 활동이 들어오면 첫 알림부터 75초 동안 함께 묶는다. 작업 서버는 1분마다 발송한다. 낱개 댓글 알림은 해당 댓글로 이동하고, 묶음 알림은 게시물로 이동한다. 발송 전에 읽거나 삭제한 알림은 집계에서 제외한다.
 
@@ -19,3 +19,7 @@ iOS와 Android 13 이상은 운영체제 알림 허용 창을 초기 한 번 표
 3. Supabase에 `mallinoi-site-push` Edge Function을 배포한다. 환경 비밀값으로 `MALLINOI_SITE_PUSH_WORKER_SECRET`, `MALLINOI_APNS_TEAM_ID`, `MALLINOI_APNS_KEY_ID`, `MALLINOI_APNS_PRIVATE_KEY`, `MALLINOI_FCM_PROJECT_ID`, `MALLINOI_FCM_CLIENT_EMAIL`, `MALLINOI_FCM_PRIVATE_KEY`를 등록한다. 스케줄러 인증에 쓰는 값은 무작위 32바이트 이상으로 생성한다. 비공개 키와 인증값은 소스 또는 앱에 포함하지 않는다.
 4. 운영 Supabase에는 요청한 두 마이그레이션 `20261129000000_mallinoi_native_push.sql`, `20261129001000_mallinoi_native_push_worker.sql`만 순서대로 적용한다. Supabase Vault에 `mallinoi_site_push_worker_url`로 프로젝트의 Edge Function URL을, `mallinoi_site_push_worker_secret`으로 3단계와 같은 비밀값을 등록한다. 두 항목을 모두 설정해야 스케줄러가 전송을 시작한다.
 5. 사이트를 배포하고 iOS와 Android 새 빌드를 테스트한다. 먼저 허용·거절, 시스템 설정에서 재허용, 앱이 열린 상태, 백그라운드 수신, 게시물·단일 댓글·Q&A 이동, 같은 댓글·반응 묶음, 로그아웃과 계정 전환을 승인된 실기기와 테스트 계정으로 확인한다. 스토어 심사 전에 Apple App Privacy와 Google Play Data safety의 기기 식별자 항목을 실제 데이터 처리에 맞게 대조한다.
+
+## 기존 운영 환경의 알림 유형 확대
+
+업데이트한 `mallinoi-site-push` Edge Function을 먼저 배포하고 `20261202020000_mallinoi_push_all_notifications.sql`만 적용한다. 기존 스케줄러를 사용하며 적용 이후에 생성된 알림부터 발송한다. 상품 링크는 기존 iOS·Android 푸시 경로에서 지원한다.
