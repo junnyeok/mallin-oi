@@ -13,6 +13,17 @@ import { playPickleBurst } from './pickle-burst.js';
 
 const ALLOWED_CATEGORIES = new Set(['study', 'work', 'event', 'career']);
 const STORAGE_BUCKET = 'post-assets';
+const R2_VIDEO_EXTENSION_TYPES = {
+  mp4: 'video/mp4',
+  mov: 'video/quicktime',
+  webm: 'video/webm',
+  m4v: 'video/x-m4v',
+};
+const R2_VIDEO_OBJECT = `[a-f0-9-]{36}/[a-f0-9-]{36}\\.(?:${Object.keys(R2_VIDEO_EXTENSION_TYPES).join('|')})`;
+const R2_VIDEO_PATH = new RegExp(`^posts/${R2_VIDEO_OBJECT}$`, 'i');
+const R2_VIDEO_LINK = new RegExp(`/post-video/${R2_VIDEO_OBJECT}\\b`, 'i');
+const R2_PRIVATE_POST_MESSAGE =
+  '공개 글에 첨부한 동영상은 비밀글에서 재생할 수 없어. 해당 동영상을 본문에서 지우고 원본 파일을 다시 첨부해줘.';
 
 const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 const VIDEO_MAX_BYTES = 100 * 1024 * 1024;
@@ -1119,11 +1130,7 @@ function setToolbarColorSwatch(color) {
   swatch.style.background = color || '#222222';
 }
 
-function buildPersistedBodyHtml(mediaItems = []) {
-  const editor = getBodyEditor();
-  if (!editor) return '';
-
-  const clone = editor.cloneNode(true);
+function buildPersistedBodyHtml(clone, mediaItems) {
   const mediaMap = new Map(
     (Array.isArray(mediaItems) ? mediaItems : []).map((item) => [
       String(item.id),
@@ -2497,20 +2504,107 @@ function reconcileAttachmentStateWithEditor(options = {}) {
   return removed;
 }
 
-async function uploadSingleAttachment(user, item) {
+function getPublicVideoContentType(item) {
+  const mime = item.file.type;
+  const extension = item.file.name.split('.').pop().toLowerCase();
+  const knownMime = Object.values(R2_VIDEO_EXTENSION_TYPES).includes(mime);
+  const extensionMime = Object.hasOwn(R2_VIDEO_EXTENSION_TYPES, extension)
+    ? R2_VIDEO_EXTENSION_TYPES[extension]
+    : '';
+
+  if (item.type !== 'video' && !mime.startsWith('video/') && !extensionMime) return '';
+  if (knownMime) return mime;
+  if (extensionMime && (!mime || mime === 'application/octet-stream' || mime.startsWith('video/'))) {
+    return extensionMime;
+  }
+  throw new Error('공개 동영상을 업로드할 수 없는 형식이야. MP4, MOV, WebM 등 지원하는 형식으로 다시 첨부해줘.');
+}
+
+function hasR2VideoReference(items, body, excerpt) {
+  return R2_VIDEO_LINK.test(body) || R2_VIDEO_LINK.test(excerpt) ||
+    items.some((item) => item.storage === 'r2' || R2_VIDEO_PATH.test(item.path) ||
+      R2_VIDEO_LINK.test(item.url) || R2_VIDEO_LINK.test(item.originalUrl));
+}
+
+async function invokeR2VideoStorage(action, body) {
+  const { data, error } = await supabase.functions.invoke('post-video-storage', {
+    body: { action, ...body },
+  });
+  if (!error && data) return data;
+
+  let message = data?.message;
+  if (!message && error?.context?.json) {
+    try {
+      message = (await error.context.json()).message;
+    } catch {
+      // Use the generic message if the response did not include JSON.
+    }
+  }
+  throw new Error(message || '동영상 저장 중 문제가 생겼어. 잠시 후 다시 업로드해줘.');
+}
+
+async function uploadR2Video(user, file, contentType, uploadedStoragePaths) {
+  const pending = await invokeR2VideoStorage('begin', { contentType, size: file.size });
+  const { key, ticket, headers } = pending;
+  if (!R2_VIDEO_PATH.test(key) || !key.startsWith(`posts/${user.id}/`) || typeof ticket !== 'string') {
+    throw new Error('동영상 저장 위치를 확인하지 못했어. 다시 업로드해줘.');
+  }
+
+  uploadedStoragePaths.push(key);
+  const uploadUrl = new URL(pending.uploadUrl);
+  if (uploadUrl.protocol !== 'https:' || !uploadUrl.hostname.endsWith('.r2.cloudflarestorage.com') ||
+      uploadUrl.username || uploadUrl.password) {
+    throw new Error('동영상 저장 주소를 확인하지 못했어. 다시 업로드해줘.');
+  }
+
+  let response;
+  try {
+    response = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers,
+      body: file,
+      credentials: 'omit',
+      redirect: 'error',
+    });
+  } catch {
+    throw new Error('동영상 업로드 연결이 끊겼어. 다시 시도해줘.');
+  }
+  if (!response.ok) throw new Error('동영상 업로드를 완료하지 못했어. 다시 시도해줘.');
+
+  const completed = await invokeR2VideoStorage('complete', { key, ticket });
+  const url = new URL(completed.url);
+  if (completed.storage !== 'r2' || completed.path !== key || url.protocol !== 'https:' ||
+      url.pathname !== `/post-video/${key.slice('posts/'.length)}` || url.username || url.password) {
+    throw new Error('업로드한 동영상의 재생 주소를 확인하지 못했어.');
+  }
+  return { storage: 'r2', path: key, url: url.href };
+}
+
+async function uploadSingleAttachment(user, item, isPrivate, uploadedStoragePaths) {
+  const attachment = {
+    id: item.id,
+    type: item.type,
+    embedKind: item.embedKind || '',
+    title: item.title || item.fileName || item.file?.name || '첨부',
+    originalUrl: item.originalUrl || '',
+    fileName: item.file?.name || item.fileName || '',
+    mimeType: item.file?.type || item.mimeType || '',
+    size: Number(item.file?.size || item.size || 0),
+  };
+
   if (!item?.file) {
     return {
-      id: item.id,
-      type: item.type,
-      embedKind: item.embedKind || '',
-      title: item.title || item.fileName || '첨부',
+      ...attachment,
       url: item.url || '',
-      originalUrl: item.originalUrl || '',
       path: item.path || '',
-      fileName: item.fileName || '',
-      mimeType: item.mimeType || '',
-      size: Number(item.size || 0),
+      ...(R2_VIDEO_PATH.test(item.path) ? { storage: 'r2' } : {}),
     };
+  }
+
+  const publicVideoType = isPrivate ? '' : getPublicVideoContentType(item);
+  if (publicVideoType) {
+    const media = await uploadR2Video(user, item.file, publicVideoType, uploadedStoragePaths);
+    return { ...attachment, ...media, mimeType: publicVideoType };
   }
 
   const ext = item.file.name.includes('.')
@@ -2536,69 +2630,49 @@ async function uploadSingleAttachment(user, item) {
     throw new Error(`${item.file.name || item.fileName || '첨부'} 업로드 실패: ${message}`);
   }
 
+  uploadedStoragePaths.push(path);
   const { data: publicData } = supabase.storage
     .from(STORAGE_BUCKET)
     .getPublicUrl(path);
 
   return {
-    id: item.id,
-    type: item.type,
-    embedKind: item.embedKind || '',
-    title: item.title || item.fileName || item.file.name || '첨부',
+    ...attachment,
     url: publicData?.publicUrl || '',
-    originalUrl: item.originalUrl || '',
     path,
-    fileName: item.file.name || item.fileName || '',
-    mimeType: item.file.type || item.mimeType || '',
-    size: Number(item.file.size || item.size || 0),
-    uploadedThisSave: true,
   };
 }
 
-async function cleanupUploadedStorageObjects(paths = []) {
+async function removeStorageObjects(paths) {
   const safePaths = [...new Set(paths.filter(Boolean))];
-  if (!safePaths.length) return;
+  const supabasePaths = safePaths.filter((path) => !R2_VIDEO_PATH.test(path));
+  const r2Paths = safePaths.filter((path) => R2_VIDEO_PATH.test(path));
+  const jobs = [];
 
-  const { error } = await supabase.storage
-    .from(STORAGE_BUCKET)
-    .remove(safePaths);
+  if (supabasePaths.length) {
+    jobs.push(supabase.storage.from(STORAGE_BUCKET).remove(supabasePaths).then(({ error }) => {
+      if (error) throw error;
+    }));
+  }
+  for (let offset = 0; offset < r2Paths.length; offset += 20) {
+    jobs.push(invokeR2VideoStorage('remove', { paths: r2Paths.slice(offset, offset + 20) }));
+  }
 
-  if (error) {
-    console.error('[write] uploaded storage cleanup failed:', error);
+  for (const result of await Promise.allSettled(jobs)) {
+    if (result.status === 'rejected') {
+      console.error('[write] storage cleanup failed:', result.reason);
+    }
   }
 }
 
-async function uploadAllAttachments(user, note, uploadedStoragePaths = []) {
+async function uploadAllAttachments(user, items, isPrivate, note, uploadedStoragePaths) {
   const result = [];
-
-  const items = [...attachmentState];
-
-  try {
-    for (const item of items) {
-      const index = result.length + 1;
-
-      if (note) {
-        note.textContent = `첨부 업로드 중... (${index}/${items.length})`;
-      }
-
-      const uploaded = await uploadSingleAttachment(user, item);
-      result.push(uploaded);
-
-      if (uploaded.uploadedThisSave && uploaded.path) {
-        uploadedStoragePaths.push(uploaded.path);
-      }
-    }
-  } catch (error) {
+  for (const item of items) {
     if (note) {
-      note.textContent = '첨부 업로드 중 문제가 생겨서 정리하고 있어.';
+      note.textContent = `첨부 업로드 중... (${result.length + 1}/${items.length})`;
     }
-
-    await cleanupUploadedStorageObjects(uploadedStoragePaths);
-    uploadedStoragePaths.length = 0;
-    throw error;
+    result.push(await uploadSingleAttachment(user, item, isPrivate, uploadedStoragePaths));
   }
-
-  return result.map(({ uploadedThisSave, ...item }) => item);
+  return result;
 }
 
 function applyUploadedMediaToEditor(mediaItems = []) {
@@ -2640,19 +2714,6 @@ function applyUploadedMediaToEditor(mediaItems = []) {
   });
 
   syncBodyFromEditor();
-}
-
-async function deleteRemovedStorageObjects() {
-  const paths = [...removedStoragePaths].filter(Boolean);
-  if (!paths.length) return;
-
-  const { error } = await supabase.storage.from(STORAGE_BUCKET).remove(paths);
-
-  if (error) {
-    console.error('[write] storage remove failed:', error);
-  }
-
-  removedStoragePaths = new Set();
 }
 
 function normalizeSecretPassword(value) {
@@ -2821,6 +2882,7 @@ function fillWriteForm(post, isAdmin) {
           originalUrl: item.originalUrl || '',
           previewUrl: item.url || item.originalUrl || '',
           path: item.path || '',
+          storage: item.storage || '',
           fileName: item.fileName || '',
           mimeType: item.mimeType || '',
           size: Number(item.size || 0),
@@ -2942,6 +3004,10 @@ export async function initWrite() {
     }
 
     if (isPrivate) {
+      if (hasR2VideoReference(attachmentState, body, excerpt)) {
+        if (note) note.textContent = R2_PRIVATE_POST_MESSAGE;
+        return;
+      }
       if (!editPostId && privatePassword.length < 4) {
         if (note) note.textContent = '비밀글은 비밀번호를 4자 이상 입력해줘.';
         return;
@@ -2955,7 +3021,12 @@ export async function initWrite() {
 
     form.dataset.writeSaving = 'true';
     let shouldRestoreSubmit = true;
-    let uploadedStoragePaths = [];
+    let writeRequestPending = false;
+    const uploadedStoragePaths = [];
+    const items = [...attachmentState];
+    const removedPaths = [...removedStoragePaths];
+    const bodySnapshot = editor.cloneNode(true);
+    if (isPrivateEl) isPrivateEl.disabled = true;
 
     if (note) {
       note.textContent = editPostId ? '수정 준비 중...' : '등록 준비 중...';
@@ -2973,15 +3044,17 @@ export async function initWrite() {
 
       const mediaItems = await uploadAllAttachments(
         freshUser,
+        items,
+        isPrivate,
         note,
         uploadedStoragePaths,
       );
-      const finalBody = buildPersistedBodyHtml(mediaItems);
+      const finalBody = buildPersistedBodyHtml(bodySnapshot, mediaItems);
 
       if (!finalBody) {
         if (note) note.textContent = '본문 내용을 다시 확인해줘.';
-        await cleanupUploadedStorageObjects(uploadedStoragePaths);
-        uploadedStoragePaths = [];
+        await removeStorageObjects(uploadedStoragePaths);
+        uploadedStoragePaths.length = 0;
         return;
       }
 
@@ -3005,16 +3078,21 @@ export async function initWrite() {
           payload.secret_password_hash = null;
         }
 
-        const { error } = await supabase
+        writeRequestPending = true;
+        const { error, status } = await supabase
           .from('posts')
           .update(payload)
           .eq('id', editPostId)
-          .eq('author_id', freshUser.id);
+          .eq('author_id', freshUser.id)
+          .select('id')
+          .single();
 
+        writeRequestPending = status === 408 || status === 0 || status >= 500;
         if (error) throw error;
 
-        uploadedStoragePaths = [];
-        await deleteRemovedStorageObjects();
+        uploadedStoragePaths.length = 0;
+        const referencedPaths = new Set(mediaItems.map((item) => item.path));
+        await removeStorageObjects(removedPaths.filter((path) => !referencedPaths.has(path)));
 
         if (note) note.textContent = '수정 완료! 상세 페이지로 이동할게.';
 
@@ -3043,14 +3121,16 @@ export async function initWrite() {
           : null,
       };
 
-      const { data, error } = await supabase
+      writeRequestPending = true;
+      const { data, error, status } = await supabase
         .from('posts')
         .insert(payload)
         .select('id')
         .single();
 
+      writeRequestPending = status === 408 || status === 0 || status >= 500;
       if (error) throw error;
-      uploadedStoragePaths = [];
+      uploadedStoragePaths.length = 0;
 
       const rewardGranted = await hasPostCreatePickleReward(
         freshUser.id,
@@ -3082,13 +3162,14 @@ export async function initWrite() {
       }, 700);
     } catch (error) {
       console.error('[write] save failed:', error);
-      await cleanupUploadedStorageObjects(uploadedStoragePaths);
-      uploadedStoragePaths = [];
+      // A dropped response can precede an accepted write. Keep its files available.
+      if (!writeRequestPending) await removeStorageObjects(uploadedStoragePaths);
       if (note) note.textContent = formatSaveErrorMessage(error);
     } finally {
       if (shouldRestoreSubmit) {
         form.dataset.writeSaving = 'false';
         if (submitBtn) submitBtn.disabled = false;
+        if (isPrivateEl) isPrivateEl.disabled = false;
       }
     }
   });

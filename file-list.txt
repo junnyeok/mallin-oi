@@ -647,6 +647,8 @@
 ./calendar-work.html
 ./capacitor.config.json
 ./career.html
+./cloudflare/post-video/worker.mjs
+./cloudflare/post-video/wrangler.toml
 ./docs/SOCIAL_AUTH_SETUP.md
 ./docs/calendar-event-alarms.md
 ./docs/calendar-production-sync.md
@@ -1563,6 +1565,9 @@
 ./supabase/.temp/storage-version
 ./supabase/config.toml
 ./supabase/functions/delete-account/index.ts
+./supabase/functions/post-video-storage/index.ts
+./supabase/functions/post-video-storage/service.mjs
+./supabase/functions/post-video-storage/service.test.mjs
 ./supabase/functions/social-auth/.env.example
 ./supabase/functions/social-auth/index.ts
 ./supabase/functions/social-auth/notifications.mjs
@@ -1610,6 +1615,8 @@
 ./supabase/migrations/20261110000000_eggplant_character.sql
 ./supabase/migrations/20261110010000_inquiry_notifications.sql
 ./supabase/migrations/20261113000000_autumn_leaves_character_effect.sql
+./supabase/migrations/20261203000000_post_video_upload_budget.sql
+./supabase/migrations/20261203060000_public_post_video_access.sql
 ./sw.js
 ./tests/app-update-popup.test.mjs
 ./tests/bf02-profile-frame.test.mjs
@@ -1657,6 +1664,7 @@
 ./tests/pixel-heart-bgm.test.mjs
 ./tests/policeboy-skin.test.mjs
 ./tests/post-list-loading.test.mjs
+./tests/post-video-worker.test.mjs
 ./tests/profile-auth-permissions-integration.mjs
 ./tests/profile-bio-contrast.test.mjs
 ./tests/profile-featured-bgm-autoplay.test.mjs

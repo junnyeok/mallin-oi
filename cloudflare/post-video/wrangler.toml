@@ -1,0 +1,14 @@
+name = "mallinoi-post-video"
+main = "worker.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = false
+preview_urls = false
+keep_vars = true
+routes = [{ pattern = "media.mallin-oi.com", custom_domain = true }]
+
+[vars]
+SUPABASE_URL = "https://tfztkeihdqkfzwpilyky.supabase.co"
+
+[[r2_buckets]]
+binding = "POST_VIDEOS"
+bucket_name = "mallinoi-post-videos"

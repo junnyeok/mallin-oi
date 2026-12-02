@@ -144,3 +144,103 @@ test('한글 조합 시작과 첫 입력에서 안내 문구를 즉시 숨기고
   vm.runInContext(`((event) => {${listener('input', 'event')}})({isComposing:true})`, context);
   assert.equal(empty, true);
 });
+
+function createUploadHarness({ uploadOk = true } = {}) {
+  const owner = '258f1b87-6614-4ae5-86ab-331143c457e7';
+  const key = `posts/${owner}/65066c75-b486-4ce0-8864-e1abceeb50f5.mp4`;
+  const videoUrl = `https://media.example/post-video/${key.slice('posts/'.length)}`;
+  const uploadUrl = 'https://account.r2.cloudflarestorage.com/videos/mock';
+  const events = [];
+  const supabase = {
+    functions: {
+      async invoke(name, { body }) {
+        assert.equal(name, 'post-video-storage');
+        events.push([body.action, body]);
+        if (body.action === 'begin') {
+          return { data: { key, ticket: 'ticket', uploadUrl, headers: {
+            'Content-Type': body.contentType,
+            'If-None-Match': '*',
+          } } };
+        }
+        if (body.action === 'complete') {
+          return { data: { storage: 'r2', path: key, url: videoUrl } };
+        }
+        return { data: { removed: body.paths } };
+      },
+    },
+    storage: {
+      from(bucket) {
+        assert.equal(bucket, 'post-assets');
+        return {
+          async upload(path) { events.push(['supabase-upload', path]); return {}; },
+          getPublicUrl(path) { return { data: { publicUrl: `https://supabase.example/${path}` } }; },
+          async remove(paths) { events.push(['supabase-remove', Array.from(paths)]); return {}; },
+        };
+      },
+    },
+  };
+  const constants = source.slice(source.indexOf('const STORAGE_BUCKET ='), source.indexOf('const IMAGE_MAX_BYTES'));
+  const helpers = source.slice(source.indexOf('function getPublicVideoContentType('),
+    source.indexOf('function applyUploadedMediaToEditor('));
+  const api = vm.runInNewContext(`${constants}\n${helpers}\n({uploadSingleAttachment, hasR2VideoReference, removeStorageObjects})`, {
+    supabase, URL, console,
+    async fetch(url, options) {
+      assert.equal(url.href, uploadUrl);
+      events.push(['r2-put', options]);
+      return { ok: uploadOk };
+    },
+  });
+  const file = { name: 'sample.mp4', type: '', size: 256 };
+  return { ...api, user: {id: owner}, key, videoUrl, events, file };
+}
+
+test('공개 동영상을 처음부터 R2에 올리고 재생 경로를 게시글 첨부로 저장한다', async () => {
+  const h = createUploadHarness();
+  const writtenPaths = [];
+  const result = await h.uploadSingleAttachment(h.user, {id: 'clip', type: 'video', file: h.file}, false, writtenPaths);
+  assert.deepEqual(h.events.map(([event]) => event), ['begin', 'r2-put', 'complete']);
+  assert.equal(h.events[0][1].size, h.file.size);
+  assert.equal(h.events[1][1].headers['Content-Type'], 'video/mp4');
+  assert.equal(h.events[1][1].headers['If-None-Match'], '*');
+  assert.equal(h.events[1][1].body, h.file);
+  assert.equal(result.url, h.videoUrl);
+  assert.equal(result.storage, 'r2');
+  assert.equal(result.path, h.key);
+  assert.deepEqual(writtenPaths, [h.key]);
+});
+
+test('일반 파일로 추가한 공개 영상도 R2를 사용하고 비밀글 영상과 사진은 기존 경로를 사용한다', async () => {
+  const h = createUploadHarness();
+  const publicVideo = await h.uploadSingleAttachment(h.user, {type: 'file', file: h.file}, false, []);
+  assert.equal(publicVideo.storage, 'r2');
+  const privateVideo = await h.uploadSingleAttachment(h.user, {type: 'video', file: h.file}, true, []);
+  const photo = await h.uploadSingleAttachment(h.user, {
+    type: 'image', file: {name: 'image.jpg', type: 'image/jpeg', size: 200},
+  }, false, []);
+  assert.equal(privateVideo.storage, undefined);
+  assert.equal(photo.storage, undefined);
+  assert.deepEqual(h.events.map(([event]) => event), ['begin', 'r2-put', 'complete', 'supabase-upload', 'supabase-upload']);
+});
+
+test('재생 주소가 본문 또는 첨부에 남아 있으면 비밀글로 전환하기 전 교체를 안내한다', async () => {
+  const h = createUploadHarness();
+  assert.equal(h.hasR2VideoReference([], `<video src="${h.videoUrl}"></video>`, ''), true);
+  const original = {id: 'clip', type: 'video', url: h.videoUrl, path: h.key};
+  assert.equal(h.hasR2VideoReference([original], '', ''), true);
+  assert.equal(h.hasR2VideoReference([], '<p>Text</p>', ''), false);
+  const result = await h.uploadSingleAttachment(h.user, original, false, []);
+  assert.equal(result.storage, 'r2');
+  assert.equal(h.events.length, 0);
+});
+
+test('R2 전송이 실패한 파일과 Supabase 파일을 각 저장소에서 정리한다', async () => {
+  const h = createUploadHarness({uploadOk: false});
+  const writtenPaths = [];
+  await assert.rejects(h.uploadSingleAttachment(h.user, {type: 'video', file: h.file}, false, writtenPaths), /업로드/);
+  assert.deepEqual(writtenPaths, [h.key]);
+  const legacyPath = `${h.user.id}/test.jpg`;
+  await h.removeStorageObjects([...writtenPaths, legacyPath]);
+  assert.deepEqual(h.events.map(([event]) => event), ['begin', 'r2-put', 'supabase-remove', 'remove']);
+  assert.deepEqual(h.events[2][1], [legacyPath]);
+  assert.deepEqual(Array.from(h.events[3][1].paths), [h.key]);
+});
