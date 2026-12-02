@@ -25,6 +25,8 @@ const DEFAULT_SKIN_CODE = 'char-cucumber-basic';
 const DEFAULT_SKIN_NAME = '기본오이';
 const DEFAULT_BGM_TRACK_ID = 'mallin-oi-welcome';
 const PROFILE_FEATURED_BGM_SOURCE = 'profile-featured-bgm';
+const PROFILE_MEDIA_WAIT_MS = 900;
+const PROFILE_REQUEST_TIMEOUT_MS = 10_000;
 
 const MODULE_VERSION = encodeURIComponent(
   String(window.__SITE_VERSION__ || 'dev').trim(),
@@ -306,11 +308,12 @@ async function initProfileFeaturedBgm(
     return;
   }
 
-  const audio = new Audio(track.audioPath);
+  const audio = new Audio();
   const controller = new AbortController();
   const { signal } = controller;
 
-  audio.preload = 'auto';
+  audio.preload = 'none';
+  audio.src = track.audioPath;
   audio.loop = true;
   audio.playsInline = true;
 
@@ -750,20 +753,6 @@ function renderPickleRow(entry) {
   `;
 }
 
-async function loadPickleLedger(userId) {
-  const { data, error } = await supabase
-    .from('pickle_ledger')
-    .select(
-      'id, amount, reason_code, reason_label, description, source_post_id, source_comment_id, awarded_on, created_at',
-    )
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false })
-    .order('id', { ascending: false });
-
-  if (error) throw error;
-  return data || [];
-}
-
 function renderMyPostRow(post) {
   return `
     <a class="profile-row" href="${post.url}">
@@ -824,38 +813,36 @@ function renderPreviewList({
   listEl.innerHTML = items.slice(0, limit).map(renderItem).join('');
 }
 
-async function loadProfileRowWithFeaturedBgmFallback(
-  tableName,
-  userId,
-  fields,
-) {
-  const selectFields = fields.join(', ');
-  const { data, error } = await supabase
+async function loadProfileRowWithFeaturedBgmFallback(tableName, userId, fields) {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), PROFILE_REQUEST_TIMEOUT_MS);
+  const fetchRow = (columns) => supabase
     .from(tableName)
-    .select(selectFields)
+    .select(columns.join(', '))
     .eq('id', userId)
+    .abortSignal(controller.signal)
     .maybeSingle();
 
-  if (!error) return data || null;
+  try {
+    const { data, error } = await fetchRow(fields);
+    if (!error) return data || null;
+    if (controller.signal.aborted) throw error;
 
-  const fallbackFields = fields.filter(
-    (field) => field !== 'profile_featured_bgm_item_id',
-  );
-  const { data: fallbackData, error: fallbackError } = await supabase
-    .from(tableName)
-    .select(fallbackFields.join(', '))
-    .eq('id', userId)
-    .maybeSingle();
+    const fallbackFields = fields.filter(
+      (field) => field !== 'profile_featured_bgm_item_id',
+    );
+    const { data: fallbackData, error: fallbackError } = await fetchRow(fallbackFields);
+    if (fallbackError) throw fallbackError;
 
-  if (fallbackError) throw fallbackError;
-
-  console.warn(
-    '[profile] featured BGM field unavailable; using default profile BGM',
-  );
-
-  return fallbackData
-    ? { ...fallbackData, profile_featured_bgm_item_id: null }
-    : null;
+    console.warn(
+      '[profile] featured BGM field unavailable; using default profile BGM',
+    );
+    return fallbackData
+      ? { ...fallbackData, profile_featured_bgm_item_id: null }
+      : null;
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 async function loadProfileRow(userId) {
@@ -3410,7 +3397,78 @@ function renderProfileNotFound() {
   }
 }
 
-export async function initProfile() {
+function decodeProfileImage(image) {
+  return image?.decode?.().catch(() => {});
+}
+
+function preloadProfileArt(profileRow) {
+  const isMobile = window.matchMedia('(max-width: 700px)').matches;
+  const artwork = [
+    getProfileBackgroundByItemId(profileRow.equipped_profile_background_item_id),
+    getProfileFrameByItemId(profileRow.equipped_profile_frame_item_id),
+  ];
+
+  return artwork.filter(Boolean).map((item) => {
+    const image = new Image();
+    image.fetchPriority = 'high';
+    image.src = (isMobile && item.mobileImagePath) || item.pcImagePath;
+    return decodeProfileImage(image);
+  });
+}
+
+async function renderProfilePage(main, profileRow, {
+  targetUserId,
+  isOwnProfile,
+  levelReady,
+  isCurrentPage,
+}) {
+  const character = $('profileCharacterImage');
+  if (character) {
+    character.src = getCharacterImageSrc(profileRow.equipped_character_image_url);
+    character.alt = isOwnProfile ? '내 캐릭터' : '이용자 캐릭터';
+    renderEquippedCharacterEffectOnPreview(profileRow.equipped_character_effect_item_id);
+  }
+  applyProfileBackground(profileRow);
+  applyProfileFrame(profileRow);
+
+  const mediaReady = Promise.all([
+    decodeProfileImage($('profileAvatar')),
+    decodeProfileImage(character),
+    ...preloadProfileArt(profileRow),
+    levelReady,
+  ]);
+  let deadline;
+  try {
+    // A slow or unavailable image shouldn't hide the profile indefinitely.
+    await Promise.race([
+      mediaReady,
+      new Promise((resolve) => {
+        deadline = window.setTimeout(resolve, PROFILE_MEDIA_WAIT_MS);
+      }),
+    ]);
+  } finally {
+    window.clearTimeout(deadline);
+  }
+
+  if (!isCurrentPage()) return;
+  const card = main.querySelector('.profile-card');
+  const status = main.querySelector('#profileLoadStatus');
+  if (card) card.hidden = false;
+  if (status) status.hidden = true;
+
+  void mountCommunityActions($('profileSafetyActions'), {
+    authorId: targetUserId,
+    kind: 'member',
+    id: targetUserId,
+    compact: true,
+    onBlock: () => window.location.reload(),
+  });
+  void initProfileFeaturedBgm(profileRow, { isOwnProfile }).catch((error) => {
+    console.error('[profile] featured BGM initialization failed:', error);
+  });
+}
+
+export async function initProfile({ isNavigationCurrent = () => true } = {}) {
   const pageName = String(document.body?.dataset?.page || '')
     .trim()
     .toLowerCase();
@@ -3421,8 +3479,11 @@ export async function initProfile() {
 
   if (!['profile', 'profile-setting', 'inventory'].includes(pageName)) return;
 
+  const main = document.querySelector('main');
+  const isCurrentPage = () => Boolean(main?.isConnected && isNavigationCurrent());
+  const profileMain = pageName === 'profile' ? main : null;
+  const targetUserIdFromUrl = profileMain ? getTargetUserIdFromUrl() : '';
   destroyProfileBioContrastController();
-  void loadProfileLevel(null);
 
   if (pageName !== 'profile') {
     await destroyProfileFeaturedBgm({
@@ -3432,8 +3493,7 @@ export async function initProfile() {
   }
 
   const currentUser = await getCurrentUser();
-  const targetUserIdFromUrl =
-    isInventoryPage || isProfileSettingPage ? '' : getTargetUserIdFromUrl();
+  if (!isCurrentPage()) return;
 
   if (!targetUserIdFromUrl && !currentUser) {
     if (pageName === 'profile') saveRedirect();
@@ -3463,25 +3523,32 @@ export async function initProfile() {
   const resetImageBtn = $('profileResetImageBtn');
 
   let profileRow = null;
-  let pickleEntries = [];
+  let profileLoadFailed = false;
   let pendingDefaultImage = false;
 
+  const levelReady = profileMain ? loadProfileLevel(targetUserId) : undefined;
   try {
     profileRow = isOwnProfile
       ? await loadProfileRow(targetUserId)
       : await loadPublicProfileRow(targetUserId);
   } catch (error) {
+    profileLoadFailed = true;
     console.error('[profile] load profile failed:', error);
   }
+  if (!isCurrentPage()) return;
 
   if (!profileRow) {
-    if (pageName === 'profile') {
-      await destroyProfileFeaturedBgm({
-        hide: true,
-        resumePersonal: true,
-      });
+    if (profileMain) {
+      const status = profileMain.querySelector('#profileLoadStatus');
+      if (status) {
+        status.textContent = profileLoadFailed
+          ? '프로필을 불러오지 못했어. 잠시 후 새로고침해줘.'
+          : '존재하지 않거나 볼 수 없는 이용자 프로필이야.';
+      }
+      void destroyProfileFeaturedBgm({ hide: true, resumePersonal: true });
+    } else {
+      renderProfileNotFound();
     }
-    renderProfileNotFound();
     return;
   }
 
@@ -3491,17 +3558,6 @@ export async function initProfile() {
     } catch (error) {
       console.error('[profile] apply remote bgm preferences failed:', error);
     }
-  }
-
-  if (pageName === 'profile') {
-    void mountCommunityActions($('profileSafetyActions'), {
-      authorId: targetUserId,
-      kind: 'member',
-      id: targetUserId,
-      compact: true,
-      onBlock: () => window.location.reload(),
-    });
-    await initProfileFeaturedBgm(profileRow, { isOwnProfile });
   }
 
   const currentNickname =
@@ -3522,38 +3578,33 @@ export async function initProfile() {
     currentUser,
     profileRow,
   });
-  if (pageName === 'profile') void loadProfileLevel(targetUserId);
-  let characterRows = [];
-  let characterSkinRows = [];
-  let ownedStoreItemIds = new Set();
-
-  if (isOwnProfile) {
-    try {
-      characterRows = await loadOwnedCharacters(targetUserId);
-    } catch (error) {
-      console.error('[profile] load owned characters failed:', error);
-    }
-
-    try {
-      characterSkinRows = await loadCharacterInventory(targetUserId);
-    } catch (error) {
-      console.error('[profile] load character skins failed:', error);
-    }
-
-    try {
-      ownedStoreItemIds = await loadOwnedStoreItemIdsByUserId(targetUserId);
-    } catch (error) {
-      console.error('[profile] load owned store items failed:', error);
-    }
+  if (profileMain) {
+    await renderProfilePage(profileMain, profileRow, {
+      targetUserId,
+      isOwnProfile,
+      levelReady,
+      isCurrentPage,
+    });
+    return;
   }
 
-  if (isOwnProfile) {
-    try {
-      pickleEntries = await loadPickleLedger(targetUserId);
-    } catch (error) {
-      console.error('[profile] load pickle ledger failed:', error);
-    }
-  }
+  const [characterRows, characterSkinRows, ownedStoreItemIds] = isInventoryPage
+    ? await Promise.all([
+        loadOwnedCharacters(targetUserId).catch((error) => {
+          console.error('[profile] load owned characters failed:', error);
+          return [];
+        }),
+        loadCharacterInventory(targetUserId).catch((error) => {
+          console.error('[profile] load character skins failed:', error);
+          return [];
+        }),
+        loadOwnedStoreItemIdsByUserId(targetUserId).catch((error) => {
+          console.error('[profile] load owned store items failed:', error);
+          return new Set();
+        }),
+      ])
+    : [[], [], new Set()];
+  if (!isCurrentPage()) return;
 
   renderCharacterSection({
     profileRow,

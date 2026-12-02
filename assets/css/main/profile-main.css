@@ -6,6 +6,16 @@
   min-height: 60vh;
 }
 
+.profile-load-status {
+  margin-top: var(--space-32);
+  color: var(--color-text-sub);
+  text-align: center;
+}
+
+.profile-card[hidden] {
+  display: none;
+}
+
 .profile-card {
   position: relative;
   isolation: isolate;

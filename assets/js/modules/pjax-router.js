@@ -2,6 +2,8 @@
 
 const DEFAULT_MAIN_SELECTOR = 'main';
 const LOADING_CLASS = 'is-pjax-loading';
+// These initializers can redirect after a request even when their old page is gone.
+const HISTORY_RELOAD_DURING_INIT = new Set(['write', 'profile-history', 'calendar-groups']);
 
 function isModifiedEvent(event) {
   return (
@@ -263,8 +265,9 @@ export async function initPjaxRouter({
   onAfterSwap = async () => {},
 } = {}) {
   markCurrentStylesheetsManaged();
+  let initializingPage = '';
 
-  async function navigate(rawUrl, options = {}) {
+  async function navigate(rawUrl, options = {}, fromHistory = false) {
     const {
       replace = false,
       scrollToTop = true,
@@ -289,16 +292,22 @@ export async function initPjaxRouter({
       return;
     }
 
-    if (isNavigating) return;
-    isNavigating = true;
-    currentNavToken += 1;
-    const navToken = currentNavToken;
+    // Back and Forward already moved the browser's address to another page.
+    if (isNavigating && !fromHistory) return;
+    const navToken = ++currentNavToken;
+    const isCurrent = () => navToken === currentNavToken;
+    if (fromHistory && HISTORY_RELOAD_DURING_INIT.has(initializingPage)) {
+      window.location.reload();
+      return;
+    }
 
+    isNavigating = true;
+    initializingPage = '';
     setLoading(true);
 
     try {
       const nextDoc = await fetchNextDocument(nextUrl);
-      if (navToken !== currentNavToken) return;
+      if (!isCurrent()) return;
 
       const currentMain = getCurrentMain(mainSelector);
       const nextMain = getNextMain(nextDoc, mainSelector);
@@ -343,17 +352,23 @@ export async function initPjaxRouter({
         }
       }
 
+      initializingPage = document.body?.dataset.page || '';
       await onAfterSwap({
         url: nextUrl,
         doc: nextDoc,
         main: nextMain,
+        isCurrent,
       });
     } catch (error) {
+      if (!isCurrent()) return;
       console.error('[pjax] navigation failed:', error);
       window.location.href = nextUrl.toString();
     } finally {
-      setLoading(false);
-      isNavigating = false;
+      if (isCurrent()) {
+        setLoading(false);
+        isNavigating = false;
+        initializingPage = '';
+      }
     }
   }
 
@@ -378,6 +393,7 @@ export async function initPjaxRouter({
     const nextUrl = new URL(window.location.href);
 
     if (!isPjaxAllowedUrl(nextUrl)) {
+      currentNavToken += 1;
       window.location.reload();
       return;
     }
@@ -386,6 +402,6 @@ export async function initPjaxRouter({
       replace: true,
       scrollToTop: true,
       preserveHash: true,
-    });
+    }, true);
   });
 }

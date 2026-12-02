@@ -65,20 +65,50 @@ function initHomeStore(root) {
   });
 }
 
+// Start downloading the destination code while session recovery is running.
+function preloadPageModules(page) {
+  const paths = {
+    home: ['./modules/posts-ui.js'],
+    study: ['./modules/posts-ui.js'],
+    work: ['./modules/posts-ui.js'],
+    event: ['./modules/posts-ui.js'],
+    career: ['./modules/posts-ui.js'],
+    profile: ['./modules/profile.js'],
+    'profile-setting': ['./modules/profile.js'],
+    inventory: ['./modules/profile.js'],
+    post: ['./modules/post-detail.js', './modules/post-comments.js'],
+    'posts-all': ['./modules/posts-all.js'],
+    store: ['./modules/store.js'],
+    'store-item': ['./modules/store.js'],
+    'community-members': ['./modules/community-members.js'],
+  };
+  for (const path of paths[page] || []) {
+    // Page initialization reports errors when the visitor actually needs a module.
+    void loadModule(path).catch(() => {});
+  }
+}
+
+function renderProfileLoadFailure() {
+  const status = document.getElementById('profileLoadStatus');
+  if (!status) return;
+  status.textContent = '프로필을 불러오지 못했어. 잠시 후 새로고침해줘.';
+  status.hidden = false;
+}
+
 function initSocialAuthControls() {
   if (['login', 'signup', 'prev-mypage', 'mypage'].includes(getPageName())) {
     return initFeature('./modules/social-auth.js', 'initSocialAuthUI');
   }
 }
 
-async function initPageModules({ homeStoreStarted = false } = {}) {
+async function initPageModules({ homeStoreStarted = false, isNavigationCurrent = () => true } = {}) {
   const root = document.querySelector('main');
   const page = getPageName();
-  const isCurrentPage = () => root?.isConnected !== false;
-  const init = (path, method, fallback) => runSafe(method, async () => {
+  const isCurrentPage = () => root?.isConnected !== false && isNavigationCurrent();
+  const init = (path, method, fallback, ...args) => runSafe(method, async () => {
     const module = await loadModule(path);
     // The visitor may have opened another page while a feature was downloading.
-    if (isCurrentPage()) await module[method]();
+    if (isCurrentPage()) await module[method](...args);
   }, () => { if (isCurrentPage()) fallback?.(); });
 
   if (page.startsWith('calendar-') && !document.documentElement.classList.contains('is-calendar-app-mode')) {
@@ -119,7 +149,7 @@ async function initPageModules({ homeStoreStarted = false } = {}) {
       await runSafe('initPostDetail', async () => {
         const { initPostDetail } = await loadModule('./modules/post-detail.js');
         await comments;
-        if (isCurrentPage()) await initPostDetail();
+        if (isCurrentPage()) await initPostDetail({ isNavigationCurrent });
       }, () => {
         if (!isCurrentPage()) return;
         const title = document.getElementById('postTitle');
@@ -156,7 +186,12 @@ async function initPageModules({ homeStoreStarted = false } = {}) {
     case 'profile':
     case 'profile-setting':
     case 'inventory':
-      return init('./modules/profile.js', 'initProfile');
+      return init(
+        './modules/profile.js',
+        'initProfile',
+        page === 'profile' ? renderProfileLoadFailure : undefined,
+        { isNavigationCurrent },
+      );
     case 'profile-history':
       return init('./modules/profile-history.js', 'initProfileHistory');
     case 'store':
@@ -167,7 +202,7 @@ async function initPageModules({ homeStoreStarted = false } = {}) {
     case 'qna':
       return init('./modules/qna-board.js', 'initQnaBoard');
     case 'notifications':
-      return init('./modules/notifications-page.js', 'initNotificationsPage');
+      return init('./modules/notifications-page.js', 'initNotificationsPage', undefined, { isNavigationCurrent });
     case 'calendar-work':
       return init('./modules/work-calendar.js', 'initWorkCalendar');
     case 'calendar-study':
@@ -179,9 +214,9 @@ async function initPageModules({ homeStoreStarted = false } = {}) {
   }
 }
 
-function initPublicPageControls() {
+function initPublicPageControls(options) {
   void initFeature('./modules/scroll-buttons.js', 'initScrollButtons');
-  return getPageName() === 'login' ? initPageModules() : null;
+  return getPageName() === 'login' ? initPageModules(options) : null;
 }
 
 async function initWebsiteFeatures(layoutReady, authStore) {
@@ -205,20 +240,28 @@ async function initWebsiteFeatures(layoutReady, authStore) {
     const { initPjaxRouter } = await loadModule('./modules/pjax-router.js');
     initPjaxRouter({
       mainSelector: 'main',
-      onAfterSwap: async () => {
+      onAfterSwap: async ({ main, isCurrent }) => {
+        const isNavigationCurrent = () => main.isConnected && isCurrent();
         if (refreshAssets) {
           const version = await versionReady;
+          if (!isNavigationCurrent()) return;
           if (version) applyVersionToStaticLinks(version.withAssetVersion);
         }
         void initSocialAuthControls();
-        const loginReady = initPublicPageControls();
+        const options = { isNavigationCurrent };
+        const loginReady = initPublicPageControls(options);
         const layout = await layoutReady;
+        if (!isNavigationCurrent()) return;
         await layout?.refreshLayoutState();
-        await authStore.updateAuthUI();
+        if (!isNavigationCurrent()) return;
+        void runSafe('header authentication', authStore.updateAuthUI);
+        const pageReady = loginReady ?? initPageModules(options);
         void initFeature('./modules/refresh-control.js', 'initRefreshControls');
         void initFeature('./modules/service-menu.js', 'initServiceMenu');
-        await (loginReady ?? initPageModules());
-        void initFeature('./modules/mobile-stability.js', 'initMobileStability');
+        await pageReady;
+        if (isNavigationCurrent()) {
+          void initFeature('./modules/mobile-stability.js', 'initMobileStability');
+        }
       },
     });
   });
@@ -252,13 +295,13 @@ async function initApp() {
     void runSafe('calendar preload', () => loadModule(`./modules/${moduleName}.js`));
   }
   const pageRoot = document.querySelector('main');
-  const launchingHome = getPageName() === 'home' &&
+  const page = getPageName();
+  const launchingHome = page === 'home' &&
     Boolean(document.documentElement.dataset?.homeLaunch);
   if (launchingHome) {
     void initHomeStore(pageRoot).finally(() => reportHomeLaunchStep(pageRoot, 'store'));
-    // Download the list module now. Start its queries only after the MFA and login checks.
-    void runSafe('home posts preload', () => loadModule('./modules/posts-ui.js'));
   }
+  preloadPageModules(page);
   const modeReady = initFeature('./modules/app-calendar-mode.js', 'initCalendarAppMode');
   const layoutReady = modeReady.then(calendarMode => {
     if (calendarMode) return null;
@@ -304,7 +347,8 @@ async function initApp() {
   const canResumePendingSignIn = () => pageRoot?.isConnected !== false &&
     document.getElementById('loginForm')?.dataset.loginSubmitted !== 'true';
   if (await authStore.routePendingSecondFactor({ canRedirect: canResumePendingSignIn })) return;
-  await runSafe('auth session recovery', () => authStore.initAuthUI({ updateHeader: !launchingHome }));
+  // Website header authentication runs once the shared layout is ready.
+  await runSafe('auth session recovery', () => authStore.initAuthUI({ updateHeader: Boolean(calendarMode) }));
   if (!calendarMode) {
     void runSafe('native push', async () => {
       const push = await pushSetup;

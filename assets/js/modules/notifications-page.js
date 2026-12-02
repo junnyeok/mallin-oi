@@ -25,6 +25,7 @@ function isModifiedEvent(event) {
 
 function isActiveState(state) {
   return (
+    state.isNavigationCurrent() &&
     state.root.isConnected &&
     pageStates.get(state.root) === state &&
     document.body?.dataset?.page === 'notifications'
@@ -33,7 +34,8 @@ function isActiveState(state) {
 
 function getActiveState() {
   const root = document.querySelector('[data-notifications-page]');
-  return root ? pageStates.get(root) : null;
+  const state = root ? pageStates.get(root) : null;
+  return state && isActiveState(state) ? state : null;
 }
 
 function setSectionStatus(
@@ -499,7 +501,7 @@ function getSectionElements(key) {
   return { header, list, pagination, root, status };
 }
 
-export async function initNotificationsPage() {
+export async function initNotificationsPage({ isNavigationCurrent = () => true } = {}) {
   if (document.body?.dataset?.page !== 'notifications') return;
 
   const root = document.querySelector('[data-notifications-page]');
@@ -515,7 +517,7 @@ export async function initNotificationsPage() {
 
   const user = await getCurrentUser();
 
-  if (!root.isConnected || document.body?.dataset?.page !== 'notifications') {
+  if (!isNavigationCurrent() || !root.isConnected || document.body?.dataset?.page !== 'notifications') {
     return;
   }
 
@@ -528,6 +530,7 @@ export async function initNotificationsPage() {
   }
 
   const state = {
+    isNavigationCurrent,
     navigationPending: false,
     readingIds: new Set(),
     refreshButton,

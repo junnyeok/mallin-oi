@@ -40,7 +40,7 @@
     <link rel="stylesheet" href="./assets/css/components/scroll-buttons.css" />
     <link rel="stylesheet" href="./assets/css/components/write-btn.css" />
     <link rel="stylesheet" href="./assets/css/components/auth-links.css" />
-    <link rel="stylesheet" href="./assets/css/main/profile-main.css?v=20261117-levels-transparent" />
+    <link rel="stylesheet" href="./assets/css/main/profile-main.css?v=profile-first-paint" />
     <link
       rel="stylesheet"
       href="./assets/css/components/character-effects.css"
@@ -53,14 +53,17 @@
       <div data-include="header"></div>
 
       <main class="profile-main">
-        <div class="profile-card">
+        <p id="profileLoadStatus" class="profile-load-status" role="status">
+          프로필을 불러오는 중이야…
+        </p>
+        <div class="profile-card" hidden>
           <section class="profile-hero">
             <div id="profileSafetyActions" class="community-safety__actions profile-hero__safety"></div>
             <div class="profile-avatar-wrap">
               <img
                 id="profileAvatar"
                 class="profile-avatar"
-                src="./images/logo-home.png"
+                fetchpriority="high"
                 alt="프로필 사진"
               />
             </div>
@@ -98,6 +101,7 @@
                 <div class="profile-hero__actions">
                   <a
                     id="profileSettingLink"
+                    hidden
                     class="profile-setting-link"
                     href="./profile-setting.html"
                   >
@@ -106,6 +110,7 @@
 
                   <a
                     id="profileInventoryLink"
+                    hidden
                     class="profile-inventory-link profile-inventory-link--hero"
                     href="./inventory.html"
                   >
@@ -126,7 +131,7 @@
                 <img
                   id="profileCharacterImage"
                   class="profile-character-image character-effect-character"
-                  src="./images/characters/cucumber.png"
+                  fetchpriority="high"
                   alt="현재 캐릭터"
                 />
               </span>

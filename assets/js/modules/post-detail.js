@@ -1133,7 +1133,7 @@ function syncOfflineSaveButton(post) {
   };
 }
 
-export async function initPostDetail() {
+export async function initPostDetail({ isNavigationCurrent = () => true } = {}) {
   const bodyEl = document.getElementById('postBody');
   if (!bodyEl) return;
 
@@ -1152,10 +1152,10 @@ export async function initPostDetail() {
   try {
     post = await loadPostById(postId, null, { includeCommentCount: false });
   } catch (error) {
-    if (bodyEl.isConnected) emitPostAccessState(null, '', postId);
+    if (bodyEl.isConnected && isNavigationCurrent()) emitPostAccessState(null, '', postId);
     throw error;
   }
-  if (!bodyEl.isConnected) return;
+  if (!bodyEl.isConnected || !isNavigationCurrent()) return;
 
   if (!post) {
     emitPostAccessState(null, '', postId);
