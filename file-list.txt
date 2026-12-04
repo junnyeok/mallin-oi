@@ -1238,6 +1238,7 @@
 ./images/services/write_button.png
 ./images/services/write_button.webp
 ./images/skins/avocado-cafe.png
+./images/skins/broccoli-convenience-store.png
 ./images/skins/cucumber-daegu.png
 ./images/skins/cucumber-owner.png
 ./images/skins/cucumber-soldier.png
@@ -1620,6 +1621,7 @@
 ./supabase/migrations/20261203000000_post_video_upload_budget.sql
 ./supabase/migrations/20261203060000_public_post_video_access.sql
 ./supabase/migrations/20261204000000_work_calendar_multiple_schedules.sql
+./supabase/migrations/20261204010000_broccoli_convenience_skin.sql
 ./sw.js
 ./tests/app-update-popup.test.mjs
 ./tests/bf02-profile-frame.test.mjs
@@ -1970,6 +1972,7 @@
 ./www/images/services/suggestion_button.webp
 ./www/images/services/write_button.png
 ./www/images/services/write_button.webp
+./www/images/skins/broccoli-convenience-store.png
 ./www/images/skins/cucumber-daegu.png
 ./www/images/skins/inomske.png
 ./www/images/skins/ozyo.png
@@ -2095,6 +2098,7 @@
 ./images/BGM/Where the Streetlights Quit.png
 ./images/BGM/Shop's Closed.png
 ./supabase-SQLEditor/20261202-streetlights-shop-closed-bgm.sql
+./supabase-SQLEditor/20261204-broccoli-convenience-skin.sql
 ./supabase-SQLEditor/20261204-work-calendar-multiple-schedules.sql
 ./supabase/migrations/20261202010000_streetlights_shop_closed_bgm.sql
 ./supabase/migrations/20261202020000_mallinoi_push_all_notifications.sql

@@ -1304,6 +1304,10 @@ export function getProfileFrameByItemId(itemId = '') {
   );
 }
 
+const BROCCOLI_CONVENIENCE_SKIN_IMAGE = withAssetVersion('./images/skins/broccoli-convenience-store.png');
+const BROCCOLI_CONVENIENCE_SKIN_NAME = '브로콜리 알바생 편의점 스킨';
+const BROCCOLI_CONVENIENCE_SKIN_DESCRIPTION = '편의점 조끼를 입고 바코드 스캐너를 든 브로콜리 알바생이야.';
+
 export const STORE_ITEMS = [
   {
     id: 'BF-03',
@@ -2610,6 +2614,27 @@ export const STORE_ITEMS = [
     releaseDate: '2026-12-02',
     isPurchasable: true,
   },
+  {
+    id: 'skin-broccoli-convenience-01',
+    name: BROCCOLI_CONVENIENCE_SKIN_NAME,
+    category: 'skin',
+    badge: '스킨',
+    icon: '🥦🏪',
+    thumbImagePath: BROCCOLI_CONVENIENCE_SKIN_IMAGE,
+    price: 558,
+    state: '판매 중',
+    description: BROCCOLI_CONVENIENCE_SKIN_DESCRIPTION,
+    detailDescription:
+      `${BROCCOLI_CONVENIENCE_SKIN_DESCRIPTION}<br>브로콜리 알바생 전용 스킨이야. 구매 후 인벤토리에서 브로콜리 알바생을 장착하고 이 스킨을 입혀 봐.`,
+    previewImages: [{
+      code: 'skin-broccoli-convenience-01-preview',
+      label: '브로콜리 알바생 편의점 스킨 미리보기',
+      imagePath: BROCCOLI_CONVENIENCE_SKIN_IMAGE,
+      displayOrder: 1,
+    }],
+    releaseDate: '2026-12-04',
+    isPurchasable: true,
+  },
 ].map((item, index) => ({
   ...item,
   // 정확한 출시일 데이터가 없어서 현재 등록 순서를 기준으로 임시값 부여
@@ -2622,6 +2647,7 @@ const FEATURED_STORE_ITEM_PRIORITY = [
   STREETLIGHTS_BGM_ITEM_ID,
   SHOP_CLOSED_BGM_ITEM_ID,
   'skin-paprikagirl-01',
+  'skin-broccoli-convenience-01',
   MUSCLE_FESTIVAL_BGM_ITEM_ID,
   'emo-sportsday-01',
   'cha-cash-01',
@@ -2944,6 +2970,14 @@ export const CHARACTER_SKIN_CATALOG = [
     image_path: withAssetVersion('./images/characters/brocolli.png'),
     display_order: 801,
     store_item_id: 'character-brocolli-01',
+  },
+  {
+    character_code: 'char-brocolli',
+    skin_code: 'char-brocolli-convenience',
+    skin_name: BROCCOLI_CONVENIENCE_SKIN_NAME,
+    image_path: BROCCOLI_CONVENIENCE_SKIN_IMAGE,
+    display_order: 802,
+    store_item_id: 'skin-broccoli-convenience-01',
   },
   {
     character_code: 'char-paprika-girl',
