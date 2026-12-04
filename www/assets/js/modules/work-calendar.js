@@ -12,10 +12,7 @@ import {
 } from './auth-store.js';
 import { navigateSitePage } from './pjax-router.js';
 import { scheduleCalendarWidgetRefresh } from './calendar-native-widgets.js';
-import {
-  openCalendarConfirmation,
-  openCalendarDetailSheet,
-} from './calendar-entry-sheet.js';
+import { openCalendarDetailSheet } from './calendar-entry-sheet.js';
 import {
   createCalendarScheduleListContent,
   getEditableCalendarScheduleSource,
@@ -25,6 +22,7 @@ import {
 import { collectSharedPersonalReadonlyDetails } from './calendar-shared-personal-readonly-collector.js';
 import { createCalendarLoadingController } from './calendar-loading.js';
 import { appendKoreanHolidayBadge } from './calendar-holidays.js';
+import { appendCalendarDayMemo } from './calendar-day-memo.js';
 import { compactPreviewCalendar, renderPreviewSummary } from './calendar-preview-summary.js';
 import {
   enableCalendarMonthSwipe,
@@ -132,61 +130,10 @@ function isValidDateKey(value) {
   return !Number.isNaN(date.getTime()) && toDateKey(date) === value;
 }
 
-function getCalendarErrorText(error) {
-  return [error?.code, error?.message, error?.details, error?.hint]
-    .filter(Boolean)
-    .join(' ');
-}
-
-function isWorkDateUniqueConflict(error) {
-  const errorText = getCalendarErrorText(error);
-  return (
-    error?.code === '23505' ||
-    errorText.includes('work_calendar_todos_user_date_uidx') ||
-    errorText.includes('duplicate key value violates unique constraint')
-  );
-}
-
-function isWorkDateConflict(error) {
-  return (
-    getCalendarErrorText(error).includes('WORK_DATE_CONFLICT') ||
-    isWorkDateUniqueConflict(error)
-  );
-}
-
-function isWorkDateForeignConflict(error) {
-  return getCalendarErrorText(error).includes('WORK_DATE_FOREIGN_CONFLICT');
-}
-
 function createHandledCalendarError(message) {
   const error = new Error(message);
   error.calendarUserHandled = true;
   return error;
-}
-
-function confirmWorkDateOverwrite({ dateKey, opener } = {}) {
-  return new Promise((resolve) => {
-    let isSettled = false;
-    const settle = (result) => {
-      if (isSettled) return;
-      isSettled = true;
-      resolve(result);
-    };
-
-    openCalendarConfirmation({
-      opener,
-      title: '업무 일정 덮어쓰기',
-      description: `${getReadableDate(dateKey)}에는 이미 업무 일정이 있습니다. 기존 일정을 덮어쓰시겠습니까?`,
-      cancelLabel: '취소',
-      confirmLabel: '예',
-      pendingLabel: '확인 중',
-      onConfirm: () => true,
-      onConfirmed: () => settle(true),
-      onClose: ({ confirmed } = {}) => {
-        if (!confirmed) settle(false);
-      },
-    });
-  });
 }
 
 function getTodayKey() {
@@ -415,6 +362,7 @@ function normalizeTodo(row) {
     text: row.work_text,
     memo: row.memo || row.note || '',
     done: Boolean(row.is_done),
+    createdAt: row.created_at || '',
     type: row.work_type || row.work_calendar_categories?.slug || 'etc',
     categoryId: row.category_id || row.work_calendar_categories?.id || null,
     date: row.work_date,
@@ -476,7 +424,6 @@ function appendTypeBadges(root, todos = [], categories = []) {
   todos.forEach((todo) => {
     const category = getCategoryByTodo(todo, categories);
     const categoryName = String(category?.name || todo.text || '기타').trim();
-    const memo = String(todo.memo || todo.note || '').trim();
 
     const badge = makeEl('span', 'work-calendar-day__badge', categoryName);
 
@@ -488,15 +435,10 @@ function appendTypeBadges(root, todos = [], categories = []) {
     badge.title = categoryName;
 
     wrap.append(badge);
-
-    if (memo) {
-      const memoText = makeEl('span', 'work-calendar-day__memo', memo);
-      memoText.title = memo;
-      wrap.append(memoText);
-    }
   });
 
   if (wrap.children.length > 0) {
+    appendCalendarDayMemo(wrap, todos);
     root.append(wrap);
   }
 }
@@ -519,26 +461,6 @@ async function fetchUserCategories(userId) {
   }
 
   return sortCategories(data || []);
-}
-
-async function fetchCategoryById(userId, categoryId) {
-  if (!userId || !categoryId) return null;
-
-  const { data, error } = await supabase
-    .from(CATEGORY_TABLE_NAME)
-    .select(
-      'id, user_id, name, slug, color, start_time, end_time, ends_next_day, is_default, sort_order, created_at',
-    )
-    .eq('user_id', userId)
-    .eq('id', categoryId)
-    .maybeSingle();
-
-  if (error) {
-    console.error('[work-calendar] fetchCategoryById error:', error.message);
-    throw error;
-  }
-
-  return data || null;
 }
 
 async function ensureDefaultCategories(userId) {
@@ -575,97 +497,63 @@ async function ensureDefaultCategories(userId) {
   return fetchUserCategories(userId);
 }
 
-async function fetchUserTodos(userId) {
+async function fetchUserTodos(userId, { startKey, endKey } = {}) {
   if (!userId) return {};
 
-  const { data, error } = await supabase
-    .from(TABLE_NAME)
-    .select(
-      `
-      id,
-      user_id,
-      work_date,
-      work_type,
-      category_id,
-      work_text,
-      memo,
-      start_time,
-      end_time,
-      ends_next_day,
-      has_time_override,
-      is_done,
-      created_at,
-      work_calendar_categories (
+  const pageSize = 1000;
+  const rows = [];
+  for (let offset = 0; ; offset += pageSize) {
+    let query = supabase
+      .from(TABLE_NAME)
+      .select(
+        `
         id,
-        name,
-        slug,
-        color,
+        user_id,
+        work_date,
+        work_type,
+        category_id,
+        work_text,
+        memo,
         start_time,
         end_time,
-        ends_next_day
+        ends_next_day,
+        has_time_override,
+        is_done,
+        created_at,
+        work_calendar_categories (
+          id,
+          name,
+          slug,
+          color,
+          start_time,
+          end_time,
+          ends_next_day
+        )
+        `,
       )
-    `,
-    )
-    .eq('user_id', userId)
-    .order('work_date', { ascending: true })
-    .order('created_at', { ascending: true });
+      .eq('user_id', userId);
 
-  if (error) {
-    console.error('[work-calendar] fetchUserTodos error:', error.message);
-    throw error;
+    if (startKey) query = query.gte('work_date', startKey);
+    if (endKey) query = query.lte('work_date', endKey);
+
+    const { data, error } = await query
+      .order('work_date', { ascending: true })
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (error) {
+      console.error('[work-calendar] fetchUserTodos error:', error.message);
+      throw error;
+    }
+
+    const page = data || [];
+    rows.push(...page);
+    if (page.length < pageSize) return groupTodosByDate(rows);
   }
-
-  return groupTodosByDate(data || []);
 }
 
-async function fetchUserTodosInMonth(userId, viewDate) {
-  if (!userId) return {};
-
-  const { startKey, endKey } = getMonthRange(viewDate);
-
-  const { data, error } = await supabase
-    .from(TABLE_NAME)
-    .select(
-      `
-      id,
-      user_id,
-      work_date,
-      work_type,
-      category_id,
-      work_text,
-      memo,
-      start_time,
-      end_time,
-      ends_next_day,
-      has_time_override,
-      is_done,
-      created_at,
-      work_calendar_categories (
-        id,
-        name,
-        slug,
-        color,
-        start_time,
-        end_time,
-        ends_next_day
-      )
-    `,
-    )
-    .eq('user_id', userId)
-    .gte('work_date', startKey)
-    .lte('work_date', endKey)
-    .order('work_date', { ascending: true })
-    .order('created_at', { ascending: true });
-
-  if (error) {
-    console.error(
-      '[work-calendar] fetchUserTodosInMonth error:',
-      error.message,
-    );
-    throw error;
-  }
-
-  return groupTodosByDate(data || []);
+function fetchUserTodosInMonth(userId, viewDate) {
+  return fetchUserTodos(userId, getMonthRange(viewDate));
 }
 
 async function insertTodo({
@@ -679,18 +567,14 @@ async function insertTodo({
 }) {
   const times = validateWorkCategoryTimes(startTime, endTime, endsNextDay);
   if (!times) throw createHandledCalendarError('Invalid work todo times.');
-  const latestCategory = category?.id
-    ? await fetchCategoryById(userId, category.id)
-    : null;
-  const safeCategory = latestCategory || category || DEFAULT_CATEGORIES[4];
-  const workText = String(safeCategory.name || '기타').trim();
+  const workText = String(category.name || '기타').trim();
   const { data, error } = await supabase
     .from(TABLE_NAME)
     .insert({
       user_id: userId,
       work_date: dateKey,
-      work_type: safeCategory.slug || 'etc',
-      category_id: safeCategory.id || null,
+      work_type: category.slug || 'etc',
+      category_id: category.id,
       work_text: workText,
       memo: memo || '',
       start_time: times.startTime || null,
@@ -713,16 +597,7 @@ async function insertTodo({
       ends_next_day,
       has_time_override,
       is_done,
-      created_at,
-      work_calendar_categories (
-        id,
-        name,
-        slug,
-        color,
-        start_time,
-        end_time,
-        ends_next_day
-      )
+        created_at
     `,
     )
     .single();
@@ -735,25 +610,47 @@ async function insertTodo({
   return normalizeTodo(data);
 }
 
-function buildWorkPatternFromRange(store, startDateKey, endDateKey) {
-  const dateKeys = getDateKeysBetween(startDateKey, endDateKey);
+function buildWorkRepeatRows({
+  store,
+  categories,
+  patternStartKey,
+  patternEndKey,
+  repeatStartKey,
+  repeatUntilKey,
+}) {
+  const pattern = getDateKeysBetween(patternStartKey, patternEndKey)
+    .map((dateKey) => store[dateKey] || []);
+  if (!pattern.some((todos) => todos.length)) return [];
 
-  return dateKeys.map((dateKey) => ({
-    sourceDateKey: dateKey,
-    todos: [...(store[dateKey] || [])],
-  }));
+  return getDateKeysBetween(repeatStartKey, repeatUntilKey).flatMap((dateKey, index) =>
+    pattern[index % pattern.length].map((todo) => {
+      const category = getCategoryByTodo(todo, categories);
+      const times = resolveWorkCalendarTimeRange({ todo, category });
+      return {
+        work_date: dateKey,
+        work_type: todo.type || category?.slug || 'etc',
+        category_id: todo.categoryId || category?.id || null,
+        work_text: String(category?.name || todo.text || '기타').trim(),
+        memo: todo.memo || '',
+        start_time: times.startTime || null,
+        end_time: times.endTime || null,
+        ends_next_day: times.endsNextDay,
+      };
+    }),
+  );
 }
 
-async function replaceRepeatTodos({ startDateKey, endDateKey, rows }) {
-  const { error } = await supabase.rpc('replace_work_calendar_repeat', {
+async function saveRepeatTodos({ startDateKey, endDateKey, rows, overwrite }) {
+  const { error } = await supabase.rpc('apply_work_calendar_repeat', {
     p_start_date: startDateKey,
     p_end_date: endDateKey,
     p_rows: rows,
+    p_overwrite: overwrite,
   });
   if (error) throw error;
 }
 
-async function saveTodoAtomic({
+async function updateTodo({
   todoId,
   workText,
   memo,
@@ -762,12 +659,11 @@ async function saveTodoAtomic({
   endTime,
   endsNextDay,
   categoryId,
-  overwrite = false,
 }) {
   const times = validateWorkCategoryTimes(startTime, endTime, endsNextDay);
   if (!times) throw createHandledCalendarError('Invalid work todo times.');
 
-  const { error } = await supabase.rpc('save_work_calendar_todo', {
+  const { error } = await supabase.rpc('update_work_calendar_todo', {
     p_todo_id: todoId,
     p_work_text: workText,
     p_memo: memo || '',
@@ -775,12 +671,11 @@ async function saveTodoAtomic({
     p_start_time: times.startTime || null,
     p_end_time: times.endTime || null,
     p_category_id: categoryId,
-    p_overwrite: overwrite,
     p_ends_next_day: times.endsNextDay,
   });
 
   if (error) {
-    console.error('[work-calendar] saveTodoAtomic error:', error.message);
+    console.error('[work-calendar] updateTodo error:', error.message);
     throw error;
   }
 }
@@ -1169,8 +1064,6 @@ function renderTodoList({
   selectedDateKey,
   store,
   categories,
-  onDelete,
-  onSaveEdit,
   onOpenDetail,
   readonlyDetails = [],
   groupActive = false,
@@ -1348,7 +1241,6 @@ async function initPageCalendar(loadingController, user, isCurrent) {
   const memoInput = document.getElementById('workTodoMemo');
   const addButton = document.getElementById('workTodoAddButton');
   const entrySheetOpen = document.getElementById('workEntrySheetOpen');
-  const limitMessage = document.getElementById('workTodoLimitMessage');
   const todoList = document.getElementById('workTodoList');
   const todoEmpty = document.getElementById('workTodoEmpty');
 
@@ -1373,6 +1265,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
   const repeatStartInput = document.getElementById('workRepeatStart');
   const repeatEndInput = document.getElementById('workRepeatEnd');
   const repeatUntilInput = document.getElementById('workRepeatUntil');
+  const repeatOverwriteInput = document.getElementById('workRepeatOverwrite');
   const repeatButton = document.getElementById('workRepeatButton');
   const repeatMessage = document.getElementById('workRepeatMessage');
 
@@ -1407,16 +1300,43 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     onSelectGroupEvent: null,
     group: null,
   };
-  async function reloadStoreForMode(isCurrent = () => true) {
-    const store = await fetchUserTodos(state.userId);
-    if (isCurrent()) state.store = store;
+  let storeRevision = 0;
+  async function reloadStoreForMode(isCurrentMode = () => pageRoot.isConnected) {
+    while (isCurrentMode()) {
+      const revision = storeRevision;
+      const store = await fetchUserTodos(state.userId);
+      // A save confirmed while this request was running. Read again before replacing it.
+      if (revision !== storeRevision) continue;
+      if (isCurrentMode()) state.store = store;
+      return;
+    }
   }
 
-  function refreshGroupBackupNeeded() {
-    void state.group?.refreshBackupNeeded?.();
+  function removeStoredTodo(todoId, dateKey) {
+    const containsTodo = (key) => state.store[key]?.some((todo) => todo.id === todoId);
+    const storedDateKey = containsTodo(dateKey)
+      ? dateKey
+      : Object.keys(state.store).find(containsTodo);
+    if (!storedDateKey) return;
+    const todos = state.store[storedDateKey].filter((todo) => todo.id !== todoId);
+    if (todos.length) state.store[storedDateKey] = todos;
+    else delete state.store[storedDateKey];
   }
 
-  function getLatestCategoryById(categoryId) {
+  function storeSavedTodo(todo, previousDateKey) {
+    if (previousDateKey) removeStoredTodo(todo.id, previousDateKey);
+    const todos = (state.store[todo.date] || []).filter((item) => item.id !== todo.id);
+    state.store[todo.date] = [...todos, todo].sort((a, b) =>
+      a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+    );
+    storeRevision += 1;
+  }
+
+  function refreshGroupBackupNeeded(options) {
+    void state.group?.refreshBackupNeeded?.(options);
+  }
+
+  function getCachedCategory(categoryId) {
     return (
       state.categories.find((item) => item.id === categoryId) ||
       getFallbackCategory(state.categories)
@@ -1426,7 +1346,12 @@ async function initPageCalendar(loadingController, user, isCurrent) {
   async function refreshCategories(preferredValue = typeSelect.value) {
     state.categories = await fetchUserCategories(state.userId);
     renderCategorySelect(typeSelect, state.categories, preferredValue);
-    return getLatestCategoryById(preferredValue);
+  }
+
+  function setTodoAdding(isAdding) {
+    state.isAddingTodo = isAdding;
+    if (addButton) addButton.disabled = isAdding;
+    if (entrySheetOpen) entrySheetOpen.disabled = isAdding;
   }
 
   function renderAll() {
@@ -1441,12 +1366,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       : [];
 
     form.hidden = false;
-    const hasTodoForSelectedDate =
-      (state.store[state.selectedDateKey] || []).length > 0;
-    if (addButton) {
-      addButton.disabled = hasTodoForSelectedDate || state.isAddingTodo;
-    }
-    if (limitMessage) limitMessage.hidden = !hasTodoForSelectedDate;
+    setTodoAdding(state.isAddingTodo);
     renderCategorySelect(typeSelect, state.categories);
     renderPageCalendar(state);
 
@@ -1456,8 +1376,6 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       selectedDateKey: state.selectedDateKey,
       store: state.store,
       categories: state.categories,
-      onDelete: deleteTodo,
-      onSaveEdit: saveTodoEdit,
       onOpenDetail: openTodoDetail,
       readonlyDetails,
       groupActive,
@@ -1525,6 +1443,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     patternStartKey,
     patternEndKey,
     repeatUntilKey,
+    overwrite,
   }) {
     if (isApplyingRepeat) return;
     if (![patternStartKey, patternEndKey, repeatUntilKey].every(isValidDateKey)) {
@@ -1542,46 +1461,14 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       return;
     }
 
-    const pattern = buildWorkPatternFromRange(
-      state.store,
+    const repeatStartKey = addDays(patternEndKey, 1);
+    const rowsToInsert = buildWorkRepeatRows({
+      store: state.store,
+      categories: state.categories,
       patternStartKey,
       patternEndKey,
-    );
-
-    const hasPatternTodo = pattern.some(
-      (patternDay) => patternDay.todos.length > 0,
-    );
-
-    if (!hasPatternTodo) {
-      alert('패턴 구간에 등록된 근무가 없어. 먼저 근무를 입력해줘.');
-      return;
-    }
-
-    const repeatStartKey = addDays(patternEndKey, 1);
-    const repeatDateKeys = getDateKeysBetween(repeatStartKey, repeatUntilKey);
-
-    const patternLength = pattern.length;
-    const rowsToInsert = [];
-
-    repeatDateKeys.forEach((targetDateKey, index) => {
-      const patternDay = pattern[index % patternLength];
-
-      if (!patternDay || patternDay.todos.length === 0) return;
-
-      const todo = patternDay.todos[0];
-      const category = getCategoryByTodo(todo, state.categories);
-      const times = resolveWorkCalendarTimeRange({ todo, category });
-
-      rowsToInsert.push({
-        work_date: targetDateKey,
-        work_type: todo.type || category?.slug || 'etc',
-        category_id: todo.categoryId || category?.id || null,
-        work_text: String(category?.name || todo.text || '기타').trim(),
-        memo: String(todo.memo || '').trim(),
-        start_time: times.startTime || null,
-        end_time: times.endTime || null,
-        ends_next_day: times.endsNextDay,
-      });
+      repeatStartKey,
+      repeatUntilKey,
     });
 
     if (rowsToInsert.length === 0) {
@@ -1589,11 +1476,11 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       return;
     }
 
-    const ok = window.confirm(
-      `선택한 기간의 기존 일정을 반복근무로 바꾸고 ${rowsToInsert.length}개를 등록할까?\n패턴에서 비어 있는 날은 적용 기간에도 비워져.`,
-    );
+    const confirmation = overwrite
+      ? `선택한 기간의 기존 일정을 반복근무로 바꾸고 ${rowsToInsert.length}개를 등록할까?\n패턴에서 비어 있는 날은 적용 기간에도 비워져.`
+      : `선택한 기간의 기존 일정을 유지하면서 반복근무 ${rowsToInsert.length}개를 추가할까?`;
 
-    if (!ok) return;
+    if (!window.confirm(confirmation)) return;
 
     setRepeatLoading(true);
     setRepeatMessage('반복근무를 적용하는 중이야.');
@@ -1601,20 +1488,24 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     let saved = false;
     let message;
     try {
-      await replaceRepeatTodos({
+      await saveRepeatTodos({
         startDateKey: repeatStartKey,
         endDateKey: repeatUntilKey,
         rows: rowsToInsert,
+        overwrite,
       });
       saved = true;
+      storeRevision += 1;
       state.group?.markBackupNeeded?.();
+      scheduleCalendarWidgetRefresh();
       await reloadStoreForMode();
       renderAll();
-      message = '반복근무를 덮어쓰기 방식으로 적용했어.';
+      message = overwrite
+        ? '기존 일정을 반복근무로 바꿨어.'
+        : '기존 일정에 반복근무를 추가했어.';
     } catch (error) {
       console.error('[work-calendar] applyWorkRepeatPattern error:', error);
       if (saved) {
-        scheduleCalendarWidgetRefresh();
         message = '반복근무는 저장됐어. 새로고침해서 적용된 일정을 확인해줘.';
       } else if (error?.code === 'PGRST202') {
         message = '반복근무를 저장할 수 없는 상태야. 기존 일정은 그대로야.';
@@ -1630,8 +1521,8 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     alert(message);
   }
 
-  async function deleteTodo(todoId) {
-    const todos = state.store[state.selectedDateKey] || [];
+  async function deleteTodo(todoId, dateKey) {
+    const todos = state.store[dateKey] || [];
     const target = todos.find((todo) => todo.id === todoId);
 
     if (!target || isReadonlySharedPersonalDetail(target, state.userId)) {
@@ -1641,16 +1532,11 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     try {
       await deleteTodoById(todoId);
 
-      state.store[state.selectedDateKey] = todos.filter(
-        (todo) => todo.id !== todoId,
-      );
-
-      if (state.store[state.selectedDateKey].length === 0) {
-        delete state.store[state.selectedDateKey];
-      }
-
+      removeStoredTodo(todoId, dateKey);
+      storeRevision += 1;
+      state.group?.markBackupNeeded?.();
       renderAll();
-      refreshGroupBackupNeeded();
+      refreshGroupBackupNeeded({ keepConfirmed: true });
       return true;
     } catch (error) {
       alert('업무 일정 삭제에 실패했어. 잠시 후 다시 시도해줘.');
@@ -1659,10 +1545,10 @@ async function initPageCalendar(loadingController, user, isCurrent) {
   }
 
   async function saveTodoEdit(
-    todoId,
+    { id: todoId, date: sourceDateKey },
     { memo, category, dateKey, startTime, endTime, endsNextDay },
   ) {
-    const todos = state.store[state.selectedDateKey] || [];
+    const todos = state.store[sourceDateKey] || [];
     const target = todos.find((todo) => todo.id === todoId);
     const fallback = getFallbackCategory(state.categories);
     const nextCategory = category || fallback;
@@ -1672,7 +1558,8 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       isReadonlySharedPersonalDetail(target, state.userId) ||
       !nextCategory?.id
     ) {
-      return;
+      alert('수정할 일정과 근무형태를 다시 확인해줘.');
+      throw createHandledCalendarError('Work calendar todo or category missing.');
     }
 
     const nextMemo = String(memo || '').trim();
@@ -1701,38 +1588,32 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       categoryId: nextCategory.id,
     };
     try {
-      await saveTodoAtomic(payload);
+      await updateTodo(payload);
     } catch (error) {
-      if (!isWorkDateConflict(error)) {
-        alert('일정 저장에 실패했어. 잠시 후 다시 시도해줘.');
-        throw createHandledCalendarError('Work calendar save failed.');
-      }
-      const overwrite = await confirmWorkDateOverwrite({
-        dateKey: nextDateKey,
-        opener: document.activeElement,
-      });
-      if (!overwrite) {
-        throw createHandledCalendarError('Work date overwrite cancelled.');
-      }
-      try {
-        await saveTodoAtomic({ ...payload, overwrite: true });
-      } catch (overwriteError) {
-        if (isWorkDateForeignConflict(overwriteError)) {
-          alert('다른 사용자의 일정이 있어 이 날짜로 변경할 수 없습니다.');
-        } else {
-          alert('일정 저장에 실패했어. 잠시 후 다시 시도해줘.');
-        }
-        throw createHandledCalendarError('Work calendar overwrite failed.');
-      }
+      alert('일정 저장에 실패했어. 잠시 후 다시 시도해줘.');
+      throw createHandledCalendarError('Work calendar save failed.');
     }
-    await reloadStoreForMode();
+    storeSavedTodo({
+      ...target,
+      text: payload.workText,
+      memo: nextMemo,
+      date: nextDateKey,
+      type: nextCategory.slug,
+      categoryId: nextCategory.id,
+      startTime: times.startTime,
+      endTime: times.endTime,
+      endsNextDay: times.endsNextDay,
+      hasTimeOverride: true,
+    }, sourceDateKey);
+    state.group?.markBackupNeeded?.();
     state.selectedDateKey = nextDateKey;
     const [year, month] = nextDateKey.split('-').map(Number);
     state.viewDate = new Date(year, month - 1, 1);
     renderAll();
-    state.group?.refresh?.();
-    scheduleCalendarWidgetRefresh();
-    refreshGroupBackupNeeded();
+    void state.group?.refresh?.()?.catch((error) => {
+      console.error('[work-calendar] group refresh after edit failed:', error);
+    });
+    refreshGroupBackupNeeded({ keepConfirmed: true });
   }
 
   function openTodoDetail(todo, opener) {
@@ -1757,7 +1638,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
           state.categories.find((item) => item.id === values.categoryId) ||
           category ||
           getFallbackCategory(state.categories);
-        await saveTodoEdit(todo.id, {
+        await saveTodoEdit(todo, {
           memo: values.memo,
           category: nextCategory,
           dateKey: values.date,
@@ -1767,7 +1648,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
         });
       },
       onDelete: async () => {
-        return deleteTodo(todo.id);
+        return deleteTodo(todo.id, todo.date);
       },
     });
   }
@@ -1916,7 +1797,6 @@ async function initPageCalendar(loadingController, user, isCurrent) {
         endTime: defaultTimes.endTime,
         endsNextDay: defaultTimes.endsNextDay,
       }),
-      helpText: '업무 캘린더에는 날짜별로 하나의 근무형태만 추가할 수 있습니다.',
       onSave: async (values) => {
         await addTodo({
           categoryId: values.categoryId,
@@ -2211,33 +2091,24 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     ) {
       throw createHandledCalendarError('Invalid work todo times.');
     }
-    if (
-      state.isAddingTodo ||
-      (state.store[dateKey] || []).length > 0
-    ) {
-      renderAll();
-      alert('선택한 날짜에는 이미 업무 일정이 있어.');
-      throw createHandledCalendarError(
-        'Selected date already has a work todo.',
-      );
+    if (state.isAddingTodo) {
+      throw createHandledCalendarError('Work todo save in progress.');
     }
 
     const safeMemo = String(memo || '').trim();
-    state.isAddingTodo = true;
-    renderAll();
+    setTodoAdding(true);
 
+    let nextTodo;
     try {
-      const category = await refreshCategories(categoryId);
+      const category = getCachedCategory(categoryId);
 
       if (!category?.id) {
-        state.isAddingTodo = false;
-        renderAll();
         alert('근무형태를 선택해줘.');
-        throw new Error('A work category is required.');
+        throw createHandledCalendarError('A work category is required.');
       }
       const times = requestedTimes || resolveWorkCalendarTimeRange({ category });
 
-      const nextTodo = await insertTodo({
+      nextTodo = await insertTodo({
         userId: state.userId,
         dateKey,
         memo: safeMemo,
@@ -2246,36 +2117,28 @@ async function initPageCalendar(loadingController, user, isCurrent) {
         endsNextDay: times.endsNextDay,
         category,
       });
-      state.group?.markBackupNeeded?.();
-
-      state.selectedDateKey = dateKey;
-      const [year, month] = dateKey.split('-').map(Number);
-      state.viewDate = new Date(year, month - 1, 1);
-      await reloadStoreForMode();
-      state.isAddingTodo = false;
-
-      memoInput.value = '';
-      autoResizeTextarea(memoInput);
-
-      renderAll();
-      state.group?.refresh?.();
-      scheduleCalendarWidgetRefresh();
-      return nextTodo;
     } catch (error) {
-      state.isAddingTodo = false;
-      renderAll();
-      if (isWorkDateUniqueConflict(error)) {
-        alert('선택한 날짜에는 이미 업무 일정이 있어.');
-        throw createHandledCalendarError('Work date unique conflict.');
-      }
-      if (
-        error?.message !== 'A work category is required.' &&
-        !error?.calendarUserHandled
-      ) {
+      if (!error?.calendarUserHandled) {
         alert('업무 일정 추가에 실패했어. 잠시 후 다시 시도해줘.');
       }
       throw error;
+    } finally {
+      setTodoAdding(false);
     }
+
+    storeSavedTodo(nextTodo);
+    state.group?.markBackupNeeded?.();
+    state.selectedDateKey = dateKey;
+    const [year, month] = dateKey.split('-').map(Number);
+    state.viewDate = new Date(year, month - 1, 1);
+    memoInput.value = '';
+    autoResizeTextarea(memoInput);
+
+    renderAll();
+    void state.group?.refresh?.()?.catch((error) => {
+      console.error('[work-calendar] group refresh after add failed:', error);
+    });
+    return nextTodo;
   }
 
   entrySheetOpen?.addEventListener('click', () => {
@@ -2306,6 +2169,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       patternStartKey: repeatStartInput?.value || '',
       patternEndKey: repeatEndInput?.value || '',
       repeatUntilKey: repeatUntilInput?.value || '',
+      overwrite: repeatOverwriteInput?.checked === true,
     });
   });
 

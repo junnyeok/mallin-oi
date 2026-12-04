@@ -33,6 +33,7 @@ import { openCalendarDetailSheet } from './calendar-entry-sheet.js';
 import { createEventAlarmEditor, cancelEventAlarms } from './event-alarm-picker.js';
 import { createCalendarLoadingController } from './calendar-loading.js';
 import { appendKoreanHolidayBadge } from './calendar-holidays.js';
+import { appendCalendarDayMemo } from './calendar-day-memo.js';
 import { compactPreviewCalendar, renderPreviewSummary } from './calendar-preview-summary.js';
 import {
   enableCalendarMonthSwipe,
@@ -312,7 +313,7 @@ function compareTodosByTime(a, b) {
   const aTime = normalizeEventTime(a?.eventTime) || '24:00';
   const bTime = normalizeEventTime(b?.eventTime) || '24:00';
 
-  return aTime.localeCompare(bTime);
+  return aTime.localeCompare(bTime) || (a.createdAt || '').localeCompare(b.createdAt || '');
 }
 
 function appendTypeBadges(root, todos = [], categories = []) {
@@ -342,6 +343,7 @@ function appendTypeBadges(root, todos = [], categories = []) {
   });
 
   if (wrap.children.length > 0) {
+    appendCalendarDayMemo(wrap, todos);
     root.append(wrap);
   }
 }
@@ -360,6 +362,7 @@ function normalizeTodo(row) {
       row.event_type || row.event_calendar_categories?.slug || 'anniversary',
     categoryId: row.category_id || row.event_calendar_categories?.id || null,
     date: row.event_date,
+    createdAt: row.created_at || '',
     sharedOriginTodoId: row.shared_origin_todo_id || null,
     sharedOriginUserId: row.shared_origin_user_id || null,
     sharedGroupId: row.shared_group_id || null,
@@ -388,10 +391,10 @@ function groupTodosByDate(rows = []) {
   return grouped;
 }
 
-async function fetchUserTodos(userId) {
-  if (!userId) return {};
+async function fetchUserTodoRows(userId, { rangeId, startDateKey, endDateKey } = {}) {
+  if (!userId) return [];
 
-  const { data, error } = await supabase
+  let query = supabase
     .from(TABLE_NAME)
     .select(
       `
@@ -420,7 +423,15 @@ async function fetchUserTodos(userId) {
     )
   `,
     )
-    .eq('user_id', userId)
+    .eq('user_id', userId);
+
+  if (rangeId) {
+    query = query.eq('event_range_id', rangeId);
+  } else if (startDateKey && endDateKey) {
+    query = query.gte('event_date', startDateKey).lte('event_date', endDateKey);
+  }
+
+  const { data, error } = await query
     .order('event_date', { ascending: true })
     .order('event_time', { ascending: true, nullsFirst: false })
     .order('created_at', { ascending: true });
@@ -430,7 +441,11 @@ async function fetchUserTodos(userId) {
     throw error;
   }
 
-  return groupTodosByDate(data || []);
+  return data || [];
+}
+
+async function fetchUserTodos(userId) {
+  return groupTodosByDate(await fetchUserTodoRows(userId));
 }
 
 async function fetchUserCategories(userId) {
@@ -451,26 +466,6 @@ async function fetchUserCategories(userId) {
   }
 
   return data || [];
-}
-
-async function fetchCategoryById(userId, categoryId) {
-  if (!userId || !categoryId) return null;
-
-  const { data, error } = await supabase
-    .from(CATEGORY_TABLE_NAME)
-    .select(
-      'id, user_id, name, slug, color, is_default, sort_order, is_shared_personal, shared_group_id, shared_origin_category_id, shared_origin_user_id, is_shared_copy_category, created_at',
-    )
-    .eq('user_id', userId)
-    .eq('id', categoryId)
-    .maybeSingle();
-
-  if (error) {
-    console.error('[event-calendar] fetchCategoryById error:', error.message);
-    throw error;
-  }
-
-  return data || null;
 }
 
 async function ensureDefaultCategories(userId) {
@@ -894,8 +889,6 @@ function renderTodoList({
   userId,
   store,
   categories,
-  onDelete,
-  onSaveEdit,
   onOpenDetail,
   onReorder,
   readonlyDetails = [],
@@ -1399,9 +1392,89 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     onSelectGroupEvent: null,
     group: null,
   };
-  async function reloadStoreForMode(isCurrent = () => true) {
+  let storeRevision = 0;
+  let reloadId = 0;
+
+  async function reloadStoreForMode(isModeCurrent = () => true) {
+    const revision = storeRevision;
+    const requestId = ++reloadId;
     const store = await fetchUserTodos(state.userId);
-    if (isCurrent()) state.store = store;
+    if (pageRoot.isConnected && isModeCurrent() && requestId === reloadId && revision === storeRevision) {
+      state.store = store;
+    }
+  }
+
+  function refreshAfterMissingSavedRows() {
+    storeRevision += 1;
+    void reloadStoreForMode().then(() => {
+      if (pageRoot.isConnected) renderAll();
+    }).catch((error) => console.error('[event-calendar] saved event load failed:', error));
+  }
+
+  function applySavedTodoRange(rows, previousTodo = null) {
+    const rowsByDate = new Map();
+    for (const todo of rows) {
+      if (!rowsByDate.has(todo.date)) rowsByDate.set(todo.date, []);
+      rowsByDate.get(todo.date).push(todo);
+    }
+    const dateKeys = new Set([
+      ...rowsByDate.keys(),
+      ...getTodoDateRange(previousTodo, state.store).map(({ dateKey }) => dateKey),
+    ]);
+    const ids = new Set(rows.map((todo) => todo.id));
+    for (const dateKey of dateKeys) {
+      const remaining = (state.store[dateKey] || []).filter((todo) =>
+        !ids.has(todo.id) && todo.id !== previousTodo?.id &&
+        !(previousTodo?.eventRangeId && todo.eventRangeId === previousTodo.eventRangeId));
+      state.store[dateKey] = [...remaining, ...(rowsByDate.get(dateKey) || [])]
+        .sort(compareTodosByTime);
+    }
+    storeRevision += 1;
+  }
+
+  function getCreatedTodos(rows) {
+    return (Array.isArray(rows) ? rows : [rows])
+      .filter((row) => row?.id && row.user_id === state.userId)
+      .map(normalizeTodo);
+  }
+
+  async function fetchSavedTodoRange(target, startDateKey, endDateKey) {
+    const rows = await fetchUserTodoRows(state.userId, {
+      rangeId: target.eventRangeId,
+      startDateKey,
+      endDateKey,
+    });
+    if (target.eventRangeId) return rows.map(normalizeTodo);
+
+    // The legacy row keeps its ID and receives a server-generated range ID.
+    const anchor = rows.find((row) => row.id === target.id);
+    return rows.filter((row) => row.id === anchor?.id ||
+      (anchor?.event_range_id && row.event_range_id === anchor.event_range_id)).map(normalizeTodo);
+  }
+
+  function getLocallyUpdatedRange(target, values, dateKeys) {
+    const currentRange = getTodoDateRange(target, state.store);
+    if (!target.eventRangeId || values.category.is_shared_personal ||
+        currentRange.some(({ todo }) => isSharedPersonalTodo(todo)) ||
+        dateKeys.length !== currentRange.length) return null;
+
+    if (currentRange.some(({ dateKey }, index) => dateKey !== dateKeys[index])) return null;
+
+    // Rows keep their IDs on matching dates. Date changes can reuse other IDs.
+    return currentRange.map(({ todo }) => ({
+      ...todo,
+      text: values.text,
+      memo: values.memo,
+      type: values.category.slug || 'anniversary',
+      categoryId: values.category.id,
+      eventTime: normalizeEventTime(values.eventTime),
+      eventEndTime: normalizeOptionalEventTime(values.eventEndTime),
+      sharedOriginTodoId: null,
+      sharedOriginUserId: null,
+      sharedGroupId: null,
+      sharedCreatedBy: null,
+      isSharedCopy: false,
+    }));
   }
 
   startDateInput.value = state.selectedDateKey;
@@ -1447,8 +1520,6 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       userId: state.userId,
       store: state.store,
       categories: state.categories,
-      onDelete: deleteTodo,
-      onSaveEdit: saveTodoEdit,
       onOpenDetail: openTodoDetail,
       onReorder: () => {
         if (!groupActive) renderPageCalendar(state);
@@ -1514,7 +1585,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
   }
 
   async function deleteTodo(todoId) {
-    const target = (state.store[state.selectedDateKey] || []).find(
+    const target = Object.values(state.store).flat().find(
       (todo) => todo.id === todoId,
     );
 
@@ -1536,81 +1607,31 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     }
   }
 
-  async function saveTodoEdit(
-    todoId,
-    {
-      text,
-      memo,
-      category,
-      eventStartDate,
-      eventEndDate,
-      eventTime,
-      eventEndTime,
-    },
-  ) {
-    const todos = state.store[state.selectedDateKey] || [];
-    const target = todos.find((todo) => todo.id === todoId);
-    const fallback = getFallbackCategory(state.categories);
-    const nextCategory = category || fallback;
-
-    if (!target || isReadonlySharedPersonalDetail(target, state.userId)) return;
-
-    const nextText = String(text || '').trim();
-    const nextMemo = String(memo || '');
-    const nextStartDate = String(eventStartDate || target.date || '').trim();
-    const nextTime = normalizeEventTime(eventTime);
-    const adjustedEnd = clampCalendarEndDateTime({
-      startDate: nextStartDate,
-      startTime: nextTime,
-      endDate: String(eventEndDate || nextStartDate).trim(),
-      endTime: eventEndTime,
-    });
-    const nextEndDate = adjustedEnd.date || nextStartDate;
-    const nextEndTime = adjustedEnd.time;
-    const nextDateKeys = getDateRangeKeys(nextStartDate, nextEndDate);
-
-    if (!nextText || !nextStartDate || !nextCategory?.id) return;
-
-    if (nextEndDate < nextStartDate || nextDateKeys.length === 0) {
-      alert('종료 날짜는 시작 날짜보다 빠를 수 없어.');
-      throw new Error('Invalid event date range');
-    }
-
-    if (
-      nextStartDate === nextEndDate &&
-      nextTime &&
-      nextEndTime &&
-      nextEndTime < nextTime
-    ) {
-      alert('종료 시간은 시작 시간보다 빠를 수 없어.');
-      throw new Error('Invalid event time range');
-    }
-
-    await saveTodoRange({
-      todoId,
-      text: nextText,
-      memo: nextMemo,
-      startDateKey: nextStartDate,
-      endDateKey: nextEndDate,
-      eventTime: nextTime,
-      eventEndTime: nextEndTime,
-      category: nextCategory,
-    });
-
-    await reloadStoreForMode();
-
-    if (!nextDateKeys.includes(state.selectedDateKey)) {
-      const monthChanged = toDateKey(state.viewDate).slice(0, 7) !== nextStartDate.slice(0, 7);
-      state.selectedDateKey = nextStartDate;
-      const [year, month] = nextStartDate.split('-').map(Number);
+  function renderSavedTodoRange(dateKeys) {
+    if (!pageRoot.isConnected) return;
+    const startDate = dateKeys[0];
+    const updateSelection = !dateKeys.includes(state.selectedDateKey);
+    const monthChanged = updateSelection && toDateKey(state.viewDate).slice(0, 7) !== startDate.slice(0, 7);
+    if (updateSelection) {
+      state.selectedDateKey = startDate;
+      const [year, month] = startDate.split('-').map(Number);
       state.viewDate = new Date(year, month - 1, 1);
-      if (monthChanged) {
-        void state.group?.refresh?.()?.catch((error) => console.error('[event-calendar] month load failed:', error));
-      }
     }
-
     renderAll();
-    refreshGroupBackupNeeded();
+    if (monthChanged) {
+      void state.group?.refresh?.()?.catch((error) => console.error('[event-calendar] month load failed:', error));
+    }
+  }
+
+  function markSavedTodoBackup(category, previousTodo = null) {
+    const groupId = category.shared_group_id;
+    const previousGroupId = previousTodo ? previousTodo.sharedGroupId : groupId;
+    if (groupId && previousGroupId && groupId !== previousGroupId) {
+      state.group?.markBackupNeeded?.(previousGroupId);
+      state.group?.markBackupNeeded?.(groupId);
+    } else {
+      state.group?.markBackupNeeded?.(previousGroupId && groupId);
+    }
   }
 
   function openTodoDetail(todo, opener) {
@@ -1636,8 +1657,9 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       isEdit ? todo.eventEndTime : '',
     );
     let alarmEditor;
-    let savedTodoId = todo?.id || null;
+    let savedTodo = todo;
     let savedAlarmKey = todo ? `event:${state.userId}:${todo.eventRangeId || todo.id}` : null;
+    let pendingEdit = null;
     let createdOnce = false;
     const fields = [
       { key: 'title', label: '제목', value: isEdit ? todo.text || '' : '' },
@@ -1778,49 +1800,62 @@ async function initPageCalendar(loadingController, user, isCurrent) {
         if (state.isAddingTodo) throw new Error('Event todo save in progress.');
         state.isAddingTodo = true;
         alarmEditor.setLocked(true);
-        let eventSaved = false;
+        let eventSaved = Boolean(pendingEdit || (createdOnce && !savedTodo));
         try {
-          if (savedTodoId) {
-            await saveTodoRange({ todoId: savedTodoId, text: nextText, memo: values.memo,
-              category: nextCategory, startDateKey: nextStart.date, endDateKey: nextEnd.date,
-              eventTime: nextStart.time, eventEndTime: nextEnd.time });
+          if (pendingEdit) {
+            const rows = await fetchSavedTodoRange(savedTodo, pendingEdit.startDateKey, pendingEdit.endDateKey);
+            const saved = rows.find((row) => row.id === savedTodo.id) || rows[0];
+            if (!saved) throw new Error('저장된 일정을 확인하지 못했어요. 일정을 다시 열어 주세요.');
+            applySavedTodoRange(rows, savedTodo);
+            savedTodo = saved;
+            pendingEdit = null;
+            eventSaved = false;
+          }
+
+          const range = {
+            text: nextText,
+            memo: String(values.memo || ''),
+            category: nextCategory,
+            startDateKey: nextStart.date,
+            endDateKey: nextEnd.date,
+            eventTime: nextStart.time,
+            eventEndTime: nextEnd.time,
+          };
+          const previousTodo = savedTodo;
+          let savedRows;
+          if (previousTodo) {
+            await saveTodoRange({ todoId: previousTodo.id, ...range });
+            eventSaved = true;
+            markSavedTodoBackup(nextCategory, previousTodo);
+            savedRows = getLocallyUpdatedRange(previousTodo, range, dateKeys);
+            if (!savedRows) {
+              storeRevision += 1;
+              pendingEdit = range;
+              savedRows = await fetchSavedTodoRange(previousTodo, range.startDateKey, range.endDateKey);
+            }
           } else {
             if (createdOnce) throw new Error('일정은 저장됐어요. 캘린더를 다시 열어 알람을 설정해 주세요.');
-            const created = await createTodoRange({ startDateKey: nextStart.date, endDateKey: nextEnd.date,
-              text: nextText, memo: String(values.memo || ''), eventTime: nextStart.time,
-              eventEndTime: normalizeOptionalEventTime(nextEnd.time), category: nextCategory });
-            state.group?.markBackupNeeded?.(nextCategory?.shared_group_id);
+            const created = await createTodoRange(range);
+            eventSaved = true;
             createdOnce = true;
-            const row = (Array.isArray(created) ? created : [created]).find((item) => item?.user_id === state.userId);
-            if (!row?.id) throw new Error('일정은 저장됐지만 알람 연결 정보를 확인하지 못했어요. 일정을 다시 열어 주세요.');
-            savedTodoId = row.id;
-            savedAlarmKey = `event:${state.userId}:${row.event_range_id || row.id}`;
+            markSavedTodoBackup(nextCategory);
+            savedRows = getCreatedTodos(created);
           }
-          eventSaved = true;
-          await reloadStoreForMode();
-          const savedRows = Object.values(state.store).flat();
-          const saved = savedRows.find((item) => item.id === savedTodoId) || savedRows.find((item) =>
-            item.eventRangeId && savedAlarmKey === `event:${state.userId}:${item.eventRangeId}`);
-          if (saved) savedTodoId = saved.id;
-          if (saved) savedAlarmKey = `event:${state.userId}:${saved.eventRangeId || saved.id}`;
+
+          const saved = savedRows.find((row) => row.id === previousTodo?.id) || savedRows[0];
+          if (!saved) {
+            if (!previousTodo) refreshAfterMissingSavedRows();
+            throw new Error('알람 연결 정보를 확인하지 못했어요. 일정을 다시 열어 주세요.');
+          }
+          applySavedTodoRange(savedRows, previousTodo);
+          savedTodo = saved;
+          pendingEdit = null;
+          savedAlarmKey = `event:${state.userId}:${saved.eventRangeId || saved.id}`;
+          renderSavedTodoRange(dateKeys);
+
           const result = await alarmEditor.commit(savedAlarmKey, alarmEvent, prepared);
-          if (!dateKeys.includes(state.selectedDateKey)) {
-            const monthChanged = toDateKey(state.viewDate).slice(0, 7) !== nextStart.date.slice(0, 7);
-            state.selectedDateKey = nextStart.date;
-            const [year, month] = nextStart.date.split('-').map(Number);
-            state.viewDate = new Date(year, month - 1, 1);
-            if (monthChanged) {
-              void state.group?.refresh?.()?.catch((error) => console.error('[event-calendar] month load failed:', error));
-            }
-          }
-          renderAll();
-          if (isEdit) refreshGroupBackupNeeded();
           if (result.skipped) alert('일정을 저장했어요. 이미 지난 알람 시각은 제외하고 등록했어요.');
         } catch (error) {
-          if (eventSaved) {
-            renderAll();
-            if (isEdit) refreshGroupBackupNeeded();
-          }
           const detail = eventSaved
             ? `일정은 저장됐지만 알람 반영을 완료하지 못했어요. ${error.message || ''} 저장을 눌러 다시 시도해 주세요.`
             : error.message || '일정 저장에 실패했어요. 다시 시도해 주세요.';
@@ -1833,7 +1868,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       },
       onDelete: isEdit
         ? async () => {
-            return deleteTodo(todo.id);
+            return deleteTodo(savedTodo.id);
           }
         : null,
       deleteDescription: isEdit ? getDeleteDescription(todo) : '',
@@ -2232,9 +2267,9 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     }
 
     try {
-      const category = await refreshCategories(selectedCategoryId);
+      const category = getLatestCategoryById(selectedCategoryId);
 
-      await createTodoRange({
+      const created = await createTodoRange({
         startDateKey,
         endDateKey,
         text,
@@ -2243,8 +2278,10 @@ async function initPageCalendar(loadingController, user, isCurrent) {
         eventEndTime,
         category,
       });
-      state.group?.markBackupNeeded?.(category?.shared_group_id);
-      await reloadStoreForMode();
+      markSavedTodoBackup(category);
+      const savedRows = getCreatedTodos(created);
+      if (savedRows.length > 0) applySavedTodoRange(savedRows);
+      else refreshAfterMissingSavedRows();
 
       input.value = '';
       setTimeInputValue(timeInput, '');

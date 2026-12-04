@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
+import { appendCalendarDayMemo } from '../assets/js/modules/calendar-day-memo.js';
 const source = readFileSync(new URL('../assets/js/modules/calendar-groups.js', import.meta.url), 'utf8')
   .replace(/^import[\s\S]*?from ['"][^'"]+['"];\n/gm, '')
   .replaceAll('export ', '').replaceAll('import.meta.url', JSON.stringify(import.meta.url));
@@ -13,12 +14,14 @@ class Element {
   setAttribute(key, value) { this.attributes[key] = value; }
   addEventListener() {}
 }
+const document = { createElement: () => Object.assign(new Element(), { ownerDocument: document }) };
 function all(root, cls) { return [root, ...root.children.flatMap(n => all(n, cls))].filter(n => n.className.split(' ').includes(cls)); }
 function render({ type = 'study', date = '2026-10-28', selected = '2026-10-29', members = false,
   dateItems, eventsByDate, userId, userNickname, appMode = false } = {}) {
   const context = vm.createContext({ console, URL,
     Date: class extends Date { constructor(...args) { super(...(args.length ? args : [2026, 9, 28, 12, 0, 0])); } },
-    document: { createElement: () => new Element() },
+    document,
+    appendCalendarDayMemo,
     isCalendarAppMode: () => appMode,
     normalizeCategoryColor: (color, fallback) => color || fallback,
     appendKoreanHolidayBadge: head => { const badge = new Element(); badge.className = 'holiday-test'; head.append(badge); },
@@ -90,4 +93,26 @@ test('이벤트에서 내 일정이 없는 주에도 내 행을 유지하고 공
   const weeks = all(root, 'calendar-group-schedule__week');
   const names = weeks.map(week => all(week, 'calendar-group-schedule__name').map(name => name.textContent));
   assert.deepEqual(names, [['말', '다'], ['우리', '말', '다']]);
+});
+
+test('그룹 월간 달력은 날짜와 행별 일정이 한 건일 때만 메모를 일정 아래 표시한다', () => {
+  const sharedEvent = {
+    title: '우리 일정', memo: '공유 일정 메모',
+    shared_group_id: 'group', shared_origin_todo_id: 'shared',
+  };
+  const root = render({
+    type: 'event', userId: 'own', eventsByDate: {
+      '2026-10-28': [
+        { userId: 'own', name: '말오닷', events: [sharedEvent, { title: '내 일정', memo: '내 일정 메모' }] },
+        { userId: 'other', name: '다순이', events: [sharedEvent, { title: '일정1', memo: '숨길 메모' }, { title: '일정2' }] },
+      ],
+    },
+  });
+
+  const rows = all(root, 'calendar-group-schedule__row');
+  const cells = rows.map(row => all(row, 'calendar-group-schedule__cell')[0]);
+  assert.deepEqual(cells.map(cell => cell.children.map(child => child.textContent)), [
+    ['우리 일정', '공유 일정 메모'], ['내 일정', '내 일정 메모'], ['일정1', '일정2'],
+  ]);
+  assert.deepEqual(all(root, 'calendar-day-memo').map(memo => memo.textContent), ['공유 일정 메모', '내 일정 메모']);
 });

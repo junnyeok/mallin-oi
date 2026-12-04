@@ -34,6 +34,7 @@ import { collectSharedPersonalReadonlyDetails } from './calendar-shared-personal
 import { createStudyCompletionCelebration } from './study-completion-celebration.js';
 import { createCalendarLoadingController } from './calendar-loading.js';
 import { appendKoreanHolidayBadge } from './calendar-holidays.js';
+import { appendCalendarDayMemo } from './calendar-day-memo.js';
 import { compactPreviewCalendar, renderPreviewSummary } from './calendar-preview-summary.js';
 import {
   enableCalendarMonthSwipe,
@@ -231,6 +232,7 @@ function appendTypeBadges(root, todos = [], categories = []) {
   });
 
   if (wrap.children.length > 0) {
+    appendCalendarDayMemo(wrap, todos);
     root.append(wrap);
   }
 }
@@ -248,7 +250,13 @@ function normalizeTodo(row) {
     type: row.todo_type || row.study_calendar_categories?.slug || 'etc',
     categoryId: row.category_id || row.study_calendar_categories?.id || null,
     date: row.todo_date,
+    createdAt: row.created_at || '',
   };
+}
+
+function compareStudyTodos(left, right) {
+  return (left.todoTime || '99:99').localeCompare(right.todoTime || '99:99') ||
+    left.createdAt.localeCompare(right.createdAt);
 }
 
 function groupTodosByDate(rows = []) {
@@ -264,13 +272,7 @@ function groupTodosByDate(rows = []) {
     return acc;
   }, {});
 
-  Object.values(grouped).forEach((todos) => {
-    todos.sort((left, right) => {
-      const leftTime = left.todoTime || '99:99';
-      const rightTime = right.todoTime || '99:99';
-      return leftTime.localeCompare(rightTime);
-    });
-  });
+  Object.values(grouped).forEach((todos) => todos.sort(compareStudyTodos));
   return grouped;
 }
 
@@ -332,26 +334,6 @@ async function fetchUserCategories(userId) {
   }
 
   return data || [];
-}
-
-async function fetchCategoryById(userId, categoryId) {
-  if (!userId || !categoryId) return null;
-
-  const { data, error } = await supabase
-    .from(CATEGORY_TABLE_NAME)
-    .select(
-      'id, user_id, name, slug, color, is_default, sort_order, created_at',
-    )
-    .eq('user_id', userId)
-    .eq('id', categoryId)
-    .maybeSingle();
-
-  if (error) {
-    console.error('[study-calendar] fetchCategoryById error:', error.message);
-    throw error;
-  }
-
-  return data || null;
 }
 
 async function ensureDefaultCategories(userId) {
@@ -475,10 +457,7 @@ async function insertTodo({
   todoEndTime,
   category,
 }) {
-  const latestCategory = category?.id
-    ? await fetchCategoryById(userId, category.id)
-    : null;
-  const safeCategory = latestCategory || category || DEFAULT_CATEGORIES[2];
+  const safeCategory = category || DEFAULT_CATEGORIES[2];
   const { data, error } = await supabase
     .from(TABLE_NAME)
     .insert({
@@ -1185,13 +1164,16 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     once: true,
   });
   completionCelebration.prepare();
-  async function reloadStoreForMode(isCurrent = () => true) {
+  let storeRevision = 0;
+  async function reloadStoreForMode(isCurrentView) {
+    // Group selection can start a reload before a local save completes.
+    const revision = storeRevision;
     const store = await fetchUserTodos(state.userId);
-    if (isCurrent()) state.store = store;
+    if (revision === storeRevision && isCurrentView()) state.store = store;
   }
 
-  function refreshGroupBackupNeeded() {
-    void state.group?.refreshBackupNeeded?.();
+  function refreshGroupBackupNeeded(options) {
+    void state.group?.refreshBackupNeeded?.(options);
   }
 
   function getLatestCategoryById(categoryId) {
@@ -1272,8 +1254,39 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     if (dateKey) selectDate(dateKey);
   }
 
+  function renderSavedTodo(todo, previousDateKey = todo.date) {
+    if (!pageRoot.isConnected) {
+      scheduleCalendarWidgetRefresh();
+      return;
+    }
+
+    if (previousDateKey !== todo.date) {
+      const remaining = (state.store[previousDateKey] || []).filter((item) => item.id !== todo.id);
+      if (remaining.length) state.store[previousDateKey] = remaining;
+      else delete state.store[previousDateKey];
+    }
+
+    const todos = [...(state.store[todo.date] || [])];
+    const index = todos.findIndex((item) => item.id === todo.id);
+    if (index === -1) todos.push(todo);
+    else todos[index] = todo;
+    state.store[todo.date] = todos.sort(compareStudyTodos);
+    storeRevision += 1;
+
+    state.group?.markBackupNeeded?.();
+    const monthChanged = toDateKey(state.viewDate).slice(0, 7) !== todo.date.slice(0, 7);
+    const [year, month] = todo.date.split('-').map(Number);
+    state.selectedDateKey = todo.date;
+    state.viewDate = new Date(year, month - 1, 1);
+    renderAll();
+    if (monthChanged) {
+      void state.group?.refresh?.()?.catch((error) => console.error('[study-calendar] month load failed:', error));
+    }
+  }
+
   async function toggleTodo(todoId) {
-    const todos = state.store[state.selectedDateKey] || [];
+    const dateKey = state.selectedDateKey;
+    const todos = state.store[dateKey] || [];
     const target = todos.find((todo) => todo.id === todoId);
 
     if (
@@ -1293,7 +1306,9 @@ async function initPageCalendar(loadingController, user, isCurrent) {
         done: nextDone,
       });
 
-      target.done = nextDone;
+      const savedTodo = (state.store[dateKey] || []).find((todo) => todo.id === todoId);
+      if (savedTodo) savedTodo.done = nextDone;
+      storeRevision += 1;
       renderAll();
       refreshGroupBackupNeeded();
       if (nextDone) completionCelebration.celebrate();
@@ -1306,7 +1321,8 @@ async function initPageCalendar(loadingController, user, isCurrent) {
   }
 
   async function deleteTodo(todoId) {
-    const todos = state.store[state.selectedDateKey] || [];
+    const dateKey = state.selectedDateKey;
+    const todos = state.store[dateKey] || [];
     const target = todos.find((todo) => todo.id === todoId);
 
     if (!target || isReadonlySharedPersonalDetail(target, state.userId)) {
@@ -1316,14 +1332,15 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     try {
       await deleteTodoById(todoId);
 
-      state.store[state.selectedDateKey] = todos.filter(
+      state.store[dateKey] = (state.store[dateKey] || []).filter(
         (todo) => todo.id !== todoId,
       );
 
-      if (state.store[state.selectedDateKey].length === 0) {
-        delete state.store[state.selectedDateKey];
+      if (state.store[dateKey].length === 0) {
+        delete state.store[dateKey];
       }
 
+      storeRevision += 1;
       renderAll();
       refreshGroupBackupNeeded();
       return true;
@@ -1364,10 +1381,10 @@ async function initPageCalendar(loadingController, user, isCurrent) {
   }
 
   async function saveTodoEdit(
-    todoId,
+    { id: todoId, date: sourceDateKey },
     { text, memo, category, dateKey, todoTime, todoEndDate, todoEndTime },
   ) {
-    const todos = state.store[state.selectedDateKey] || [];
+    const todos = state.store[sourceDateKey] || [];
     const target = todos.find((todo) => todo.id === todoId);
     const fallback = getFallbackCategory(state.categories);
     const nextCategory = category || fallback;
@@ -1412,17 +1429,33 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       todoEndTime: nextEndTime,
       categoryId: nextCategory.id,
     });
-    await reloadStoreForMode();
-    const monthChanged = toDateKey(state.viewDate).slice(0, 7) !== nextDateKey.slice(0, 7);
-    state.selectedDateKey = nextDateKey;
-    const [year, month] = nextDateKey.split('-').map(Number);
-    state.viewDate = new Date(year, month - 1, 1);
-    renderAll();
-    if (monthChanged) {
-      void state.group?.refresh?.()?.catch((error) => console.error('[study-calendar] month load failed:', error));
+    const currentDateKey = (state.store[sourceDateKey] || []).some((todo) => todo.id === todoId)
+      ? sourceDateKey
+      : Object.keys(state.store).find((key) => state.store[key].some((todo) => todo.id === todoId)) || sourceDateKey;
+    const latestTodo = (state.store[currentDateKey] || []).find((todo) => todo.id === todoId) || target;
+    renderSavedTodo({
+      ...latestTodo,
+      text: nextText,
+      memo: nextMemo,
+      date: nextDateKey,
+      todoTime: nextTime,
+      todoEndDate: nextEndDate || null,
+      todoEndTime: nextEndTime,
+      categoryId: nextCategory.id,
+      type: nextCategory.slug || 'etc',
+    }, currentDateKey);
+    if (pageRoot.isConnected) refreshGroupBackupNeeded({ keepConfirmed: true });
+  }
+
+  async function insertTodoWithCurrentCategory(payload) {
+    try {
+      return await insertTodo(payload);
+    } catch (error) {
+      if (error.code !== '23503' || !payload.category?.id) throw error;
+      const category = await refreshCategories(payload.category.id);
+      if (category?.id === payload.category.id) throw error;
+      return insertTodo({ ...payload, category });
     }
-    scheduleCalendarWidgetRefresh();
-    refreshGroupBackupNeeded();
   }
 
   function openStudyDetailSheet({ todo = null, opener = entrySheetOpen } = {}) {
@@ -1548,7 +1581,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
 
         if (isEdit) {
           try {
-            await saveTodoEdit(todo.id, {
+            await saveTodoEdit(todo, {
               text: nextText,
               memo: values.memo,
               category: nextCategory,
@@ -1567,8 +1600,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
         if (state.isAddingTodo) throw new Error('Study todo save in progress.');
         state.isAddingTodo = true;
         try {
-          const latestCategory = await refreshCategories(nextCategory?.id || '');
-          const nextTodo = await insertTodo({
+          const nextTodo = await insertTodoWithCurrentCategory({
             userId: state.userId,
             dateKey: nextStart.date,
             text: nextText,
@@ -1576,16 +1608,9 @@ async function initPageCalendar(loadingController, user, isCurrent) {
             todoTime: nextStart.time,
             todoEndDate: nextEnd.time ? nextEnd.date : null,
             todoEndTime: nextEnd.time,
-            category: latestCategory,
+            category: nextCategory,
           });
-          state.group?.markBackupNeeded?.();
-          state.selectedDateKey = nextStart.date;
-          const [year, month] = nextStart.date.split('-').map(Number);
-          state.viewDate = new Date(year, month - 1, 1);
-          await reloadStoreForMode();
-          renderAll();
-          state.group?.refresh?.();
-          scheduleCalendarWidgetRefresh();
+          renderSavedTodo(nextTodo);
           return nextTodo;
         } catch (error) {
           alert('할 일 추가에 실패했어. 잠시 후 다시 시도해줘.');
@@ -1855,6 +1880,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
         });
       });
 
+      storeRevision += 1;
       renderAll();
     } catch (error) {
       alert('카테고리 삭제에 실패했어. 잠시 후 다시 시도해줘.');

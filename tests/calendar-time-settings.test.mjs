@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 import {
   clampCalendarEndDateTime,
@@ -213,26 +214,207 @@ test('업무 일정별 시간이 있으면 카테고리 기본 시간보다 우�
   });
 });
 
-test('업무 날짜 충돌은 날짜를 표시한 예·취소 확인창에서만 덮어쓰기를 실행한다', () => {
+test('업무 일정 추가·수정·삭제는 같은 날짜의 다른 일정을 유지한다', () => {
   const workSource = read('assets/js/modules/work-calendar.js');
-  const sheetSource = read('assets/js/modules/calendar-entry-sheet.js');
+  const addBody = workSource.match(/async function addTodo\([\s\S]*?\n  \}(?=\n\n)/)?.[0];
   const editBody = workSource.match(
     /async function saveTodoEdit\([\s\S]*?\n  \}\n\n  function openTodoDetail/,
   )?.[0];
+  const deleteBody = workSource.match(/async function deleteTodo\([\s\S]*?\n  \}/)?.[0];
+  const insertBody = workSource.match(/async function insertTodo\([\s\S]*?\n\}(?=\n\n)/)?.[0];
 
-  assert.ok(editBody, '업무 일정 수정 함수 본문을 찾을 수 있어야 한다');
-  assert.match(workSource, /title:\s*'업무 일정 덮어쓰기'/);
-  assert.match(
-    workSource,
-    /description:\s*`\$\{getReadableDate\(dateKey\)\}에는 이미 업무 일정이 있습니다\. 기존 일정을 덮어쓰시겠습니까\?`/,
+  assert.match(addBody, /const category = getCachedCategory\(categoryId\)/);
+  assert.match(addBody, /await insertTodo\(/);
+  assert.match(addBody, /storeSavedTodo\(nextTodo\)/);
+  assert.doesNotMatch(addBody, /reloadStoreForMode|refreshCategories|has a work todo/);
+  assert.match(insertBody, /\.insert\([\s\S]*?category_id: category\.id/);
+  assert.doesNotMatch(insertBody, /fetchCategory|fetchUser/);
+  assert.match(editBody, /await updateTodo\(payload\)/);
+  assert.match(workSource, /rpc\('update_work_calendar_todo', \{\s*p_todo_id: todoId,/);
+  assert.doesNotMatch(editBody, /reloadStoreForMode|p_overwrite|confirm\(/);
+  assert.match(deleteBody, /await deleteTodoById\(todoId\)[\s\S]*?removeStoredTodo\(todoId, dateKey\)/);
+});
+
+test('업무 일정 이동은 저장 응답 직후 표시하고 대기 중인 과거 조회로 되돌아가지 않는다', async () => {
+  const workSource = read('assets/js/modules/work-calendar.js');
+  const helpers = workSource.match(
+    /let storeRevision = 0;[\s\S]*?(?=\n  function refreshGroupBackupNeeded)/,
+  )?.[0];
+  const editBody = workSource.match(
+    /async function saveTodoEdit\([\s\S]*?\n  \}(?=\n\n  function openTodoDetail)/,
+  )?.[0];
+  const startDate = '2026-12-04';
+  const endDate = '2026-12-06';
+  const todo = { id: 'moving', date: startDate, createdAt: '2026-12-01' };
+  const sibling = { id: 'sibling', date: startDate, createdAt: '2026-12-02' };
+  const dateConflict = { id: 'existing', date: endDate, createdAt: '2026-12-10' };
+  const originalStore = {
+    [startDate]: [todo, sibling],
+    [endDate]: [dateConflict],
+  };
+  let backups = 0;
+  const state = {
+    store: { ...originalStore },
+    group: { markBackupNeeded: () => { backups += 1; } },
+  };
+  const pendingReads = [];
+  let resolveSave;
+  let rejectSave;
+  const { saveTodoEdit, reloadStoreForMode } = vm.runInNewContext(
+    `${helpers}\n${editBody}\n({ saveTodoEdit, reloadStoreForMode })`,
+    {
+      state,
+      pageRoot: { isConnected: true },
+      fetchUserTodos: () => new Promise((resolve) => pendingReads.push(resolve)),
+      updateTodo: () => new Promise((resolve, reject) => {
+        resolveSave = resolve;
+        rejectSave = reject;
+      }),
+      getFallbackCategory: () => null,
+      isReadonlySharedPersonalDetail: () => false,
+      isValidDateKey: () => true,
+      validateWorkCategoryTimes: (startTime, endTime, endsNextDay) =>
+        ({ startTime, endTime, endsNextDay }),
+      createHandledCalendarError: (message) => new Error(message),
+      alert() {},
+      renderAll() {},
+      refreshGroupBackupNeeded() {},
+    },
   );
-  assert.match(workSource, /cancelLabel:\s*'취소'/);
-  assert.match(workSource, /confirmLabel:\s*'예'/);
-  assert.doesNotMatch(editBody, /window\.confirm/);
-  assert.match(
-    editBody,
-    /await saveTodoAtomic\(payload\)[\s\S]*?isWorkDateConflict\(error\)[\s\S]*?await confirmWorkDateOverwrite\([\s\S]*?if \(!overwrite\)[\s\S]*?overwrite cancelled[\s\S]*?saveTodoAtomic\(\{ \.\.\.payload, overwrite: true \}\)/,
+  const values = {
+    category: { id: 'night', name: '야간', slug: 'night' },
+    dateKey: endDate,
+    memo: '인수인계',
+    startTime: '22:00',
+    endTime: '06:00',
+    endsNextDay: true,
+  };
+  const refresh = reloadStoreForMode();
+  const save = saveTodoEdit(todo, values);
+
+  assert.deepEqual(state.store, originalStore, '저장에 성공하기 전에는 이전 일정을 표시한다');
+  resolveSave();
+  await save;
+  assert.deepEqual(Array.from(state.store[startDate], (item) => item.id), [sibling.id]);
+  assert.deepEqual(Array.from(state.store[endDate], (item) => item.id), [todo.id, dateConflict.id]);
+  assert.equal(state.store[endDate][0].memo, values.memo);
+  assert.equal(state.store[endDate][0].endsNextDay, true);
+  assert.equal(backups, 1);
+  assert.equal(pendingReads.length, 1, '업무 일정 편집이 새 조회를 요청하면 안 된다');
+
+  const savedStore = state.store;
+  pendingReads[0](originalStore);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(state.store, savedStore);
+  assert.equal(pendingReads.length, 2);
+  pendingReads[1](savedStore);
+  await refresh;
+
+  const failedEdit = saveTodoEdit(state.store[endDate][0], { ...values, memo: '실패한 수정' });
+  rejectSave(new Error('update failed'));
+  await assert.rejects(failedEdit, /Work calendar save failed/);
+  assert.equal(state.store[endDate][0].memo, values.memo);
+  assert.equal(backups, 1);
+});
+
+test('반복근무는 패턴 날짜의 여러 일정과 빈 날을 모두 유지한다', () => {
+  const workSource = read('assets/js/modules/work-calendar.js');
+  const workPage = read('calendar-work.html');
+  const repeatBody = workSource.match(
+    /function buildWorkRepeatRows\([\s\S]*?\n\}(?=\n\n)/,
+  )?.[0];
+
+  const buildWorkRepeatRows = vm.runInNewContext(`${repeatBody}\nbuildWorkRepeatRows`, {
+    getDateKeysBetween(start, end) {
+      const days = [];
+      for (const date = new Date(start); date <= new Date(end); date.setUTCDate(date.getUTCDate() + 1)) {
+        days.push(date.toISOString().slice(0, 10));
+      }
+      return days;
+    },
+    getCategoryByTodo: (todo, categories) =>
+      categories.find((category) => category.id === todo.categoryId),
+    resolveWorkCalendarTimeRange,
+  });
+  const rows = buildWorkRepeatRows({
+    store: {
+      '2026-12-01': [
+        { categoryId: 'day', type: 'workday', memo: '인수인계' },
+        { categoryId: 'night', type: 'night', memo: '야간근무' },
+      ],
+    },
+    categories: [
+      { id: 'day', name: '주간', start_time: '09:00', end_time: '18:00' },
+      { id: 'night', name: '야간', start_time: '22:00', end_time: '06:00' },
+    ],
+    patternStartKey: '2026-12-01',
+    patternEndKey: '2026-12-02',
+    repeatStartKey: '2026-12-03',
+    repeatUntilKey: '2026-12-06',
+  });
+  assert.deepEqual(
+    Array.from(rows, ({ work_date, work_text, memo, start_time, end_time, ends_next_day }) =>
+      [work_date, work_text, memo, start_time, end_time, ends_next_day],
+    ),
+    [
+      ['2026-12-03', '주간', '인수인계', '09:00', '18:00', false],
+      ['2026-12-03', '야간', '야간근무', '22:00', '06:00', true],
+      ['2026-12-05', '주간', '인수인계', '09:00', '18:00', false],
+      ['2026-12-05', '야간', '야간근무', '22:00', '06:00', true],
+    ],
   );
+  assert.match(workPage, /<input id="workRepeatOverwrite" type="checkbox"\s*\/>/);
+  assert.match(workSource, /overwrite: repeatOverwriteInput\?\.checked === true/);
+  assert.match(workSource, /rpc\('apply_work_calendar_repeat', \{[^}]+p_overwrite: overwrite,/);
+});
+
+test('업무 일정 조회가 첫 페이지 이후의 같은 날짜 일정도 포함한다', async () => {
+  const workSource = read('assets/js/modules/work-calendar.js');
+  const fetchBody = workSource.match(/async function fetchUserTodos\([\s\S]*?\n\}/)?.[0];
+  const queries = [];
+  const workDate = '2026-12-04';
+  const rows = Array.from({ length: 1002 }, (_, id) => ({ id, work_date: workDate }));
+  const fetchUserTodos = vm.runInNewContext(`${fetchBody}\nfetchUserTodos`, {
+    TABLE_NAME: 'work_calendar_todos',
+    groupTodosByDate: (items) => ({ [workDate]: Array.from(items) }),
+    supabase: {
+      from(table) {
+        assert.equal(table, 'work_calendar_todos');
+        const filters = [];
+        const orders = [];
+        return {
+          select() { return this; },
+          eq(...args) { filters.push(['eq', ...args]); return this; },
+          gte(...args) { filters.push(['gte', ...args]); return this; },
+          lte(...args) { filters.push(['lte', ...args]); return this; },
+          order(field) { orders.push(field); return this; },
+          range(start, end) {
+            queries.push({ filters, orders, start, end });
+            return Promise.resolve({ data: rows.slice(start, end + 1) });
+          },
+        };
+      },
+    },
+  });
+
+  const data = await fetchUserTodos('member', {
+    startKey: '2026-12-01',
+    endKey: '2026-12-31',
+  });
+  assert.deepEqual(data[workDate], rows);
+  assert.deepEqual(queries.map(({ start, end }) => [start, end]), [[0, 999], [1000, 1999]]);
+  for (const { filters, orders } of queries) {
+    assert.deepEqual(filters, [
+      ['eq', 'user_id', 'member'],
+      ['gte', 'work_date', '2026-12-01'],
+      ['lte', 'work_date', '2026-12-31'],
+    ]);
+    assert.deepEqual(orders, ['work_date', 'created_at', 'id']);
+  }
+});
+
+test('캘린더 확인창은 키보드와 페이지 이탈을 처리한다', () => {
+  const sheetSource = read('assets/js/modules/calendar-entry-sheet.js');
 
   assert.match(sheetSource, /export function openCalendarConfirmation/);
   assert.match(sheetSource, /setAttribute\('role', 'dialog'\)/);

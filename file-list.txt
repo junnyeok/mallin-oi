@@ -476,6 +476,7 @@
 ./assets/css/components/calendar-app-design.css
 ./assets/css/components/calendar-app-download-popup.css
 ./assets/css/components/calendar-category-color.css
+./assets/css/components/calendar-day-memo.css
 ./assets/css/components/calendar-entry-sheet.css
 ./assets/css/components/calendar-holidays.css
 ./assets/css/components/calendar-loading.css
@@ -541,6 +542,7 @@
 ./assets/js/modules/calendar-category-color.js
 ./assets/js/modules/calendar-category-order.js
 ./assets/js/modules/calendar-copy-buffer.js
+./assets/js/modules/calendar-day-memo.js
 ./assets/js/modules/calendar-entry-sheet.js
 ./assets/js/modules/calendar-group-backup-comparison.js
 ./assets/js/modules/calendar-group-copy-paste.js
@@ -1617,6 +1619,7 @@
 ./supabase/migrations/20261113000000_autumn_leaves_character_effect.sql
 ./supabase/migrations/20261203000000_post_video_upload_budget.sql
 ./supabase/migrations/20261203060000_public_post_video_access.sql
+./supabase/migrations/20261204000000_work_calendar_multiple_schedules.sql
 ./sw.js
 ./tests/app-update-popup.test.mjs
 ./tests/bf02-profile-frame.test.mjs
@@ -1629,6 +1632,7 @@
 ./tests/calendar-category-color.test.mjs
 ./tests/calendar-category-order.test.mjs
 ./tests/calendar-copy-paste.test.mjs
+./tests/calendar-day-memo.test.mjs
 ./tests/calendar-event-alarm.test.mjs
 ./tests/calendar-group-backup-state.test.mjs
 ./tests/calendar-group-today.test.mjs
@@ -1704,6 +1708,7 @@
 ./www/assets/css/components/calendar-app-design.css
 ./www/assets/css/components/calendar-app-download-popup.css
 ./www/assets/css/components/calendar-category-color.css
+./www/assets/css/components/calendar-day-memo.css
 ./www/assets/css/components/calendar-entry-sheet.css
 ./www/assets/css/components/calendar-holidays.css
 ./www/assets/css/components/calendar-loading.css
@@ -1769,6 +1774,7 @@
 ./www/assets/js/modules/calendar-category-color.js
 ./www/assets/js/modules/calendar-category-order.js
 ./www/assets/js/modules/calendar-copy-buffer.js
+./www/assets/js/modules/calendar-day-memo.js
 ./www/assets/js/modules/calendar-entry-sheet.js
 ./www/assets/js/modules/calendar-group-backup-comparison.js
 ./www/assets/js/modules/calendar-group-copy-paste.js
@@ -2089,5 +2095,6 @@
 ./images/BGM/Where the Streetlights Quit.png
 ./images/BGM/Shop's Closed.png
 ./supabase-SQLEditor/20261202-streetlights-shop-closed-bgm.sql
+./supabase-SQLEditor/20261204-work-calendar-multiple-schedules.sql
 ./supabase/migrations/20261202010000_streetlights_shop_closed_bgm.sql
 ./supabase/migrations/20261202020000_mallinoi_push_all_notifications.sql

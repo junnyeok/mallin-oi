@@ -1,6 +1,7 @@
 @import url('../components/calendar-category-color.css');
 /* assets/css/main/calendar-event-main.css */
 @import url('../components/calendar-holidays.css');
+@import url('../components/calendar-day-memo.css');
 
 /* =========================
   Event Calendar Preview

@@ -9,6 +9,7 @@ import {
   createCalendarLoadingController,
   getCalendarLoadingImageUrl,
 } from '../assets/js/modules/calendar-loading.js';
+import { clampCalendarEndDateTime, normalizeCalendarTime } from '../assets/js/modules/calendar-time.js';
 
 const ROOT_FILES = [
   'calendar-study.html',
@@ -712,6 +713,74 @@ test('그룹 일정 표시는 개인 일정 및 백업 비교가 끝날 때까�
   assert.equal(rpcCalls.length, 2);
   assert.equal(loaderCount, 2);
   backup.resolve();
+});
+
+test('자기개발 일정 편집은 새 개인·그룹 조회를 기다리지 않으며 늦은 조회가 저장 결과를 지우지 않는다', async () => {
+  const source = await readFile('assets/js/modules/study-calendar.js', 'utf8');
+  const methods = ['compareStudyTodos', 'reloadStoreForMode', 'renderSavedTodo', 'saveTodoEdit']
+    .map(name => source.match(new RegExp(`^ {0,2}(?:async )?function ${name}\\([\\s\\S]*?^ {0,2}}$`, 'm'))[0]);
+  const oldDate = '2026-11-30';
+  const newDate = '2026-12-01';
+  const category = { id: 'exercise-category', slug: 'workout' };
+  const moving = { id: 'moving', date: oldDate, done: true, createdAt: '2026-11-10T10:00:00Z' };
+  const sameDay = { id: 'stay', date: oldDate };
+  const nextDay = { id: 'next', date: newDate, todoTime: '09:00', createdAt: '2026-11-12T10:00:00Z' };
+  const state = { userId: 'me', viewDate: new Date(2026, 10, 1), selectedDateKey: oldDate,
+    store: { [oldDate]: [moving, sameDay], [newDate]: [nextDay] }, categories: [category] };
+  const oldRead = deferred();
+  const write = deferred();
+  const ancillary = deferred();
+  let readCount = 0;
+  let renderCount = 0;
+  let backupNeeded = false;
+  const calls = [];
+  state.group = {
+    markBackupNeeded() { backupNeeded = true; },
+    refresh() { calls.push('group'); return ancillary.promise; },
+  };
+  const { reloadStoreForMode, saveTodoEdit } = runInNewContext(
+    `let storeRevision = 0;\n${methods.join('\n')}\n({ reloadStoreForMode, saveTodoEdit });`,
+    {
+      state,
+      pageRoot: { isConnected: true },
+      fetchUserTodos() { readCount += 1; return oldRead.promise; },
+      renderAll() { renderCount += 1; },
+      toDateKey: date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-01`,
+      normalizeCalendarTime,
+      clampCalendarEndDateTime,
+      getFallbackCategory: () => category,
+      isReadonlySharedPersonalDetail: () => false,
+      validateTimeRange: () => true,
+      isValidDateKey: () => true,
+      saveTodoAtomic: values => { calls.push({ ...values }); return write.promise; },
+      refreshGroupBackupNeeded: () => { calls.push('backup'); return ancillary.promise; },
+    },
+  );
+
+  const reload = reloadStoreForMode(() => true);
+  const editing = saveTodoEdit(moving, { text: ' 새 제목 ', memo: '메모', category, dateKey: newDate,
+    todoTime: '09:00', todoEndDate: newDate, todoEndTime: '10:00' });
+  assert.equal(renderCount, 0);
+  assert.equal(backupNeeded, false);
+  assert.deepEqual(calls, [{ todoId: moving.id, text: '새 제목', memo: '메모', dateKey: newDate,
+    todoTime: '09:00', todoEndDate: newDate, todoEndTime: '10:00', categoryId: category.id }]);
+
+  write.resolve();
+  await editing;
+  assert.equal(backupNeeded, true);
+  assert.equal(renderCount, 1);
+  assert.deepEqual(calls.slice(1), ['group', 'backup']);
+  assert.equal(state.selectedDateKey, newDate);
+  assert.equal(state.store[oldDate][0], sameDay);
+  assert.deepEqual([...state.store[newDate]].map(({ id }) => id), [moving.id, nextDay.id]);
+  assert.equal(state.store[newDate][0].text, '새 제목');
+  assert.equal(state.store[newDate][0].done, true);
+
+  oldRead.resolve({ [oldDate]: [moving, sameDay], [newDate]: [nextDay] });
+  await reload;
+  assert.equal(readCount, 1);
+  assert.equal(state.store[newDate][0].text, '새 제목');
+  ancillary.resolve();
 });
 
 test('세 캘린더의 최초·이전·다음·그룹 적용 로딩 경로와 단순 설정 열기를 구분한다', async () => {

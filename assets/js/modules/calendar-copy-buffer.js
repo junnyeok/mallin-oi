@@ -325,9 +325,6 @@ export function normalizeCalendarScheduleConflictAction(
   if (!CALENDAR_TYPES.has(type) || !SCHEDULE_CONFLICT_ACTIONS.has(normalizedAction)) {
     throw new TypeError('schedule conflict action is invalid');
   }
-  if (type === 'work' && normalizedAction === 'merge') {
-    throw new TypeError('work calendar cannot merge schedule conflicts');
-  }
   return normalizedAction;
 }
 
@@ -337,16 +334,6 @@ export function getCalendarScheduleConflictDialogCopy(
 ) {
   const count = Math.max(0, Number(conflictDateCount) || 0);
   const countText = count > 0 ? ` 충돌 날짜는 ${count}일이야.` : '';
-
-  if (calendarType === 'work') {
-    return {
-      title: '기존 업무 일정이 있어',
-      message: `같은 날짜의 기존 업무 일정이 복사한 일정으로 교체돼.${countText} 계속 붙여넣을까?`,
-      overwriteLabel: '예, 덮어쓰기',
-      secondaryLabel: '아니오, 붙여넣지 않기',
-      secondaryAction: null,
-    };
-  }
 
   if (!CALENDAR_TYPES.has(calendarType)) {
     throw new TypeError('calendarType is invalid');

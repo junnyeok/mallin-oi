@@ -191,9 +191,10 @@ test('일정 충돌 미리보기와 최종 정책은 같은 복사 범위를 사
   assert.equal(normalizeCalendarScheduleConflictAction('study', 'merge'), 'merge');
   assert.equal(normalizeCalendarScheduleConflictAction('event', 'overwrite'), 'overwrite');
   assert.equal(normalizeCalendarScheduleConflictAction('work', 'overwrite'), 'overwrite');
-  assert.throws(
-    () => normalizeCalendarScheduleConflictAction('work', 'merge'),
-    /cannot merge/i,
+  assert.equal(normalizeCalendarScheduleConflictAction('work', 'merge'), 'merge');
+  assert.equal(
+    buildCalendarPasteRpcArgs(makeBuffer({ calendarType: 'work' }), 'work', [], 'merge').p_schedule_conflict_action,
+    'merge',
   );
 });
 
@@ -215,20 +216,14 @@ test('일정 충돌 미리보기 결과는 날짜·기존·복사 일정 개수�
   );
 });
 
-test('캘린더별 충돌 팝업 선택지는 자기개발·이벤트 병합과 업무 전체 취소를 구분한다', () => {
-  for (const calendarType of ['study', 'event']) {
+test('세 캘린더에서 충돌 날짜의 일정을 교체하거나 함께 추가할 수 있다', () => {
+  for (const calendarType of ['study', 'work', 'event']) {
     const copy = getCalendarScheduleConflictDialogCopy(calendarType, 3);
     assert.equal(copy.overwriteLabel, '예, 기존 일정 덮어쓰기');
     assert.equal(copy.secondaryLabel, '아니오, 함께 추가');
     assert.equal(copy.secondaryAction, 'merge');
     assert.match(copy.message, /3일/);
   }
-
-  const work = getCalendarScheduleConflictDialogCopy('work', 2);
-  assert.equal(work.overwriteLabel, '예, 덮어쓰기');
-  assert.equal(work.secondaryLabel, '아니오, 붙여넣지 않기');
-  assert.equal(work.secondaryAction, null);
-  assert.doesNotMatch(work.secondaryLabel, /함께/);
 });
 
 test('카테고리 미리보기 인자는 저장 소유자나 원본 설정을 클라이언트에서 보내지 않는다', () => {
@@ -395,18 +390,14 @@ test('이벤트 덮어쓰기는 충돌 날짜만 제거하고 남은 기간 일�
   assert.match(sql, /set event_range_id = ids\.new_range_id/i);
 });
 
-test('업무 충돌은 함께 추가를 서버에서도 거부하고 날짜별 한 개 규칙을 보존한다', () => {
+test('업무 붙여넣기는 서버에서 날짜당 한 건 제한을 해제하고 함께 추가를 허용한다', () => {
   const sql = fs.readFileSync(
-    path.join(rootDir, 'supabase-SQLEditor/20260803-calendar-paste-schedule-conflicts.sql'),
+    path.join(rootDir, 'supabase/migrations/20261204000000_work_calendar_multiple_schedules.sql'),
     'utf8',
   );
-  assert.match(sql, /p_calendar_type = 'work' and v_action = 'merge'/i);
-  assert.match(sql, /group by e\.event_date[\s\S]*having count\(\*\) > 1/i);
-  const schema = fs.readFileSync(
-    path.join(rootDir, 'supabase-SQLEditor/20260718-study-work-calendar-date-edit.sql'),
-    'utf8',
-  );
-  assert.match(schema, /work_calendar_todos_user_date_uidx/i);
+  assert.doesNotMatch(sql, /p_calendar_type = 'work' and v_action = 'merge'/i);
+  assert.doesNotMatch(sql, /group by e\.event_date\s+having count\(\*\) > 1/i);
+  assert.match(sql, /drop index if exists public\.work_calendar_todos_user_date_uidx/i);
 });
 
 test('operation ID 잠금과 결과 영수증은 재시도·동시 실행의 개수까지 보존한다', () => {

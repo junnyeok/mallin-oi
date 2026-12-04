@@ -517,7 +517,7 @@ test('자기개발 완료 저장 성공의 미완료→완료 전환에서만 �
     path.join(rootDir, 'assets/js/modules/work-calendar.js'),
     'utf8',
   );
-  assert.match(study, /await updateTodoDone\([\s\S]*target\.done = nextDone[\s\S]*if \(nextDone\) completionCelebration\.celebrate\(\)/);
+  assert.match(study, /await updateTodoDone\([\s\S]*if \(savedTodo\) savedTodo\.done = nextDone[\s\S]*if \(nextDone\) completionCelebration\.celebrate\(\)/);
   assert.match(study, /isReadonlySharedPersonalDetail\(target, state\.userId\)/);
   assert.match(study, /pendingCompletionTodoIds\.has\(todoId\)/);
   assert.doesNotMatch(event, /study-completion-celebration/);

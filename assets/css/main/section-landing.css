@@ -183,7 +183,7 @@
   font-size: 12px;
 }
 .section-calendar :is(.study-calendar-day__badges, .work-calendar-day__badges, .event-calendar-day__badges) { gap: 2px; margin-top: 2px; }
-.section-calendar :is(.study-calendar-day__badge, .work-calendar-day__badge, .event-calendar-day__badge, .work-calendar-day__memo) {
+.section-calendar :is(.study-calendar-day__badge, .work-calendar-day__badge, .event-calendar-day__badge, .calendar-day-memo) {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -247,7 +247,7 @@
   .section-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-12); }
   .section-calendar { padding: var(--space-12) var(--space-8); }
   .section-calendar :is(.study-calendar-day, .work-calendar-day, .event-calendar-day) { padding: 3px 2px; min-height: 50px; }
-  .section-calendar :is(.study-calendar-day__badge, .work-calendar-day__badge, .event-calendar-day__badge, .work-calendar-day__memo) { padding: 2px; font-size: 9px; }
+  .section-calendar :is(.study-calendar-day__badge, .work-calendar-day__badge, .event-calendar-day__badge, .calendar-day-memo) { padding: 2px; font-size: 9px; }
   .section-calendar .calendar-holiday-badge { font-size: 8px; padding: 1px 2px; }
   .section-stats dd { font-size: 24px; }
   .section-stats > div + div { padding-left: var(--space-8); }

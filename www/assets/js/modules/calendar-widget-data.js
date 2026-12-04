@@ -275,12 +275,6 @@ function groupItemsByDate(items = []) {
   }, {});
 }
 
-function getWidgetDayItems(calendarType, items = []) {
-  if (calendarType === 'work') return items.slice(0, 1);
-
-  return items;
-}
-
 function getWidgetDayHoliday(dateKey) {
   const holiday = getKoreanPublicHoliday(dateKey);
   if (!holiday) return null;
@@ -349,7 +343,7 @@ export function buildCalendarWidgetPayload(items = [], options = {}) {
             items:
               range === 'month' && !isCurrentMonth
                 ? []
-                : getWidgetDayItems(calendarType, typeGroups[dateKey] || []),
+                : typeGroups[dateKey] || [],
           };
         }),
       };

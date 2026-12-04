@@ -580,23 +580,16 @@ struct DayCellView: View {
     }
 
     private var maxVisibleItems: Int {
-        if calendarType != "work" && day.holiday != nil { return 1 }
-        if range == "fourDays" { return 2 }
-        return calendarType == "work" ? 1 : 2
+        if day.holiday != nil && (calendarType != "work" || range != "fourDays") { return 1 }
+        return 2
     }
 
     private var overflowCount: Int {
-        if range == "fourDays" {
-            return max(visibleItems.count - maxVisibleItems, 0)
-        }
-        if calendarType == "work" { return 0 }
-        return max(visibleItems.count - maxVisibleItems, 0)
+        max(itemCount - maxVisibleItems, 0)
     }
 
     private var itemCount: Int {
-        if range == "fourDays" { return visibleItems.count }
-        if calendarType == "work" { return min(visibleItems.count, 1) }
-        return visibleItems.count
+        visibleItems.count
     }
 
     private var visibleItems: [CalendarWidgetItem] {
@@ -714,11 +707,8 @@ struct DayCellView: View {
     }
 
     private var hasWorkMemo: Bool {
-        let hasMemo = visibleItems.first.map { !workMemo(for: $0).isEmpty } == true
-        if range == "fourDays" {
-            return calendarType == "work" && itemCount == 1 && hasMemo
-        }
-        return calendarType == "work" && hasMemo
+        guard calendarType == "work", itemCount == 1, let item = visibleItems.first else { return false }
+        return !workMemo(for: item).isEmpty
     }
 
     private var hasDenseWorkHoliday: Bool {

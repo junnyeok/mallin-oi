@@ -15,6 +15,7 @@ import { normalizeBackupPayload } from './calendar-group-backup-comparison.js';
 import { waitForCalendarPaint } from './calendar-loading.js';
 import { orderWidgetMembers, readWidgetMemberOrder, saveWidgetMemberOrder } from './calendar-widget-member-order.js';
 import { appendKoreanHolidayBadge } from './calendar-holidays.js';
+import { appendCalendarDayMemo } from './calendar-day-memo.js';
 import { openCalendarManagePopup } from './service-menu.js';
 
 let calendarCopyPasteModulePromise = null;
@@ -918,6 +919,7 @@ function appendScheduleRow({
         }),
       );
     });
+    appendCalendarDayMemo(cellButton, events);
 
     cellButton.addEventListener('click', () => {
       if (item?.dateKey) onSelect?.(item.dateKey);

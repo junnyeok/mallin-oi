@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (relativePath) => fs.readFileSync(path.join(rootDir, relativePath), 'utf8');
@@ -80,7 +81,7 @@ test('iOS 위젯은 캘린더 종류에 따라 공휴일 배지를 요구 순서
   assert.ok(workHolidayIndex > workMemoIndex);
   assert.match(
     source,
-    /if calendarType != "work" && day\.holiday != nil \{ return 1 \}/,
+    /if day\.holiday != nil && \(calendarType != "work" \|\| range != "fourDays"\) \{ return 1 \}/,
   );
   assert.match(source, /Color\(red: 198 \/ 255, green: 40 \/ 255, blue: 40 \/ 255\)/);
 });
@@ -96,8 +97,9 @@ test('Android 위젯도 캘린더 종류에 따라 공휴일을 일정 앞뒤의
 
   assert.match(provider, /day\.optJSONObject\("holiday"\)/);
   assert.match(provider, /holiday\.optString\("badgeLabel", holiday\.optString\("name", ""\)\)/);
-  assert.match(provider, /hasHoliday && !"work"\.equals\(calendarType\)/);
-  assert.match(provider, /hasHoliday && "work"\.equals\(calendarType\)/);
+  assert.match(provider, /boolean isWork = "work"\.equals\(calendarType\)/);
+  assert.match(provider, /hasHoliday && !isWork/);
+  assert.match(provider, /hasHoliday && isWork/);
   assert.ok(
     layout.indexOf('widgetDayHolidayBefore') < layout.indexOf('widgetDayEventRow1'),
   );
@@ -107,4 +109,29 @@ test('Android 위젯도 캘린더 종류에 따라 공휴일을 일정 앞뒤의
   assert.match(badge, /android:color="#FFF4F4"/);
   assert.match(badge, /android:color="#E59A9A"/);
   assert.match(provider, /Color\.rgb\(198, 40, 40\)/);
+});
+
+test('업무 위젯에 복수 일정이 전달되고 메모는 일정이 한 건일 때만 표시된다', () => {
+  const data = read('assets/js/modules/calendar-widget-data.js');
+  const buildPayload = runInNewContext(
+    `${data.replace(/^import .+;$/gm, '').replace(/^export /gm, '')}\nbuildCalendarWidgetPayload`,
+    { Date, getKoreanPublicHoliday: () => null },
+  );
+  const date = '2026-12-03';
+  const items = [
+    { calendarType: 'work', id: 'first', date, title: '주간', time: '08:00' },
+    { calendarType: 'work', id: 'second', date, title: '야간', time: '20:00' },
+  ];
+  const { widgets } = buildPayload(items, { today: date });
+  for (const { days } of Object.values(widgets.work)) {
+    assert.deepEqual(Array.from(days.find((day) => day.date === date).items, (item) => item.id), ['first', 'second']);
+  }
+
+  const ios = read('ios/App/MallinoiCalendarWidgets/MallinoiCalendarWidgets.swift');
+  const android = read('android/app/src/main/java/com/mallinoi/calendar/CalendarWidgetProvider.java');
+
+  assert.match(ios, /guard calendarType == "work", itemCount == 1, let item = visibleItems.first/);
+  assert.match(ios, /private var overflowCount: Int \{\s*max\(itemCount - maxVisibleItems, 0\)/);
+  assert.match(android, /JSONObject workItem = isWork && itemCount == 1/);
+  assert.match(android, /int moreCount = isCompactTwoWeek && !isWork\s*\? 0\s*:\s*Math.max\(itemCount - visibleCount, 0\)/);
 });

@@ -209,14 +209,6 @@
                     placeholder="메모를 입력하세요."
                   ></textarea>
 
-                  <p
-                    class="work-todo-form__limit-message"
-                    id="workTodoLimitMessage"
-                    aria-live="polite"
-                    hidden
-                  >
-                    업무 캘린더에는 하나의 근무형태만 추가할 수 있습니다.
-                  </p>
                 </form>
 
                 <section class="work-repeat" aria-labelledby="workRepeatTitle">
@@ -243,8 +235,8 @@
                             반복근무 설정
                           </h3>
                           <p class="work-repeat__desc">
-                            선택한 기간의 근무패턴을 지정한 종료일까지 반복
-                            적용합니다. 기존 일정은 새 반복근무로 덮어씁니다.
+                            선택한 기간의 근무 패턴을 지정한 종료일까지 반복
+                            적용합니다. 기본 설정은 기존 일정에 반복근무를 추가합니다.
                           </p>
                         </div>
 
@@ -286,6 +278,11 @@
                             id="workRepeatUntil"
                             type="date"
                           />
+                        </label>
+
+                        <label class="work-repeat__check">
+                          <input id="workRepeatOverwrite" type="checkbox" />
+                          <span>기존 일정 덮어쓰기</span>
                         </label>
 
                         <div class="work-repeat__actions">

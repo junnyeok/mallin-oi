@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
 import { getCalendarAppStoreUrl } from '../assets/js/modules/calendar-app-download-popup.js';
+import { normalizeCalendarTime } from '../assets/js/modules/calendar-time.js';
 import {
   EVENT_ALARM_PRESETS, getEventAlarmPlugin,
   normalizeAlarmSelection, makeEventAlarmSet, alarmMessage,
@@ -91,4 +94,80 @@ test('두 알람은 정확한 문구와 각각의 날짜를 갖고 지난 시각
   assert.deepEqual(partlyExpired.selection, [5, 10080]);
   assert.equal(partlyExpired.alarms.length, 1);
   assert.deepEqual(makeEventAlarmSet({ title: '', startValue: '' }, []), { selection: [], alarms: [], skipped: 0 });
+});
+
+function loadEventRangeOperations(context) {
+  const source = readFileSync(new URL('../assets/js/modules/event-calendar.js', import.meta.url), 'utf8');
+  const names = [
+    'normalizeTodo', 'normalizeEventTime', 'normalizeOptionalEventTime', 'compareTodosByTime',
+    'getTodoDateRange', 'isSharedPersonalTodo', 'reloadStoreForMode', 'applySavedTodoRange',
+    'fetchSavedTodoRange', 'getLocallyUpdatedRange',
+  ];
+  const functions = names.map((name) => {
+    const match = source.match(new RegExp(`^( *)(?:async )?function ${name}\\([\\s\\S]*?^\\1}\\n`, 'm'));
+    assert.ok(match, name);
+    return match[0];
+  });
+  return vm.runInNewContext(`
+    let storeRevision = 0;
+    let reloadId = 0;
+    ${functions.join('\n')}
+    ({ ${names.join(', ')} })
+  `, { normalizeCalendarTime, pageRoot: { isConnected: true }, ...context });
+}
+
+test('이벤트 수정은 ID와 알람 범위를 유지하고 뒤늦은 전체 조회로 되돌아가지 않는다', async () => {
+  const date = '2026-09-26';
+  const todo = { id: 'edited', eventRangeId: 'same-alarm-range', date, text: '변경 전', done: true };
+  const other = { id: 'other', date, text: '기존 일정' };
+  const initialStore = { [date]: [todo, other] };
+  const state = { userId: 'owner', store: { ...initialStore } };
+  let resolveStore;
+  const operations = loadEventRangeOperations({
+    state,
+    fetchUserTodos: () => new Promise((resolve) => { resolveStore = resolve; }),
+  });
+  const request = operations.reloadStoreForMode();
+  const changes = {
+    text: '변경 완료', memo: '메모', eventTime: '18:00', eventEndTime: '20:00',
+    category: { id: 'personal', slug: 'schedule' },
+  };
+  assert.equal(operations.getLocallyUpdatedRange(todo, changes, ['2026-09-27']), null);
+  const saved = operations.getLocallyUpdatedRange(todo, changes, [date]);
+  operations.applySavedTodoRange(saved, todo);
+
+  resolveStore(initialStore);
+  await request;
+  assert.equal(state.store[date].length, 2);
+  assert.deepEqual({ ...state.store[date][0] }, {
+    ...todo, text: '변경 완료', memo: '메모',
+    eventTime: '18:00', eventEndTime: '20:00', categoryId: 'personal', type: 'schedule',
+    sharedOriginTodoId: null, sharedOriginUserId: null, sharedGroupId: null, sharedCreatedBy: null, isSharedCopy: false,
+  });
+  assert.equal(state.store[date][1], other);
+});
+
+test('예전 이벤트의 기간을 늘리면 대상 날짜만 조회하고 새 알람 범위를 확인한다', async () => {
+  const firstDate = '2026-09-26';
+  const nextDate = '2026-09-27';
+  const legacy = { id: 'legacy', date: firstDate, eventRangeId: null };
+  const state = { userId: 'owner', store: { [firstDate]: [legacy] } };
+  const calls = [];
+  const operations = loadEventRangeOperations({
+    state,
+    async fetchUserTodoRows(userId, filter) {
+      calls.push({ userId, ...filter });
+      return [
+        { id: 'legacy', user_id: userId, event_range_id: 'new-range', event_date: firstDate },
+        { id: 'added', user_id: userId, event_range_id: 'new-range', event_date: nextDate },
+        { id: 'other', user_id: userId, event_range_id: 'other-range', event_date: nextDate },
+      ];
+    },
+  });
+
+  const rows = await operations.fetchSavedTodoRange(legacy, firstDate, nextDate);
+  assert.deepEqual(calls, [{ userId: 'owner', rangeId: null, startDateKey: firstDate, endDateKey: nextDate }]);
+  assert.deepEqual(Array.from(rows, ({ id, eventRangeId }) => [id, eventRangeId]), [
+    ['legacy', 'new-range'], ['added', 'new-range'],
+  ]);
 });

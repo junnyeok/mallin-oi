@@ -1,5 +1,6 @@
 /* assets/css/main/calendar-groups-main.css */
 @import url('../components/calendar-holidays.css');
+@import url('../components/calendar-day-memo.css');
 
 .calendar-group-bar {
   flex: 0 0 auto;

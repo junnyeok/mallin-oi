@@ -266,22 +266,23 @@ public class CalendarWidgetProvider extends AppWidgetProvider {
             boolean isCurrentMonth = day.optBoolean("isCurrentMonth", true);
             boolean shouldShowItems = !"month".equals(range) || isCurrentMonth;
             int itemCount = !shouldShowItems || items == null ? 0 : items.length();
-            JSONObject workItem = "work".equals(calendarType) && itemCount > 0
+            boolean isWork = "work".equals(calendarType);
+            JSONObject workItem = isWork && itemCount == 1
                     ? items.optJSONObject(0)
                     : null;
             String workMemo = workItem == null
                     ? ""
                     : sanitizeDisplayTitle(workItem.optString("memo", ""));
             boolean hasWorkMemo = !workMemo.isEmpty();
-            int maxVisibleItems = isCompactTwoWeek || "work".equals(calendarType) || hasHoliday
+            int maxVisibleItems = isCompactTwoWeek || hasHoliday
                     ? 1
                     : getMaxVisibleItems();
             int visibleCount = Math.min(itemCount, maxVisibleItems);
-            int moreCount = isCompactTwoWeek || "work".equals(calendarType)
+            int moreCount = isCompactTwoWeek && !isWork
                     ? 0
                     : Math.max(itemCount - visibleCount, 0);
-            int layoutItemCount = "work".equals(calendarType)
-                    ? visibleCount + (hasWorkMemo ? 1 : 0) + (hasHoliday ? 1 : 0)
+            int layoutItemCount = isWork
+                    ? visibleCount + (hasWorkMemo ? 1 : 0) + (hasHoliday ? 1 : 0) + (moreCount > 0 ? 1 : 0)
                     : itemCount + (hasHoliday ? 1 : 0);
 
             RemoteViews dayViews = new RemoteViews(context.getPackageName(), R.layout.widget_calendar_day);
@@ -314,7 +315,7 @@ public class CalendarWidgetProvider extends AppWidgetProvider {
             int[] eventBackgroundIds = { R.id.widgetDayEventBackground1, R.id.widgetDayEventBackground2 };
             int[] eventTextIds = { R.id.widgetDayEventText1, R.id.widgetDayEventText2 };
 
-            if (hasHoliday && !"work".equals(calendarType)) {
+            if (hasHoliday && !isWork) {
                 bindHolidayBadge(
                         context,
                         dayViews,
@@ -369,27 +370,25 @@ public class CalendarWidgetProvider extends AppWidgetProvider {
                 dayViews.setViewVisibility(rowId, View.VISIBLE);
             }
 
-            if ("work".equals(calendarType) && visibleCount > 0) {
-                if (hasWorkMemo) {
-                    dayViews.setTextViewText(R.id.widgetDayEventText2, workMemo);
-                    dayViews.setTextViewTextSize(
-                            R.id.widgetDayEventText2,
-                            TypedValue.COMPLEX_UNIT_SP,
-                            getCompactSafeTextSize(
-                                    context,
-                                    getMemoTextSize(layoutItemCount, isCompactTwoWeek),
-                                    isCompactTwoWeek
-                            )
-                    );
-                    dayViews.setTextColor(R.id.widgetDayEventText2, isToday ? theme.text : theme.mutedText);
-                    dayViews.setBoolean(R.id.widgetDayEventText2, "setSingleLine", true);
-                    dayViews.setInt(R.id.widgetDayEventText2, "setMaxLines", 1);
-                    dayViews.setViewVisibility(R.id.widgetDayEventBackground2, View.GONE);
-                    dayViews.setViewVisibility(R.id.widgetDayEventRow2, View.VISIBLE);
-                }
+            if (hasWorkMemo) {
+                dayViews.setTextViewText(R.id.widgetDayEventText2, workMemo);
+                dayViews.setTextViewTextSize(
+                        R.id.widgetDayEventText2,
+                        TypedValue.COMPLEX_UNIT_SP,
+                        getCompactSafeTextSize(
+                                context,
+                                getMemoTextSize(layoutItemCount, isCompactTwoWeek),
+                                isCompactTwoWeek
+                        )
+                );
+                dayViews.setTextColor(R.id.widgetDayEventText2, isToday ? theme.text : theme.mutedText);
+                dayViews.setBoolean(R.id.widgetDayEventText2, "setSingleLine", true);
+                dayViews.setInt(R.id.widgetDayEventText2, "setMaxLines", 1);
+                dayViews.setViewVisibility(R.id.widgetDayEventBackground2, View.GONE);
+                dayViews.setViewVisibility(R.id.widgetDayEventRow2, View.VISIBLE);
             }
 
-            if (hasHoliday && "work".equals(calendarType)) {
+            if (hasHoliday && isWork) {
                 bindHolidayBadge(
                         context,
                         dayViews,
