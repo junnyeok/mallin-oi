@@ -1123,6 +1123,10 @@ export const EGG_POTATO_CHARACTER_PREVIEW = [
   },
 ];
 
+const mallodotGymDesktop = withAssetVersion('./images/profile-background/mallodot-gym.png');
+const mallodotGymMobile = withAssetVersion('./images/profile-background/mallodot-gym-mobile.png');
+const mallodotGymDescription = '채소 친구들이 운동하는 말오닷 헬스장이야.';
+
 export const PROFILE_BACKGROUND_CATALOG = [
   {
     itemId: 'BG-01',
@@ -1214,6 +1218,15 @@ export const PROFILE_BACKGROUND_CATALOG = [
     ),
     thumbImagePath: withAssetVersion('./images/profile-background/mafia.png'),
     displayOrder: 7,
+  },
+  {
+    itemId: 'BG-08',
+    profileBioTone: 'light',
+    name: '말오닷 헬스장',
+    pcImagePath: mallodotGymDesktop,
+    mobileImagePath: mallodotGymMobile,
+    thumbImagePath: mallodotGymDesktop,
+    displayOrder: 8,
   },
 ];
 
@@ -2635,6 +2648,26 @@ export const STORE_ITEMS = [
     releaseDate: '2026-12-04',
     isPurchasable: true,
   },
+  {
+    id: 'BG-08',
+    name: '말오닷 헬스장',
+    category: 'profile',
+    itemType: 'profile-background',
+    badge: '프로필배경',
+    icon: '🏋️',
+    thumbImagePath: mallodotGymDesktop,
+    price: 608,
+    state: '판매 중',
+    description: mallodotGymDescription,
+    detailDescription:
+      `${mallodotGymDescription}<br>구매하면 인벤토리의 프로필배경 항목에 추가돼. 장착하면 프로필카드에 헬스장 배경이 표시돼.`,
+    previewImages: [
+      { code: 'BG-08-pc', label: 'PC 버전 미리보기', imagePath: mallodotGymDesktop, displayOrder: 1 },
+      { code: 'BG-08-mobile', label: '모바일 버전 미리보기', imagePath: mallodotGymMobile, displayOrder: 2 },
+    ],
+    releaseDate: '2026-12-05',
+    isPurchasable: true,
+  },
 ].map((item, index) => ({
   ...item,
   // 정확한 출시일 데이터가 없어서 현재 등록 순서를 기준으로 임시값 부여
@@ -2644,10 +2677,11 @@ export const STORE_ITEMS = [
 }));
 
 const FEATURED_STORE_ITEM_PRIORITY = [
+  'BG-08',
+  'skin-broccoli-convenience-01',
   STREETLIGHTS_BGM_ITEM_ID,
   SHOP_CLOSED_BGM_ITEM_ID,
   'skin-paprikagirl-01',
-  'skin-broccoli-convenience-01',
   MUSCLE_FESTIVAL_BGM_ITEM_ID,
   'emo-sportsday-01',
   'cha-cash-01',

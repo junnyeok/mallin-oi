@@ -72,13 +72,39 @@ test('the deployment command exports the actual store catalog to JSON', async (t
   });
 });
 
-test('Paprika Girl cheerleader is the first featured skin and uses the parent inventory', async () => {
+test('the gym background leads the home showcase with the convenience store skin in second place', async () => {
+  globalThis.window = { __SITE_VERSION__: 'test', location: new URL('https://mallin-oi.com/') };
+  const catalog = await import('../assets/js/modules/store-data.js');
+  const featured = catalog.getFeaturedStoreItems();
+  assert.equal(featured.length, 15);
+  assert.deepEqual(featured.slice(0, 5).map(({ id }) => id), [
+    'BG-08', 'skin-broccoli-convenience-01', 'bgm-eggplant-01', 'bgm-paprikegirl-01', 'skin-paprikagirl-01',
+  ]);
+  const [gym, skin] = featured;
+  assert.equal(skin.price, 558);
+  const desktop = '/images/profile-background/mallodot-gym.png?v=test';
+  const mobile = '/images/profile-background/mallodot-gym-mobile.png?v=test';
+  assert.equal(gym.itemType, 'profile-background');
+  assert.equal(gym.isPurchasable, true);
+  assert.equal(gym.releaseDate, '2026-12-05');
+  assert.equal(gym.thumbImagePath, desktop);
+  assert.deepEqual(gym.previewImages.map(({ imagePath }) => imagePath), [desktop, mobile]);
+  assert.deepEqual(catalog.getProfileBackgroundByItemId(gym.id), {
+    itemId: gym.id, name: '말오닷 헬스장', profileBioTone: 'light',
+    pcImagePath: desktop, mobileImagePath: mobile, thumbImagePath: desktop, displayOrder: 8,
+  });
+  assert.deepEqual(buildStoreReleaseCatalog(catalog.STORE_ITEMS).items.find(({ id }) => id === gym.id),
+    { id: 'BG-08', name: '말오닷 헬스장', price: 608 });
+});
+
+test('Paprika Girl cheerleader precedes older featured skins and uses the parent inventory', async () => {
   globalThis.window = { __SITE_VERSION__: 'test', location: new URL('https://mallin-oi.com/') };
   const catalog = await import('../assets/js/modules/store-data.js');
   const item = catalog.getStoreItemById('skin-paprikagirl-01');
   const skin = catalog.getSkinCatalogItemBySkinCode('char-paprika-girl-cheerleader');
 
-  assert.equal(catalog.getFeaturedStoreItems().find(({ category }) => category === 'skin'), item);
+  const featuredAtRelease = catalog.getFeaturedStoreItems().filter((entry) => entry.releaseDate <= item.releaseDate);
+  assert.equal(featuredAtRelease.find(({ category }) => category === 'skin'), item);
   assert.equal(item.price, 544);
   assert.equal(item.category, 'skin');
   assert.equal(item.isPurchasable, true);
@@ -96,14 +122,15 @@ test('Paprika Girl cheerleader is the first featured skin and uses the parent in
     { id: item.id, name: '치어리더 파프리카걸', price: 544 });
 });
 
-test('the two new BGM tracks lead the showcase and share the same media in the shop and inventory', async () => {
+test('the two featured BGM tracks lead other BGM and share the same media in the shop and inventory', async () => {
   globalThis.window = { __SITE_VERSION__: 'test', location: new URL('https://mallin-oi.com/') };
   const catalog = await import('../assets/js/modules/store-data.js');
   const specs = [
     { id: 'bgm-eggplant-01', name: 'Where the Streetlights Quit', price: 532, description: '가지소년의 첫번째 곡이야.' },
     { id: 'bgm-paprikegirl-01', name: "Shop's Closed", price: 578, description: '파프리카걸의 취미생활은 치어리딩이야.' },
   ];
-  assert.deepEqual(catalog.getFeaturedStoreItems(2).map(({ id }) => id), specs.map(({ id }) => id));
+  const featuredBgm = catalog.getFeaturedStoreItems().filter(({ category }) => category === 'bgm');
+  assert.deepEqual(featuredBgm.slice(0, 2).map(({ id }) => id), specs.map(({ id }) => id));
   const released = buildStoreReleaseCatalog(catalog.STORE_ITEMS).items;
   for (const { id, name, price, description } of specs) {
     const item = catalog.getStoreItemById(id);

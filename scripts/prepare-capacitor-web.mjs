@@ -53,6 +53,8 @@ const nativeCharacterImageFiles = [
   'images/characters/eggplant.png',
 ];
 const nativeProfileBackgroundImageFiles = [
+  'images/profile-background/mallodot-gym.png',
+  'images/profile-background/mallodot-gym-mobile.png',
   'images/profile-background/mafia.png',
   'images/profile-background/mafia-mobile.png',
   'images/profile-background/DAEGU.png',

@@ -1202,6 +1202,8 @@
 ./images/profile-background/idolstage.webp
 ./images/profile-background/mafia-mobile.png
 ./images/profile-background/mafia.png
+./images/profile-background/mallodot-gym-mobile.png
+./images/profile-background/mallodot-gym.png
 ./images/profile-background/nightwork-mobile.png
 ./images/profile-background/nightwork.png
 ./images/profile-background/refrigerator-mobile.png
@@ -1622,6 +1624,7 @@
 ./supabase/migrations/20261203060000_public_post_video_access.sql
 ./supabase/migrations/20261204000000_work_calendar_multiple_schedules.sql
 ./supabase/migrations/20261204010000_broccoli_convenience_skin.sql
+./supabase/migrations/20261205000000_mallodot_gym_profile_background.sql
 ./sw.js
 ./tests/app-update-popup.test.mjs
 ./tests/bf02-profile-frame.test.mjs
@@ -1939,6 +1942,8 @@
 ./www/images/profile-background/idolstage.webp
 ./www/images/profile-background/mafia-mobile.png
 ./www/images/profile-background/mafia.png
+./www/images/profile-background/mallodot-gym-mobile.png
+./www/images/profile-background/mallodot-gym.png
 ./www/images/profile-background/refrigerator-mobile.png
 ./www/images/profile-background/refrigerator.png
 ./www/images/profile-frame/mallin-shiny-mobile.png
@@ -2100,5 +2105,6 @@
 ./supabase-SQLEditor/20261202-streetlights-shop-closed-bgm.sql
 ./supabase-SQLEditor/20261204-broccoli-convenience-skin.sql
 ./supabase-SQLEditor/20261204-work-calendar-multiple-schedules.sql
+./supabase-SQLEditor/20261205-mallodot-gym-profile-background.sql
 ./supabase/migrations/20261202010000_streetlights_shop_closed_bgm.sql
 ./supabase/migrations/20261202020000_mallinoi_push_all_notifications.sql

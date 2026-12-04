@@ -326,6 +326,11 @@ begin
     v_name := 'DGB PARK';
     v_category := 'profile';
 
+  elsif p_item_id = 'BG-08' then
+    v_price := 608;
+    v_name := '말오닷 헬스장';
+    v_category := 'profile';
+
   elsif p_item_id = 'BG-07' then
     v_price := 625;
     v_name := '방울토마토리토 아지트';
@@ -636,6 +641,10 @@ begin
       v_can_bypass_store_balance := false;
     end if;
 
+    if p_item_id = 'BG-08' then
+      v_can_bypass_store_balance := false;
+    end if;
+
     if p_item_id = 'BG-07' then
       v_can_bypass_store_balance := false;
     end if;
@@ -705,6 +714,10 @@ begin
       end if;
 
       if p_item_id = 'bgm-cucumbergirl&grilledegg-01' then
+        v_is_auto_topup_admin := false;
+      end if;
+
+      if p_item_id = 'BG-08' then
         v_is_auto_topup_admin := false;
       end if;
 
@@ -1679,6 +1692,10 @@ begin
     -- 프로필배경은 user_store_items 보유 기록만 있으면 인벤토리에서 표시 가능
     null;
 
+  elsif p_item_id = 'BG-08' then
+    -- 프로필배경은 user_store_items 보유 기록만 있으면 인벤토리에서 표시 가능
+    null;
+
   elsif p_item_id = 'BG-07' then
     -- 프로필배경은 user_store_items 보유 기록만 있으면 인벤토리에서 표시 가능
     null;
@@ -1945,6 +1962,8 @@ begin
         then '오이소녀의 스테이지 구매가 완료됐어. 626피클이 차감됐고 프로필배경 인벤토리에서 장착할 수 있어.'
       when p_item_id = 'BG-06'
         then 'DGB PARK 구매가 완료됐어. 538피클이 차감됐고 프로필배경 인벤토리에서 장착할 수 있어.'
+      when p_item_id = 'BG-08'
+        then '말오닷 헬스장 구매가 완료됐어. 608피클이 차감됐고 프로필배경 인벤토리에서 장착할 수 있어.'
       when p_item_id = 'BG-07'
         then '방울토마토리토 아지트 구매가 완료됐어. 625피클이 차감됐고 프로필배경 인벤토리에서 장착할 수 있어.'
       when p_item_id = 'emo-eat-01'
