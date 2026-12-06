@@ -1566,23 +1566,29 @@ export async function initCalendarGroupBar({
       : task();
   }
 
+  function clearWidgetGroupParam() {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('widgetGroup')) return;
+    url.searchParams.delete('widgetGroup');
+    window.history.replaceState(window.history.state, '', url);
+  }
+
   async function loadGroups() {
     const { groupsPromise, requestedGroup, selectedId } = initialGroup;
     const groups = await groupsPromise;
     if (!isInitialLoadCurrent()) return;
 
     state.groups = groups;
-    const widgetUrl = new URL(window.location.href);
     // 선택 키는 세 캘린더가 공유하므로 저장값은 보존하고,
     // 현재 캘린더에서 허용되는 그룹만 이 화면의 선택으로 복원한다.
     state.selectedGroup = getAllowedGroups(state.groups, calendarType)
       .find((group) => group.id === selectedId) || null;
     if (state.selectedGroup) state.backupStatus = BACKUP_STATUS.UNVERIFIED;
 
-    if (requestedGroup !== null) {
+    // Keep an explicit personal view across reloads without changing the saved group.
+    if (requestedGroup) {
       setSelectedGroupId(state.selectedGroup?.id || '');
-      widgetUrl.searchParams.delete('widgetGroup');
-      window.history.replaceState(window.history.state, '', widgetUrl);
+      clearWidgetGroupParam();
     }
     renderSelect();
     await loadGroupEvents('initial-group', { isCurrent: isInitialLoadCurrent });
@@ -1594,6 +1600,7 @@ export async function initCalendarGroupBar({
     state.selectedGroup = getAllowedGroups(state.groups, calendarType)
       .find((group) => group.id === groupId) || null;
     setSelectedGroupId(state.selectedGroup?.id || '');
+    clearWidgetGroupParam();
     state.backupCheckId += 1;
     state.backupNeeded = false;
     state.backupStatus = state.selectedGroup ? BACKUP_STATUS.UNVERIFIED : BACKUP_STATUS.IDLE;

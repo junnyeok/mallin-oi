@@ -138,6 +138,44 @@ export function renderCalendarAppActions(authMarkup, { launcher = false } = {}) 
   `;
 }
 
+function addWorkCalendarHelp(shell) {
+  const intro = document.getElementById('workCalendarIntro');
+  const description = intro?.querySelector('.work-calendar-page__desc');
+  if (!description) return;
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'calendar-app-icon-button calendar-app-shell__icon';
+  button.textContent = '?';
+  button.setAttribute('aria-label', '업무 캘린더 안내');
+  button.setAttribute('aria-controls', 'workCalendarHelp');
+  button.setAttribute('aria-expanded', 'false');
+
+  const panel = document.createElement('div');
+  panel.id = 'workCalendarHelp';
+  panel.className = 'calendar-app-shell__help';
+  panel.hidden = true;
+  panel.append(description);
+  intro.hidden = true;
+  shell.querySelector('.calendar-app-shell__actions').prepend(button, panel);
+
+  function setOpen(open) {
+    panel.hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+  }
+
+  button.addEventListener('click', () => setOpen(panel.hidden));
+  document.addEventListener('pointerdown', (event) => {
+    if (!panel.hidden && !button.contains(event.target) && !panel.contains(event.target)) setOpen(false);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || panel.hidden) return;
+    event.preventDefault();
+    setOpen(false);
+    button.focus({ preventScroll: true });
+  });
+}
+
 function createCalendarAppShell() {
   if (document.getElementById('calendarAppShell')) return;
 
@@ -191,6 +229,7 @@ function createCalendarAppShell() {
     </div>
   `;
 
+  if (active === 'work') addWorkCalendarHelp(shell);
   document.body.prepend(shell);
 }
 

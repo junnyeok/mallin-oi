@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { getCalendarAppStoreUrl } from '../assets/js/modules/calendar-app-download-popup.js';
+import { createCalendarDeletionQueue } from '../assets/js/modules/calendar-deletion.js';
+import { isReadonlySharedPersonalDetail } from '../assets/js/modules/calendar-shared-personal-readonly.js';
 import { normalizeCalendarTime } from '../assets/js/modules/calendar-time.js';
 import {
   EVENT_ALARM_PRESETS, getEventAlarmPlugin,
@@ -101,7 +103,7 @@ function loadEventRangeOperations(context) {
   const names = [
     'normalizeTodo', 'normalizeEventTime', 'normalizeOptionalEventTime', 'compareTodosByTime',
     'getTodoDateRange', 'isSharedPersonalTodo', 'reloadStoreForMode', 'applySavedTodoRange',
-    'fetchSavedTodoRange', 'getLocallyUpdatedRange',
+    'fetchSavedTodoRange', 'getLocallyUpdatedRange', 'deleteTodo',
   ];
   const functions = names.map((name) => {
     const match = source.match(new RegExp(`^( *)(?:async )?function ${name}\\([\\s\\S]*?^\\1}\\n`, 'm'));
@@ -170,4 +172,66 @@ test('예전 이벤트의 기간을 늘리면 대상 날짜만 조회하고 새 
   assert.deepEqual(Array.from(rows, ({ id, eventRangeId }) => [id, eventRangeId]), [
     ['legacy', 'new-range'], ['added', 'new-range'],
   ]);
+});
+
+test('기간 이벤트 삭제는 서버 실패 시 전체를 되돌리고 성공했을 때만 기기 알람을 해제한다', async () => {
+  const start = '2026-09-26';
+  const end = '2026-09-27';
+  const first = { id: 'first', userId: 'owner', eventRangeId: 'range', date: start };
+  const second = { id: 'second', userId: 'owner', eventRangeId: 'range', date: end };
+  const unrelated = { id: 'unrelated', userId: 'owner', date: end };
+  const state = { userId: 'owner', store: { [start]: [first], [end]: [second, unrelated] } };
+  const deletions = createCalendarDeletionQueue({
+    getKey: (todo) => todo.eventRangeId || todo.id,
+    onChange: () => {},
+  });
+  const waitForQueue = () => new Promise((resolve) => setImmediate(resolve));
+  const alarms = [];
+  const alerts = [];
+  const requests = [];
+  let settle;
+  let backupChecks = 0;
+  let widgetRefreshes = 0;
+  const operations = loadEventRangeOperations({
+    state,
+    deletions,
+    isReadonlySharedPersonalDetail,
+    deleteTodoRange(id) {
+      requests.push(id);
+      return new Promise((resolve, reject) => { settle = { resolve, reject }; });
+    },
+    async cancelEventAlarms(key) {
+      alarms.push(key);
+      throw new Error('alarm cancellation failed');
+    },
+    alert: (message) => alerts.push(message),
+    refreshGroupBackupNeeded: () => { backupChecks += 1; },
+    scheduleCalendarWidgetRefresh: () => { widgetRefreshes += 1; },
+  });
+
+  assert.equal(operations.deleteTodo(first.id), true);
+  assert.equal(operations.deleteTodo(second.id), false);
+  assert.equal(state.store[start][0], first);
+  assert.equal((deletions.visibleStore(state.store)[start] || []).length, 0);
+  assert.deepEqual(deletions.visibleStore(state.store)[end], [unrelated]);
+  await waitForQueue();
+  settle.reject(new Error('delete failed'));
+  await waitForQueue();
+  assert.deepEqual(deletions.visibleStore(state.store), state.store);
+  assert.deepEqual(alarms, []);
+  assert.equal(backupChecks, 0);
+  assert.equal(widgetRefreshes, 0);
+  assert.match(alerts[0], /일정 삭제에 실패/);
+
+  assert.equal(operations.deleteTodo(second.id), true);
+  await waitForQueue();
+  settle.resolve();
+  await waitForQueue();
+  assert.deepEqual(requests, ['first', 'second']);
+  assert.equal(state.store[start].length, 0);
+  assert.deepEqual(Array.from(state.store[end]), [unrelated]);
+  assert.deepEqual(alarms, ['event:owner:range']);
+  assert.equal(backupChecks, 1);
+  assert.equal(widgetRefreshes, 1);
+  assert.match(alerts[1], /일정은 삭제됐지만.*알람 해제/);
 });

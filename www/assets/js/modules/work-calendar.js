@@ -12,6 +12,7 @@ import {
 } from './auth-store.js';
 import { navigateSitePage } from './pjax-router.js';
 import { scheduleCalendarWidgetRefresh } from './calendar-native-widgets.js';
+import { createCalendarDeletionQueue } from './calendar-deletion.js';
 import { openCalendarDetailSheet } from './calendar-entry-sheet.js';
 import {
   createCalendarScheduleListContent,
@@ -1136,7 +1137,7 @@ function renderPageCalendar(
     root: grid,
     viewDate,
     selectedDateKey: state.selectedDateKey,
-    store: state.store,
+    store: state.deletions.visibleStore(state.store),
     categories: state.categories,
     groupState: state.group?.state,
     onSelect: state.onSelect,
@@ -1289,12 +1290,18 @@ async function initPageCalendar(loadingController, user, isCurrent) {
   ]);
   if (!isCurrent()) return;
 
+  const deletions = createCalendarDeletionQueue({
+    onChange: () => {
+      if (pageRoot.isConnected) renderAll({ refreshWidgets: false });
+    },
+  });
   const state = {
     userId: user.id,
     viewDate,
     selectedDateKey: todayKey,
     categories,
     store,
+    deletions,
     isAddingTodo: false,
     onSelect: null,
     onSelectGroupEvent: null,
@@ -1354,7 +1361,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     if (entrySheetOpen) entrySheetOpen.disabled = isAdding;
   }
 
-  function renderAll() {
+  function renderAll({ refreshWidgets = true } = {}) {
     const groupActive = isCalendarGroupActive(state.group?.state);
     const readonlyDetails = groupActive
       ? collectSharedPersonalReadonlyDetails({
@@ -1374,7 +1381,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       root: todoList,
       empty: todoEmpty,
       selectedDateKey: state.selectedDateKey,
-      store: state.store,
+      store: deletions.visibleStore(state.store),
       categories: state.categories,
       onOpenDetail: openTodoDetail,
       readonlyDetails,
@@ -1390,7 +1397,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       onReorder: reorderCategories,
     });
 
-    scheduleCalendarWidgetRefresh();
+    if (refreshWidgets) scheduleCalendarWidgetRefresh();
   }
 
   function selectDate(dateKey) {
@@ -1463,7 +1470,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
 
     const repeatStartKey = addDays(patternEndKey, 1);
     const rowsToInsert = buildWorkRepeatRows({
-      store: state.store,
+      store: deletions.visibleStore(state.store),
       categories: state.categories,
       patternStartKey,
       patternEndKey,
@@ -1521,7 +1528,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     alert(message);
   }
 
-  async function deleteTodo(todoId, dateKey) {
+  function deleteTodo(todoId, dateKey) {
     const todos = state.store[dateKey] || [];
     const target = todos.find((todo) => todo.id === todoId);
 
@@ -1529,19 +1536,19 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       return false;
     }
 
-    try {
-      await deleteTodoById(todoId);
-
-      removeStoredTodo(todoId, dateKey);
-      storeRevision += 1;
-      state.group?.markBackupNeeded?.();
-      renderAll();
-      refreshGroupBackupNeeded({ keepConfirmed: true });
-      return true;
-    } catch (error) {
-      alert('업무 일정 삭제에 실패했어. 잠시 후 다시 시도해줘.');
-      throw error;
-    }
+    return deletions.start(target, {
+      request: () => deleteTodoById(todoId),
+      commit: () => {
+        removeStoredTodo(todoId, dateKey);
+        storeRevision += 1;
+        if (pageRoot.isConnected) {
+          state.group?.markBackupNeeded?.();
+          refreshGroupBackupNeeded({ keepConfirmed: true });
+        }
+        scheduleCalendarWidgetRefresh();
+      },
+      onError: () => alert('업무 일정 삭제에 실패해 다시 표시했어. 잠시 후 다시 시도해줘.'),
+    });
   }
 
   async function saveTodoEdit(
@@ -1555,6 +1562,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
 
     if (
       !target ||
+      deletions.has(target) ||
       isReadonlySharedPersonalDetail(target, state.userId) ||
       !nextCategory?.id
     ) {
@@ -1593,6 +1601,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       alert('일정 저장에 실패했어. 잠시 후 다시 시도해줘.');
       throw createHandledCalendarError('Work calendar save failed.');
     }
+    if (!Object.values(state.store).some((todos) => todos.some((todo) => todo.id === todoId))) return;
     storeSavedTodo({
       ...target,
       text: payload.workText,
@@ -1617,7 +1626,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
   }
 
   function openTodoDetail(todo, opener) {
-    if (isReadonlySharedPersonalDetail(todo, state.userId)) return;
+    if (deletions.has(todo) || isReadonlySharedPersonalDetail(todo, state.userId)) return;
     const category = getCategoryByTodo(todo, state.categories);
     const times = resolveWorkCalendarTimeRange({ todo, category });
     openCalendarDetailSheet({
@@ -1647,9 +1656,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
           endsNextDay: values.workEndsNextDay === 'true',
         });
       },
-      onDelete: async () => {
-        return deleteTodo(todo.id, todo.date);
-      },
+      onDelete: () => deleteTodo(todo.id, todo.date),
     });
   }
 

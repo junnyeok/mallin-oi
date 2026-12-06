@@ -10,6 +10,7 @@ import {
   getCalendarLoadingImageUrl,
 } from '../assets/js/modules/calendar-loading.js';
 import { clampCalendarEndDateTime, normalizeCalendarTime } from '../assets/js/modules/calendar-time.js';
+import { createCalendarDeletionQueue } from '../assets/js/modules/calendar-deletion.js';
 
 const ROOT_FILES = [
   'calendar-study.html',
@@ -611,6 +612,95 @@ test('가입한 그룹의 첫 조회는 11월 화면의 날짜만 미리 요청�
   assert.equal(await study.eventsPromise, null);
 });
 
+test('개인 위젯은 다시 열어도 개인 화면을 유지하고 일반 진입과 직접 그룹 선택은 저장된 그룹을 사용한다', async () => {
+  const source = await readFile('assets/js/modules/calendar-groups.js', 'utf8');
+  const methods = [
+    'getSelectedGroupId', 'setSelectedGroupId', 'isAllowed', 'getAllowedGroups',
+    'prepareCalendarGroup', 'clearWidgetGroupParam', 'loadGroups',
+  ].map((name) => {
+    const match = source.match(new RegExp(
+      '^( *)(?:export )?(?:async )?function ' + name + '\\([\\s\\S]*?^\\1}',
+      'm',
+    ));
+    assert.ok(match, name);
+    return match[0].replace('export function', 'function');
+  });
+  const selectHandler = source.match(/^  select\.addEventListener\('change', async \(\) => \{[\s\S]*?^  \}\);/m);
+  assert.ok(selectHandler);
+
+  const selectedGroupKey = 'mallin:calendar:selected-group';
+  const storage = new Map([[selectedGroupKey, 'stored-group']]);
+  const ordinaryUrl = 'https://example.test/calendar-event.html?app=calendar#month';
+  const personalUrl = 'https://example.test/calendar-event.html?app=calendar&widgetGroup=#month';
+  const location = { href: personalUrl };
+  const state = { groupLoadId: 0, backupCheckId: 0, selectedGroup: null };
+  const calls = [];
+  const select = {
+    value: '',
+    addEventListener(type, listener) {
+      assert.equal(type, 'change');
+      this.change = listener;
+    },
+  };
+  const context = {
+    URL, select, state, CALENDAR_LABELS: { event: '이벤트' }, calendarType: 'event',
+    SELECTED_GROUP_KEY: selectedGroupKey,
+    BACKUP_STATUS: { IDLE: 'idle', UNVERIFIED: 'unverified' },
+    localStorage: {
+      getItem: (key) => storage.get(key),
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: (key) => storage.delete(key),
+    },
+    window: { location, history: {
+      replaceState: (_state, _title, url) => { location.href = url.href; },
+    } },
+    fetchCalendarGroups: async () => [
+      { id: 'stored-group', allow_event: true },
+      { id: 'chosen-group', allow_event: true },
+    ],
+    getMonthRange: () => ({}),
+    fetchGroupEvents: async (id) => { calls.push(id); return []; },
+    isInitialLoadCurrent: () => true,
+    renderSelect() {},
+    closeWidgetOrder() {},
+    refreshCalendar: async () => {},
+    loadGroupEvents: async () => {},
+  };
+  const { prepare, load } = runInNewContext([
+    ...methods, selectHandler[0], '({ prepare: prepareCalendarGroup, load: loadGroups });',
+  ].join('\n'), context);
+  async function openCalendar() {
+    context.initialGroup = prepare('event', new Date(2026, 11, 1));
+    await load();
+    await context.initialGroup.eventsPromise;
+    return state.selectedGroup?.id ?? null;
+  }
+
+  assert.equal(await openCalendar(), null);
+  assert.equal(await openCalendar(), null);
+  assert.equal(location.href, personalUrl);
+  assert.equal(storage.get(selectedGroupKey), 'stored-group');
+  assert.deepEqual(calls, []);
+
+  location.href = ordinaryUrl;
+  assert.equal(await openCalendar(), 'stored-group');
+  assert.deepEqual(calls, ['stored-group']);
+
+  location.href = personalUrl;
+  assert.equal(await openCalendar(), null);
+  select.value = 'chosen-group';
+  await select.change();
+  assert.equal(location.href, ordinaryUrl);
+  assert.equal(storage.get(selectedGroupKey), 'chosen-group');
+  assert.equal(await openCalendar(), 'chosen-group');
+
+  location.href = ordinaryUrl.replace('#month', '&widgetGroup=stored-group#month');
+  assert.equal(await openCalendar(), 'stored-group');
+  assert.equal(location.href, ordinaryUrl);
+  assert.equal(storage.get(selectedGroupKey), 'stored-group');
+  assert.deepEqual(calls, ['stored-group', 'chosen-group', 'stored-group']);
+});
+
 test('그룹 일정 표시는 개인 일정 및 백업 비교가 끝날 때까지 기다리지 않는다', async () => {
   const source = await readFile('assets/js/modules/calendar-groups.js', 'utf8');
   const methods = ['loadGroupEvents', 'getCalendarLoadKey', 'refreshCalendar', 'loadGroups']
@@ -717,7 +807,7 @@ test('그룹 일정 표시는 개인 일정 및 백업 비교가 끝날 때까�
 
 test('자기개발 일정 편집은 새 개인·그룹 조회를 기다리지 않으며 늦은 조회가 저장 결과를 지우지 않는다', async () => {
   const source = await readFile('assets/js/modules/study-calendar.js', 'utf8');
-  const methods = ['compareStudyTodos', 'reloadStoreForMode', 'renderSavedTodo', 'saveTodoEdit']
+  const methods = ['compareStudyTodos', 'reloadStoreForMode', 'findStoredTodoDateKey', 'renderSavedTodo', 'saveTodoEdit']
     .map(name => source.match(new RegExp(`^ {0,2}(?:async )?function ${name}\\([\\s\\S]*?^ {0,2}}$`, 'm'))[0]);
   const oldDate = '2026-11-30';
   const newDate = '2026-12-01';
@@ -750,6 +840,7 @@ test('자기개발 일정 편집은 새 개인·그룹 조회를 기다리지 �
       clampCalendarEndDateTime,
       getFallbackCategory: () => category,
       isReadonlySharedPersonalDetail: () => false,
+      deletions: createCalendarDeletionQueue({ onChange: assert.fail }),
       validateTimeRange: () => true,
       isValidDateKey: () => true,
       saveTodoAtomic: values => { calls.push({ ...values }); return write.promise; },
@@ -781,6 +872,64 @@ test('자기개발 일정 편집은 새 개인·그룹 조회를 기다리지 �
   assert.equal(readCount, 1);
   assert.equal(state.store[newDate][0].text, '새 제목');
   ancillary.resolve();
+});
+
+test('자기개발 일정 삭제는 선택일이 바뀌어도 해당 일정만 숨기고 실패 시 최신 일정을 복원한다', async () => {
+  const source = await readFile('assets/js/modules/study-calendar.js', 'utf8');
+  const methods = ['reloadStoreForMode', 'findStoredTodoDateKey', 'deleteTodo']
+    .map(name => source.match(new RegExp(`^  (?:async )?function ${name}\\([\\s\\S]*?^  }$`, 'm'))[0]);
+  const oldDate = '2026-12-06';
+  const newDate = '2026-12-07';
+  const deleted = { id: 'target', date: oldDate };
+  const stay = { id: 'stay', date: oldDate };
+  const readonly = { id: 'readonly', date: newDate, readonly: true };
+  const latest = { ...deleted, date: newDate, memo: '최신 메모' };
+  const state = { userId: 'me', selectedDateKey: newDate, store: { [oldDate]: [deleted, stay], [newDate]: [readonly] } };
+  const read = deferred();
+  const writes = [deferred(), deferred()];
+  const requested = [];
+  const followups = [];
+  const alerts = [];
+  const deletions = createCalendarDeletionQueue({ onChange() {} });
+  state.group = { markBackupNeeded: () => followups.push('needed') };
+  const { reloadStoreForMode, deleteTodo } = runInNewContext(
+    `let storeRevision = 0;\n${methods.join('\n')}\n({ reloadStoreForMode, deleteTodo });`,
+    {
+      state,
+      deletions,
+      pageRoot: { isConnected: true },
+      fetchUserTodos: () => read.promise,
+      isReadonlySharedPersonalDetail: (todo) => todo.readonly,
+      deleteTodoById: (id) => { requested.push(id); return writes[requested.length - 1].promise; },
+      refreshGroupBackupNeeded: ({ keepConfirmed }) => followups.push(keepConfirmed),
+      scheduleCalendarWidgetRefresh: () => followups.push('widget'),
+      alert: (message) => alerts.push(message),
+    },
+  );
+
+  assert.equal(deleteTodo(readonly.id, newDate), false);
+  assert.equal(deleteTodo(deleted.id, oldDate), true);
+  assert.deepEqual(deletions.visibleStore(state.store), { [oldDate]: [stay], [newDate]: [readonly] });
+  assert.deepEqual(state.store[oldDate], [deleted, stay]);
+  assert.deepEqual(followups, []);
+  state.store = { [oldDate]: [stay], [newDate]: [readonly, latest] };
+  const lateRead = reloadStoreForMode(() => true);
+
+  writes[0].reject(new Error('삭제 실패'));
+  await flushMicrotasks();
+  assert.equal(deletions.visibleStore(state.store)[newDate][1], latest);
+  assert.equal(alerts.length, 1);
+  assert.deepEqual(followups, []);
+
+  assert.equal(deleteTodo(deleted.id, oldDate), true);
+  assert.deepEqual(requested, [deleted.id, deleted.id]);
+  writes[1].resolve();
+  await flushMicrotasks();
+  read.resolve({ [oldDate]: [stay], [newDate]: [readonly, latest] });
+  await lateRead;
+  assert.deepEqual([...state.store[newDate]], [readonly]);
+  assert.deepEqual(state.store[oldDate], [stay]);
+  assert.deepEqual(followups, ['needed', true, 'widget']);
 });
 
 test('세 캘린더의 최초·이전·다음·그룹 적용 로딩 경로와 단순 설정 열기를 구분한다', async () => {

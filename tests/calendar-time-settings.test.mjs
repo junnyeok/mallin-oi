@@ -20,6 +20,7 @@ import {
   getCalendarMonthSwipeOffset,
   scheduleCalendarSelectionScroll,
 } from '../assets/js/modules/calendar-selection-scroll.js';
+import { createCalendarDeletionQueue } from '../assets/js/modules/calendar-deletion.js';
 import { getKoreanPublicHoliday } from '../assets/js/modules/calendar-holidays.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -220,7 +221,7 @@ test('업무 일정 추가·수정·삭제는 같은 날짜의 다른 일정을 
   const editBody = workSource.match(
     /async function saveTodoEdit\([\s\S]*?\n  \}\n\n  function openTodoDetail/,
   )?.[0];
-  const deleteBody = workSource.match(/async function deleteTodo\([\s\S]*?\n  \}/)?.[0];
+  const deleteBody = workSource.match(/function deleteTodo\([\s\S]*?\n  \}/)?.[0];
   const insertBody = workSource.match(/async function insertTodo\([\s\S]*?\n\}(?=\n\n)/)?.[0];
 
   assert.match(addBody, /const category = getCachedCategory\(categoryId\)/);
@@ -232,7 +233,66 @@ test('업무 일정 추가·수정·삭제는 같은 날짜의 다른 일정을 
   assert.match(editBody, /await updateTodo\(payload\)/);
   assert.match(workSource, /rpc\('update_work_calendar_todo', \{\s*p_todo_id: todoId,/);
   assert.doesNotMatch(editBody, /reloadStoreForMode|p_overwrite|confirm\(/);
-  assert.match(deleteBody, /await deleteTodoById\(todoId\)[\s\S]*?removeStoredTodo\(todoId, dateKey\)/);
+  assert.match(deleteBody, /return deletions\.start\(target, \{[\s\S]*?request: \(\) => deleteTodoById\(todoId\),[\s\S]*?commit: \(\) => \{\s*removeStoredTodo\(todoId, dateKey\)/);
+});
+
+test('업무 일정 삭제는 응답 전에 한 건만 숨기고 실패 시 그대로 되돌린다', async () => {
+  const workSource = read('assets/js/modules/work-calendar.js');
+  const helpers = workSource.match(
+    /let storeRevision = 0;[\s\S]*?(?=\n  function refreshGroupBackupNeeded)/,
+  )?.[0];
+  const deleteBody = workSource.match(/function deleteTodo\([\s\S]*?\n  \}/)?.[0];
+  const date = '2026-12-04';
+  const todo = { id: 'day', date };
+  const sibling = { id: 'night', date };
+  const rows = [todo, sibling];
+  const effects = [];
+  const pendingDeletes = [];
+  const state = {
+    store: { [date]: rows },
+    group: { markBackupNeeded: () => effects.push('backup') },
+  };
+  const visibleIds = () => Array.from(
+    deletions.visibleStore(state.store)[date] || [],
+    (item) => item.id,
+  );
+  const deletions = createCalendarDeletionQueue({
+    onChange: () => effects.push(['render', visibleIds()]),
+  });
+  const deleteTodo = vm.runInNewContext(`${helpers}\n${deleteBody}\ndeleteTodo`, {
+    pageRoot: { isConnected: true },
+    state,
+    deletions,
+    deleteTodoById: (id) => new Promise((resolve, reject) => {
+      pendingDeletes.push({ id, resolve, reject });
+    }),
+    isReadonlySharedPersonalDetail: () => false,
+    refreshGroupBackupNeeded: () => effects.push('compare backup'),
+    scheduleCalendarWidgetRefresh: () => effects.push('widget'),
+    alert: () => effects.push('error'),
+  });
+
+  assert.equal(deleteTodo(todo.id, date), true);
+  assert.equal(deleteTodo(todo.id, date), false);
+  assert.deepEqual(visibleIds(), [sibling.id]);
+  assert.equal(state.store[date], rows);
+  assert.deepEqual(effects, [['render', [sibling.id]]]);
+
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(pendingDeletes.map(({ id }) => id), [todo.id]);
+  pendingDeletes[0].reject(new Error('delete failed'));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(visibleIds(), [todo.id, sibling.id]);
+  assert.equal(state.store[date], rows);
+  assert.deepEqual(effects.slice(1), [['render', [todo.id, sibling.id]], 'error']);
+
+  assert.equal(deleteTodo(todo.id, date), true);
+  await new Promise((resolve) => setImmediate(resolve));
+  pendingDeletes[1].resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(Array.from(state.store[date]), [sibling]);
+  assert.deepEqual(visibleIds(), [sibling.id]);
+  assert.ok(effects.includes('backup') && effects.includes('widget'));
 });
 
 test('업무 일정 이동은 저장 응답 직후 표시하고 대기 중인 과거 조회로 되돌아가지 않는다', async () => {
@@ -264,6 +324,7 @@ test('업무 일정 이동은 저장 응답 직후 표시하고 대기 중인 �
     `${helpers}\n${editBody}\n({ saveTodoEdit, reloadStoreForMode })`,
     {
       state,
+      deletions: { has: () => false },
       pageRoot: { isConnected: true },
       fetchUserTodos: () => new Promise((resolve) => pendingReads.push(resolve)),
       updateTodo: () => new Promise((resolve, reject) => {

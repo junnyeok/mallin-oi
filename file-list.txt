@@ -543,6 +543,7 @@
 ./assets/js/modules/calendar-category-order.js
 ./assets/js/modules/calendar-copy-buffer.js
 ./assets/js/modules/calendar-day-memo.js
+./assets/js/modules/calendar-deletion.js
 ./assets/js/modules/calendar-entry-sheet.js
 ./assets/js/modules/calendar-group-backup-comparison.js
 ./assets/js/modules/calendar-group-copy-paste.js
@@ -1638,6 +1639,7 @@
 ./tests/calendar-category-order.test.mjs
 ./tests/calendar-copy-paste.test.mjs
 ./tests/calendar-day-memo.test.mjs
+./tests/calendar-deletion.test.mjs
 ./tests/calendar-event-alarm.test.mjs
 ./tests/calendar-group-backup-state.test.mjs
 ./tests/calendar-group-today.test.mjs
@@ -1780,6 +1782,7 @@
 ./www/assets/js/modules/calendar-category-order.js
 ./www/assets/js/modules/calendar-copy-buffer.js
 ./www/assets/js/modules/calendar-day-memo.js
+./www/assets/js/modules/calendar-deletion.js
 ./www/assets/js/modules/calendar-entry-sheet.js
 ./www/assets/js/modules/calendar-group-backup-comparison.js
 ./www/assets/js/modules/calendar-group-copy-paste.js

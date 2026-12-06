@@ -325,6 +325,34 @@ html.is-calendar-app-mode .home-section {
   box-shadow: none;
 }
 
+.calendar-app-shell__help {
+  position: absolute;
+  inset-block-start: calc(100% + var(--space-4));
+  inset-inline-end: var(--space-12);
+  width: min(360px, calc(100% - var(--space-24)));
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+@media (max-width: 380px) {
+  body[data-page='calendar-work'] :is(.calendar-app-shell__top, .calendar-app-shell__actions) {
+    gap: var(--space-4);
+  }
+
+  body[data-page='calendar-work'] :is(.calendar-app-shell__home, .calendar-app-shell__action) {
+    padding-inline: var(--space-4);
+    font-size: 12px;
+  }
+
+  body[data-page='calendar-work'] .calendar-app-shell__icon {
+    width: 36px;
+    flex-basis: 36px;
+  }
+}
+
 .app-calendar-launcher__profile:focus-visible,
 .app-calendar-account__btn:focus-visible,
 .calendar-app-shell__action:focus-visible,

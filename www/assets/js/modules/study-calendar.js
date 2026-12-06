@@ -17,6 +17,7 @@ import {
   showLoginRequiredPopup,
 } from './auth-store.js';
 import { scheduleCalendarWidgetRefresh } from './calendar-native-widgets.js';
+import { createCalendarDeletionQueue } from './calendar-deletion.js';
 import {
   beginCompletionAudioSession,
   endCompletionAudioSession,
@@ -999,6 +1000,7 @@ function renderPageCalendar(
   const dates = getMonthDates(viewDate, { includeOutside: true });
 
   if (!isGroupMode) {
+    const store = state.deletions.visibleStore(state.store);
     renderWeekdays(grid);
 
     dates.forEach((item) => {
@@ -1007,7 +1009,7 @@ function renderPageCalendar(
         isCurrentMonth: item.isCurrentMonth,
         selectedDateKey: state.selectedDateKey,
         userId: state.userId,
-        store: state.store,
+        store,
         categories: state.categories,
         groupState: state.group?.state,
         onSelect: state.onSelect,
@@ -1127,12 +1129,18 @@ async function initPageCalendar(loadingController, user, isCurrent) {
   ]);
   if (!isCurrent()) return;
 
+  const deletions = createCalendarDeletionQueue({
+    onChange: () => {
+      if (pageRoot.isConnected) renderSchedules();
+    },
+  });
   const state = {
     userId: user.id,
     viewDate,
     selectedDateKey: getTodayKey(),
     categories,
     store,
+    deletions,
     isAddingTodo: false,
     onSelect: null,
     onSelectGroupEvent: null,
@@ -1189,7 +1197,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     return getLatestCategoryById(preferredValue);
   }
 
-  function renderAll() {
+  function renderSchedules() {
     const groupActive = isCalendarGroupActive(state.group?.state);
     const readonlyDetails = groupActive
       ? collectSharedPersonalReadonlyDetails({
@@ -1200,15 +1208,12 @@ async function initPageCalendar(loadingController, user, isCurrent) {
         })
       : [];
 
-    form.hidden = false;
-    renderCategorySelect(typeSelect, state.categories);
-
     renderPageCalendar(state);
 
     renderTodoList({
       selectedDateKey: state.selectedDateKey,
       userId: state.userId,
-      store: state.store,
+      store: deletions.visibleStore(state.store),
       categories: state.categories,
       onToggle: toggleTodo,
       onDelete: deleteTodo,
@@ -1221,6 +1226,12 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       groupActive,
       selectedGroupId: state.group?.state?.selectedGroup?.id || '',
     });
+  }
+
+  function renderAll() {
+    form.hidden = false;
+    renderCategorySelect(typeSelect, state.categories);
+    renderSchedules();
 
     renderCategoryList({
       root: categoryList,
@@ -1252,6 +1263,12 @@ async function initPageCalendar(loadingController, user, isCurrent) {
   function selectGroupEvent(event) {
     const dateKey = String(event?.event_date || '').slice(0, 10);
     if (dateKey) selectDate(dateKey);
+  }
+
+  function findStoredTodoDateKey(todoId, dateKey) {
+    const hasTodo = (todos = []) => todos.some((todo) => todo.id === todoId);
+    if (hasTodo(state.store[dateKey])) return dateKey;
+    return Object.keys(state.store).find((key) => hasTodo(state.store[key])) || dateKey;
   }
 
   function renderSavedTodo(todo, previousDateKey = todo.date) {
@@ -1292,6 +1309,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     if (
       !target ||
       isReadonlySharedPersonalDetail(target, state.userId) ||
+      deletions.has(target) ||
       pendingCompletionTodoIds.has(todoId)
     ) {
       return;
@@ -1306,12 +1324,15 @@ async function initPageCalendar(loadingController, user, isCurrent) {
         done: nextDone,
       });
 
-      const savedTodo = (state.store[dateKey] || []).find((todo) => todo.id === todoId);
+      const currentDateKey = findStoredTodoDateKey(todoId, dateKey);
+      const savedTodo = (state.store[currentDateKey] || []).find((todo) => todo.id === todoId);
       if (savedTodo) savedTodo.done = nextDone;
       storeRevision += 1;
       renderAll();
       refreshGroupBackupNeeded();
-      if (nextDone) completionCelebration.celebrate();
+      if (nextDone && savedTodo && !deletions.has(savedTodo)) {
+        completionCelebration.celebrate();
+      }
     } catch (error) {
       renderAll();
       alert('완료 상태 변경에 실패했어. 잠시 후 다시 시도해줘.');
@@ -1320,34 +1341,30 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     }
   }
 
-  async function deleteTodo(todoId) {
-    const dateKey = state.selectedDateKey;
-    const todos = state.store[dateKey] || [];
-    const target = todos.find((todo) => todo.id === todoId);
+  function deleteTodo(todoId, dateKey) {
+    const sourceDateKey = findStoredTodoDateKey(todoId, dateKey);
+    const target = (state.store[sourceDateKey] || []).find((todo) => todo.id === todoId);
 
     if (!target || isReadonlySharedPersonalDetail(target, state.userId)) {
       return false;
     }
 
-    try {
-      await deleteTodoById(todoId);
-
-      state.store[dateKey] = (state.store[dateKey] || []).filter(
-        (todo) => todo.id !== todoId,
-      );
-
-      if (state.store[dateKey].length === 0) {
-        delete state.store[dateKey];
-      }
-
-      storeRevision += 1;
-      renderAll();
-      refreshGroupBackupNeeded();
-      return true;
-    } catch (error) {
-      alert('할 일 삭제에 실패했어. 잠시 후 다시 시도해줘.');
-      throw error;
-    }
+    return deletions.start(target, {
+      request: () => deleteTodoById(todoId),
+      commit: () => {
+        const currentDateKey = findStoredTodoDateKey(todoId, sourceDateKey);
+        const remaining = (state.store[currentDateKey] || []).filter((todo) => todo.id !== todoId);
+        if (remaining.length) state.store[currentDateKey] = remaining;
+        else delete state.store[currentDateKey];
+        storeRevision += 1;
+        if (pageRoot.isConnected) {
+          state.group?.markBackupNeeded?.();
+          refreshGroupBackupNeeded({ keepConfirmed: true });
+        }
+        scheduleCalendarWidgetRefresh();
+      },
+      onError: () => alert('할 일 삭제에 실패했어. 잠시 후 다시 시도해줘.'),
+    });
   }
 
   function validateTimeRange({
@@ -1389,7 +1406,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     const fallback = getFallbackCategory(state.categories);
     const nextCategory = category || fallback;
 
-    if (!target || isReadonlySharedPersonalDetail(target, state.userId)) return;
+    if (!target || isReadonlySharedPersonalDetail(target, state.userId) || deletions.has(target)) return;
 
     const nextText = String(text || '').trim();
     const nextMemo = String(memo || '');
@@ -1429,10 +1446,9 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       todoEndTime: nextEndTime,
       categoryId: nextCategory.id,
     });
-    const currentDateKey = (state.store[sourceDateKey] || []).some((todo) => todo.id === todoId)
-      ? sourceDateKey
-      : Object.keys(state.store).find((key) => state.store[key].some((todo) => todo.id === todoId)) || sourceDateKey;
-    const latestTodo = (state.store[currentDateKey] || []).find((todo) => todo.id === todoId) || target;
+    const currentDateKey = findStoredTodoDateKey(todoId, sourceDateKey);
+    const latestTodo = (state.store[currentDateKey] || []).find((todo) => todo.id === todoId);
+    if (!latestTodo) return;
     renderSavedTodo({
       ...latestTodo,
       text: nextText,
@@ -1459,7 +1475,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
   }
 
   function openStudyDetailSheet({ todo = null, opener = entrySheetOpen } = {}) {
-    if (todo && isReadonlySharedPersonalDetail(todo, state.userId)) return;
+    if (todo && (isReadonlySharedPersonalDetail(todo, state.userId) || deletions.has(todo))) return;
     const isEdit = Boolean(todo?.id);
     const category = isEdit
       ? getCategoryByTodo(todo, state.categories)
@@ -1620,7 +1636,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
         }
       },
       onDelete: isEdit
-        ? async () => deleteTodo(todo.id)
+        ? () => deleteTodo(todo.id, startDate)
         : undefined,
     });
 

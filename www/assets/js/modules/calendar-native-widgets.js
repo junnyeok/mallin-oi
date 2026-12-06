@@ -180,15 +180,14 @@ export async function consumeCalendarWidgetRoute({ navigate = true } = {}) {
     const result = await plugin.consumePendingRoute();
     const href = getCalendarHref(result?.calendarType);
 
-    // A group tap can change the group without changing the calendar type.
     if (!navigate || !href) return false;
-    if (result.groupId) {
-      window.location.replace(href + '&widgetGroup=' + encodeURIComponent(result.groupId));
-      return true;
-    }
-    if (window.location.pathname === href.split('?')[0]) return false;
 
-    window.location.replace(href);
+    // An empty widgetGroup opens the personal view even when a group is saved.
+    const groupId = result.groupId || '';
+    const target = href + '&widgetGroup=' + encodeURIComponent(groupId);
+    if (!groupId && window.location.pathname + window.location.search === target) return false;
+
+    window.location.replace(target);
     return true;
   } catch (error) {
     console.error('[calendar-native-widgets] route consume failed:', error);

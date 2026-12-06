@@ -30,6 +30,7 @@ import {
 import { collectSharedPersonalReadonlyDetails } from './calendar-shared-personal-readonly-collector.js';
 import { scheduleCalendarWidgetRefresh } from './calendar-native-widgets.js';
 import { openCalendarDetailSheet } from './calendar-entry-sheet.js';
+import { createCalendarDeletionQueue } from './calendar-deletion.js';
 import { createEventAlarmEditor, cancelEventAlarms } from './event-alarm-picker.js';
 import { createCalendarLoadingController } from './calendar-loading.js';
 import { appendKoreanHolidayBadge } from './calendar-holidays.js';
@@ -1123,6 +1124,7 @@ function renderPageCalendar(
     grid = document.getElementById('eventCalendarGrid'),
     monthLabel = document.getElementById('eventCalendarMonthLabel'),
     viewDate = state.viewDate,
+    visibleStore,
     updateMonthLabel = true,
   } = {},
 ) {
@@ -1137,6 +1139,7 @@ function renderPageCalendar(
   const dates = getMonthDates(viewDate, { includeOutside: true });
 
   if (!isGroupMode) {
+    const store = visibleStore ?? state.deletions.visibleStore(state.store);
     renderWeekdays(grid);
 
     dates.forEach((item) => {
@@ -1145,7 +1148,7 @@ function renderPageCalendar(
         isCurrentMonth: item.isCurrentMonth,
         selectedDateKey: state.selectedDateKey,
         userId: state.userId,
-        store: state.store,
+        store,
         categories: state.categories,
         groupState: state.group?.state,
         onSelect: state.onSelect,
@@ -1381,12 +1384,19 @@ async function initPageCalendar(loadingController, user, isCurrent) {
   ]);
   if (!isCurrent()) return;
 
+  const deletions = createCalendarDeletionQueue({
+    getKey: (todo) => todo.eventRangeId || todo.id,
+    onChange: () => {
+      if (pageRoot.isConnected) renderAll({ refreshWidgets: false });
+    },
+  });
   const state = {
     userId: user.id,
     viewDate,
     selectedDateKey: getTodayKey(),
     categories,
     store,
+    deletions,
     isAddingTodo: false,
     onSelect: null,
     onSelectGroupEvent: null,
@@ -1499,8 +1509,9 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     return getLatestCategoryById(preferredValue);
   }
 
-  function renderAll() {
+  function renderAll({ refreshWidgets = true } = {}) {
     const groupActive = isCalendarGroupActive(state.group?.state);
+    const visibleStore = deletions.visibleStore(state.store);
     const readonlyDetails = groupActive
       ? collectSharedPersonalReadonlyDetails({
           groupState: state.group.state,
@@ -1513,12 +1524,12 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     form.hidden = false;
     renderCategorySelect(typeSelect, state.categories);
 
-    renderPageCalendar(state);
+    renderPageCalendar(state, { visibleStore });
 
     renderTodoList({
       selectedDateKey: state.selectedDateKey,
       userId: state.userId,
-      store: state.store,
+      store: visibleStore,
       categories: state.categories,
       onOpenDetail: openTodoDetail,
       onReorder: () => {
@@ -1538,7 +1549,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
       onReorder: reorderCategories,
     });
 
-    scheduleCalendarWidgetRefresh();
+    if (refreshWidgets) scheduleCalendarWidgetRefresh();
   }
 
   function selectDate(dateKey) {
@@ -1584,27 +1595,28 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     return base;
   }
 
-  async function deleteTodo(todoId) {
+  function deleteTodo(todoId) {
     const target = Object.values(state.store).flat().find(
       (todo) => todo.id === todoId,
     );
 
-    if (!target || isReadonlySharedPersonalDetail(target, state.userId)) {
+    if (!target || state.isAddingTodo || isReadonlySharedPersonalDetail(target, state.userId)) {
       return false;
     }
 
-    try {
-      await deleteTodoRange(todoId);
-      try { await cancelEventAlarms(`event:${state.userId}:${target.eventRangeId || target.id}`); }
-      catch { alert('일정은 삭제됐지만 이 기기의 알람 해제를 확인하지 못했어요. 휴대폰 설정에서 알람을 확인해 주세요.'); }
-      await reloadStoreForMode();
-      renderAll();
-      refreshGroupBackupNeeded();
-      return true;
-    } catch (error) {
-      alert('일정 삭제에 실패했어. 잠시 후 다시 시도해줘.');
-      throw error;
-    }
+    return deletions.start(target, {
+      request: () => deleteTodoRange(todoId),
+      commit: () => {
+        applySavedTodoRange([], target);
+        // The group board keeps the last explicit backup until the owner backs up again.
+        if (pageRoot.isConnected) refreshGroupBackupNeeded();
+        scheduleCalendarWidgetRefresh();
+        void cancelEventAlarms(`event:${state.userId}:${target.eventRangeId || target.id}`).catch(() => {
+          alert('일정은 삭제됐지만 이 기기의 알람 해제를 확인하지 못했어요. 휴대폰 설정에서 알람을 확인해 주세요.');
+        });
+      },
+      onError: () => alert('일정 삭제에 실패했어. 잠시 후 다시 시도해줘.'),
+    });
   }
 
   function renderSavedTodoRange(dateKeys) {
@@ -1635,12 +1647,11 @@ async function initPageCalendar(loadingController, user, isCurrent) {
   }
 
   function openTodoDetail(todo, opener) {
-    if (isReadonlySharedPersonalDetail(todo, state.userId)) return;
     openEventDetailSheet({ todo, opener });
   }
 
   function openEventDetailSheet({ todo = null, opener = entrySheetOpen } = {}) {
-    if (todo && isReadonlySharedPersonalDetail(todo, state.userId)) return;
+    if (todo && (deletions.has(todo) || isReadonlySharedPersonalDetail(todo, state.userId))) return;
     const isEdit = Boolean(todo?.id);
     const category = isEdit ? getCategoryByTodo(todo, state.categories) : state.categories[0] || getFallbackCategory(state.categories);
     const todoDateRange = isEdit ? getTodoDateRange(todo, state.store) : [];
@@ -1798,6 +1809,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
         try { prepared = await alarmEditor.prepare(alarmEvent); }
         catch (error) { alarmEditor.showError(error); throw error; }
         if (state.isAddingTodo) throw new Error('Event todo save in progress.');
+        if (savedTodo && deletions.has(savedTodo)) throw new Error('이 일정을 삭제하는 중이에요.');
         state.isAddingTodo = true;
         alarmEditor.setLocked(true);
         let eventSaved = Boolean(pendingEdit || (createdOnce && !savedTodo));
@@ -1866,11 +1878,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
           alarmEditor.setLocked(false);
         }
       },
-      onDelete: isEdit
-        ? async () => {
-            return deleteTodo(savedTodo.id);
-          }
-        : null,
+      onDelete: isEdit ? () => deleteTodo(savedTodo.id) : null,
       deleteDescription: isEdit ? getDeleteDescription(todo) : '',
     });
 

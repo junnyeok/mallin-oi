@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import test from 'node:test';
 
 const source = readFileSync(new URL('../assets/js/modules/calendar-native-widgets.js', import.meta.url), 'utf8');
-function start(pending, { pathname = '/index.html', native = true } = {}) {
+function start(pending, { pathname = '/index.html', search = '', native = true } = {}) {
   const destinations = [];
   let reads = 0;
   let onUrlOpen;
@@ -18,7 +18,7 @@ function start(pending, { pathname = '/index.html', native = true } = {}) {
         assert.equal(onUrlOpen, undefined);
         onUrlOpen = callback;
       } } } },
-      location: { pathname, replace: href => destinations.push(href) },
+      location: { pathname, search, replace: href => destinations.push(href) },
     },
   });
   vm.runInContext(source.replaceAll('export ', '') + '\nglobalThis.consume = consumeCalendarWidgetRoute; globalThis.init = initCalendarWidgetNavigation;', context);
@@ -46,7 +46,7 @@ test('위젯으로 새로 시작한 경우에만 지정 캘린더로 한 번 이
   for (const type of ['study', 'work', 'event']) {
     const app = start(type);
     assert.equal(await app.init(), true);
-    assert.deepEqual(app.destinations, [`/calendar-${type}.html?app=calendar`]);
+    assert.deepEqual(app.destinations, [`/calendar-${type}.html?app=calendar&widgetGroup=`]);
     assert.equal(await app.consume(), false);
     assert.equal(app.destinations.length, 1);
   }
@@ -66,7 +66,7 @@ test('실행 중인 앱은 위젯에서 지정한 세 캘린더로 각각 이동
     await Promise.all([app.init(), app.init()]);
     await app.open(`mallinoi://calendar?type=${tapped}`, tapped);
     await app.open(`mallinoi://calendar?type=${tapped}`);
-    assert.deepEqual(app.destinations, [`/calendar-${tapped}.html?app=calendar`]);
+    assert.deepEqual(app.destinations, [`/calendar-${tapped}.html?app=calendar&widgetGroup=`]);
   }
 });
 
@@ -75,11 +75,11 @@ test('명시적 홈 진입에서 이전 요청은 버리되 이후 위젯 탭은
   assert.equal(await app.init({ discardPending: true }), false);
   assert.deepEqual(app.destinations, []);
   await app.open('mallinoi://calendar?type=event', 'event');
-  assert.deepEqual(app.destinations, ['/calendar-event.html?app=calendar']);
+  assert.deepEqual(app.destinations, ['/calendar-event.html?app=calendar&widgetGroup=']);
 });
 
-test('현재 캘린더 탭은 다시 로드하지 않고 소셜 인증 주소는 무시한다', async () => {
-  const app = start('', { pathname: '/calendar-study.html' });
+test('이미 개인 위젯 화면이 열린 경우에는 다시 로드하지 않고 소셜 인증 주소는 무시한다', async () => {
+  const app = start('', { pathname: '/calendar-study.html', search: '?app=calendar&widgetGroup=' });
   await app.init();
   const initialReads = app.reads();
   await app.open('mallinoi://auth/callback#request=example');
@@ -91,11 +91,23 @@ test('현재 캘린더 탭은 다시 로드하지 않고 소셜 인증 주소는
   assert.deepEqual(app.destinations, []);
 });
 
+test('같은 종류의 그룹 화면에서 개인 위젯을 누르면 개인 화면을 연다', async () => {
+  for (const type of ['study', 'work', 'event']) {
+    const app = start('', { pathname: `/calendar-${type}.html`, search: '?app=calendar' });
+    await app.init();
+    await app.open(`mallinoi://calendar?type=${type}&group=first`, { calendarType: type, groupId: 'first' });
+    await app.open(`mallinoi://calendar?type=${type}`, { calendarType: type, groupId: '' });
+    await app.open(`mallinoi://calendar?type=${type}&group=second`, { calendarType: type, groupId: 'second' });
+    assert.deepEqual(app.destinations, ['first', '', 'second'].map(id =>
+      `/calendar-${type}.html?app=calendar&widgetGroup=${id}`));
+  }
+});
+
 test('위젯에서 계정 페이지를 벗어날 때 앱 루트의 캘린더를 연다', async () => {
   const app = start('', { pathname: '/account/verify.html' });
   await app.init();
   await app.open('mallinoi://calendar?type=work', 'work');
-  assert.deepEqual(app.destinations, ['/calendar-work.html?app=calendar']);
+  assert.deepEqual(app.destinations, ['/calendar-work.html?app=calendar&widgetGroup=']);
 });
 
 test('일반 웹에서는 네이티브 요청을 소비하거나 화면을 바꾸지 않는다', async () => {
@@ -110,7 +122,7 @@ test('실제 홈 초기화는 명시적인 홈 이동을 우선하고 일반 위
     .replace(/^import[\s\S]*?from ['"][^'"]+['"];\n/gm, '');
   for (const [search, expected, expectedReads] of [
     ['?app=calendar&home=1', [], 2],
-    ['?app=calendar', ['/calendar-work.html?app=calendar'], 1],
+    ['?app=calendar', ['/calendar-work.html?app=calendar&widgetGroup='], 1],
   ]) {
     const destinations = [];
     let reads = 0;
