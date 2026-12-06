@@ -337,7 +337,7 @@ html.is-calendar-app-mode .home-section {
   box-shadow: var(--shadow-card);
 }
 
-@media (max-width: 380px) {
+@media (max-width: 420px) {
   :is(.calendar-app-shell__top, .calendar-app-shell__actions) {
     gap: var(--space-4);
   }
