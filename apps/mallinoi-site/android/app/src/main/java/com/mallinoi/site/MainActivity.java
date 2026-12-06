@@ -139,10 +139,7 @@ public final class MainActivity extends Activity {
 
     private void openSite(Uri destination, boolean offerPairing) {
         int currentRequest = ++browserRequest;
-        if (HOME.equals(destination)) {
-            showOpening(true);
-            destination = destination.buildUpon().appendQueryParameter("_app_launch", "android").build();
-        }
+        if (HOME.equals(destination)) showOpening(true);
         if (offerPairing) {
             pushRegistration.prepareBrowserUri(destination, uri -> launchSite(uri, currentRequest));
         } else {
@@ -166,6 +163,10 @@ public final class MainActivity extends Activity {
     }
 
     static void openInBrowser(Activity activity, Uri destination) {
+        if (HOME.getScheme().equals(destination.getScheme())
+            && HOME.getAuthority().equals(destination.getAuthority())) {
+            destination = destination.buildUpon().appendQueryParameter("_app_launch", "android").build();
+        }
         // Chrome supplies the current address as data when it sends this explicit intent.
         int mutableFlag = Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0;
         PendingIntent save = PendingIntent.getActivity(activity, 0,
