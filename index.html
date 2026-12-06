@@ -138,6 +138,9 @@
         root.dataset.homeLaunch = 'true';
 
         if (android) {
+          try {
+            window.sessionStorage.setItem('mallinoi:site-app:android', '1');
+          } catch {}
           root.classList.add('is-home-app-launching');
           cover.querySelector('img').loading = 'eager';
           cover.hidden = false;

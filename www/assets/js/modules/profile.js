@@ -12,7 +12,6 @@ import {
   getLocalCurrentBgmTrackId,
   getLocalSelectedBgmTrackIds,
   saveRemoteBgmPreferences,
-  syncLocalCurrentBgmTrackSelection,
 } from './bgm-preferences.js';
 
 const PROFILE_BUCKET = 'profile-images';
@@ -90,6 +89,7 @@ const [
 let profileFeaturedBgmState = null;
 let profileFeaturedBgmResumeHandle = null;
 let profileBioContrastController = null;
+const pendingInventorySaves = new Map();
 
 const profileBackgroundContrastAnalyzer =
   createProfileBackgroundContrastAnalyzer();
@@ -524,6 +524,52 @@ function setMsg(text, color = 'var(--color-text-sub)') {
   el.style.color = color;
 }
 
+async function saveInventoryChange(listEl, {
+  apply, restore, persist, change, successMessage, failureMessage,
+}) {
+  const key = `${change.userId}:${listEl.id}`;
+  if (pendingInventorySaves.has(key)) return false;
+
+  listEl.setAttribute('aria-busy', 'true');
+  const result = (async () => {
+    try {
+      apply();
+      await persist();
+    } catch (error) {
+      console.error(`[profile] ${change.source} save failed:`, error);
+      if (listEl.isConnected) {
+        restore();
+        setMsg(failureMessage, 'red');
+      }
+      return false;
+    }
+
+    if (listEl.isConnected) setMsg(successMessage, 'green');
+    emitEquipmentChanged(change);
+    return true;
+  })();
+  pendingInventorySaves.set(key, { userId: change.userId, result });
+
+  try {
+    return await result;
+  } finally {
+    pendingInventorySaves.delete(key);
+    listEl.removeAttribute('aria-busy');
+  }
+}
+
+function saveProfileEquipment(listEl, profileRow, patch, render, feedback) {
+  return saveInventoryChange(listEl, {
+    ...feedback,
+    apply: () => render({ ...profileRow, ...patch }),
+    restore: () => render(profileRow),
+    persist: () => updateProfileRow(profileRow.id, {
+      ...patch,
+      updated_at: new Date().toISOString(),
+    }),
+  });
+}
+
 function getProfileImageSrc(url) {
   return String(url || '').trim() || DEFAULT_PROFILE_IMAGE;
 }
@@ -846,6 +892,12 @@ async function loadProfileRowWithFeaturedBgmFallback(tableName, userId, fields) 
 }
 
 async function loadProfileRow(userId) {
+  const pending = [...pendingInventorySaves.values()]
+    .filter((save) => save.userId === userId);
+  if (pending.length) {
+    await Promise.allSettled(pending.map((save) => save.result));
+  }
+
   return loadProfileRowWithFeaturedBgmFallback('profiles', userId, [
     'id',
     'nickname',
@@ -1051,44 +1103,19 @@ function renderCharacterEffectSection({
 
       const nextEffectItemId = isEquipped ? null : effectItemId;
 
-      setMsg(isEquipped ? '캐릭터 효과 해제 중...' : '캐릭터 효과 장착 중...');
-
-      try {
-        await updateProfileRow(profileRow.id, {
-          equipped_character_effect_item_id: nextEffectItemId,
-          updated_at: new Date().toISOString(),
-        });
-
-        profileRow = {
-          ...profileRow,
-          equipped_character_effect_item_id: nextEffectItemId,
-        };
-
-        renderEquippedCharacterEffectOnPreview(nextEffectItemId);
-        renderCharacterEffectSection({
-          isOwnProfile,
-          profileRow,
-          ownedStoreItemIds,
-        });
-
-        setMsg(
-          isEquipped ? '캐릭터 효과 해제 완료!' : '캐릭터 효과 장착 완료!',
-          'green',
-        );
-
-        emitEquipmentChanged({
+      await saveProfileEquipment(listEl, profileRow, {
+        equipped_character_effect_item_id: nextEffectItemId,
+      }, (row) => renderCharacterEffectSection({
+        isOwnProfile, profileRow: row, ownedStoreItemIds,
+      }), {
+        change: {
           userId: profileRow.id,
           source: 'profile-character-effect',
           changed: ['characterEffect'],
-        });
-
-        window.dispatchEvent(new Event('auth-changed'));
-
-        window.dispatchEvent(new Event('auth-changed'));
-      } catch (error) {
-        console.error('[profile] equip character effect failed:', error);
-        setMsg('캐릭터 효과 저장 중 오류가 발생했어.', 'red');
-      }
+        },
+        successMessage: isEquipped ? '캐릭터 효과 해제 완료!' : '캐릭터 효과 장착 완료!',
+        failureMessage: '캐릭터 효과 저장 중 오류가 발생했어.',
+      });
     });
   });
 }
@@ -2054,43 +2081,19 @@ function renderProfileBackgroundSection({
 
       const nextBackgroundItemId = isEquipped ? null : backgroundItemId;
 
-      setMsg(isEquipped ? '프로필배경 해제 중...' : '프로필배경 장착 중...');
-
-      try {
-        await updateProfileRow(profileRow.id, {
-          equipped_profile_background_item_id: nextBackgroundItemId,
-          updated_at: new Date().toISOString(),
-        });
-
-        profileRow = {
-          ...profileRow,
-          equipped_profile_background_item_id: nextBackgroundItemId,
-        };
-
-        applyProfileBackground(profileRow);
-
-        renderProfileBackgroundSection({
-          isOwnProfile,
-          profileRow,
-          ownedStoreItemIds,
-        });
-
-        setMsg(
-          isEquipped ? '프로필배경 해제 완료!' : '프로필배경 장착 완료!',
-          'green',
-        );
-
-        emitEquipmentChanged({
+      await saveProfileEquipment(listEl, profileRow, {
+        equipped_profile_background_item_id: nextBackgroundItemId,
+      }, (row) => renderProfileBackgroundSection({
+        isOwnProfile, profileRow: row, ownedStoreItemIds,
+      }), {
+        change: {
           userId: profileRow.id,
           source: 'profile-background',
           changed: ['profileBackground'],
-        });
-
-        window.dispatchEvent(new Event('auth-changed'));
-      } catch (error) {
-        console.error('[profile] equip profile background failed:', error);
-        setMsg('프로필배경 저장 중 오류가 발생했어.', 'red');
-      }
+        },
+        successMessage: isEquipped ? '프로필배경 해제 완료!' : '프로필배경 장착 완료!',
+        failureMessage: '프로필배경 저장 중 오류가 발생했어.',
+      });
     });
   });
 }
@@ -2277,45 +2280,19 @@ function renderProfileFrameSection({
 
         const nextFrameItemId = isEquipped ? null : frameItemId;
 
-        setMsg(
-          isEquipped ? '프로필테두리 해제 중...' : '프로필테두리 장착 중...',
-        );
-
-        try {
-          await updateProfileRow(profileRow.id, {
-            equipped_profile_frame_item_id: nextFrameItemId,
-            updated_at: new Date().toISOString(),
-          });
-
-          profileRow = {
-            ...profileRow,
-            equipped_profile_frame_item_id: nextFrameItemId,
-          };
-
-          applyProfileFrame(profileRow);
-
-          renderProfileFrameSection({
-            isOwnProfile,
-            profileRow,
-            ownedStoreItemIds,
-          });
-
-          setMsg(
-            isEquipped ? '프로필테두리 해제 완료!' : '프로필테두리 장착 완료!',
-            'green',
-          );
-
-          emitEquipmentChanged({
+        await saveProfileEquipment(listEl, profileRow, {
+          equipped_profile_frame_item_id: nextFrameItemId,
+        }, (row) => renderProfileFrameSection({
+          isOwnProfile, profileRow: row, ownedStoreItemIds,
+        }), {
+          change: {
             userId: profileRow.id,
             source: 'profile-frame',
             changed: ['profileFrame'],
-          });
-
-          window.dispatchEvent(new Event('auth-changed'));
-        } catch (error) {
-          console.error('[profile] equip profile frame failed:', error);
-          setMsg('프로필테두리 저장 중 오류가 발생했어.', 'red');
-        }
+          },
+          successMessage: isEquipped ? '프로필테두리 해제 완료!' : '프로필테두리 장착 완료!',
+          failureMessage: '프로필테두리 저장 중 오류가 발생했어.',
+        });
       });
     },
   );
@@ -2430,6 +2407,7 @@ function renderBgmSection({
     profileRow?.profile_featured_bgm_item_id || '',
   ).trim();
   let isFeaturedBgmSaving = false;
+  let pendingSelectedTrackIds = null;
 
   function getNormalizedSelectedTrackIds() {
     return new Set(
@@ -2440,7 +2418,7 @@ function renderBgmSection({
   }
 
   function renderList() {
-    const selectedTrackIds = getNormalizedSelectedTrackIds();
+    const selectedTrackIds = pendingSelectedTrackIds ?? getNormalizedSelectedTrackIds();
 
 
     const sortedBgmRows = sortByItemOrder(bgmRows, getItemOrder(bgmPreferenceUserId, 'bgm'));
@@ -2482,32 +2460,37 @@ function renderBgmSection({
           }
 
           const nextIds = [...nextSelectedTrackIds];
-          const nextCurrentTrackId = syncLocalCurrentBgmTrackSelection(nextIds);
+          const currentTrackId = getLocalCurrentBgmTrackId();
+          const nextCurrentTrackId = nextSelectedTrackIds.has(currentTrackId)
+            ? currentTrackId
+            : nextIds[0];
 
-          try {
-            await saveRemoteBgmPreferences(bgmPreferenceUserId, {
-              selectedTrackIds: nextIds,
-              currentTrackId: nextCurrentTrackId,
-            });
-
-            renderList();
-
-            setMsg(
-              wasSelected ? 'BGM 선택 해제 완료!' : 'BGM 선택 완료!',
-              'green',
-            );
-
-            emitEquipmentChanged({
+          const saved = await saveInventoryChange(listEl, {
+            apply: () => {
+              pendingSelectedTrackIds = nextSelectedTrackIds;
+              renderList();
+            },
+            restore: () => {
+              pendingSelectedTrackIds = null;
+              renderList();
+            },
+            persist: async () => {
+              await saveRemoteBgmPreferences(bgmPreferenceUserId, {
+                selectedTrackIds: nextIds,
+                currentTrackId: nextCurrentTrackId,
+              });
+              pendingSelectedTrackIds = null;
+            },
+            change: {
               userId: bgmPreferenceUserId,
               source: 'profile-bgm',
               changed: ['bgm'],
-            });
+            },
+            successMessage: wasSelected ? 'BGM 선택 해제 완료!' : 'BGM 선택 완료!',
+            failureMessage: 'BGM 선택 저장 중 오류가 발생했어.',
+          });
 
-            window.dispatchEvent(new Event('bgm-selection-changed'));
-          } catch (error) {
-            console.error('[profile] save bgm preferences failed:', error);
-            setMsg('BGM 선택 저장 중 오류가 발생했어.', 'red');
-          }
+          if (saved) window.dispatchEvent(new Event('bgm-selection-changed'));
         });
       },
     );
@@ -2652,7 +2635,11 @@ async function renderEmoticonInventorySection({
     return;
   }
 
-  const packs = await loadOwnedEmoticonPacks(userId);
+  const [packs] = await Promise.all([
+    loadOwnedEmoticonPacks(userId),
+    loadItemOrder(userId, 'emoticon'),
+  ]);
+  if (!listEl.isConnected) return;
 
   if (!packs.length) {
     listEl.innerHTML = `<div class="profile-character-empty">보유한 이모티콘팩이 없어.</div>`;
@@ -2660,49 +2647,46 @@ async function renderEmoticonInventorySection({
     return;
   }
 
-  const order = await loadItemOrder(userId, 'emoticon');
-  const sortedPacks = sortByItemOrder(packs, order, pack => pack.itemId);
+  function renderList() {
+    const order = getItemOrder(userId, 'emoticon');
+    const sortedPacks = sortByItemOrder(packs, order, (pack) => pack.itemId);
+    const orderItems = sortedPacks.map((pack) => ({ id: pack.itemId, label: pack.label }));
 
-  listEl.innerHTML = sortedPacks.map(renderEmoticonPackCard).join('');
-  listEl.querySelectorAll('.profile-emoticon-card').forEach((card, index) => {
-    appendItemOrderButton(card, {userId, type: 'emoticon', items: sortedPacks.map(pack => ({id: pack.itemId, label: pack.label})),
-      itemId: sortedPacks[index].itemId, onSaved: () => renderEmoticonInventorySection({isOwnProfile, currentUser})});
-  });
-
-
-  applyInventoryLimitByIds('profileEmoticonWrap', 'profileEmoticonList');
-
-  Array.from(listEl.querySelectorAll('[data-emoticon-pack-item-id]')).forEach(
-    (button) => {
+    listEl.innerHTML = sortedPacks.map(renderEmoticonPackCard).join('');
+    listEl.querySelectorAll('.profile-emoticon-card').forEach((card, index) => {
+      const pack = sortedPacks[index];
+      const { itemId } = pack;
+      appendItemOrderButton(card, {
+        userId, type: 'emoticon', items: orderItems, itemId, onSaved: renderList,
+      });
+      const button = card.querySelector('[data-emoticon-pack-item-id]');
       button.addEventListener('click', async () => {
-        const itemId = String(button.dataset.emoticonPackItemId || '').trim();
-        const isEquipped = button.dataset.equipped === 'true';
+        const { isEquipped } = pack;
 
-        if (!itemId) return;
-
-        setMsg(isEquipped ? '이모티콘팩 해제 중...' : '이모티콘팩 장착 중...');
-
-        try {
-          await setEmoticonPackEquipped(userId, itemId, !isEquipped);
-          await renderEmoticonInventorySection({ isOwnProfile, currentUser });
-
-          setMsg(
-            isEquipped ? '이모티콘팩 해제 완료!' : '이모티콘팩 장착 완료!',
-            'green',
-          );
-
-          emitEquipmentChanged({
+        await saveInventoryChange(listEl, {
+          apply: () => {
+            pack.isEquipped = !isEquipped;
+            renderList();
+          },
+          restore: () => {
+            pack.isEquipped = isEquipped;
+            renderList();
+          },
+          persist: () => setEmoticonPackEquipped(userId, itemId, !isEquipped),
+          change: {
             userId,
             source: 'profile-emoticon',
             changed: ['emoticons'],
-          });
-        } catch (error) {
-          console.error('[profile] save emoticon pack equipment failed:', error);
-          setMsg('이모티콘팩 장착 상태 저장 중 오류가 발생했어.', 'red');
-        }
+          },
+          successMessage: isEquipped ? '이모티콘팩 해제 완료!' : '이모티콘팩 장착 완료!',
+          failureMessage: '이모티콘팩 장착 상태 저장 중 오류가 발생했어.',
+        });
       });
-    },
-  );
+    });
+    applyInventoryLimitByIds('profileEmoticonWrap', 'profileEmoticonList');
+  }
+
+  renderList();
 }
 
 function shouldAutoScrollToBgmInventory() {
@@ -2802,29 +2786,6 @@ function renderCharacterSection({
     equippedImageUrl: getEquippedImageUrl(),
   });
 
-  const normalizedEquippedImageUrl = getEquippedImageUrl();
-
-  if (
-    isOwnProfile &&
-    profileRow?.id &&
-    getCharacterImageSrc(profileRow?.equipped_character_image_url) !==
-      normalizedEquippedImageUrl
-  ) {
-    updateProfileRow(profileRow.id, {
-      equipped_character_image_url: normalizedEquippedImageUrl,
-      updated_at: new Date().toISOString(),
-    })
-      .then(() => {
-        profileRow = {
-          ...profileRow,
-          equipped_character_image_url: normalizedEquippedImageUrl,
-        };
-      })
-      .catch((error) => {
-        console.error('[profile] normalize equipped character failed:', error);
-      });
-  }
-
   previewEl.src = getEquippedImageUrl();
   previewEl.alt = isOwnProfile ? '내 캐릭터' : '이용자 캐릭터';
 
@@ -2894,46 +2855,33 @@ function renderCharacterSection({
   async function equipCharacterSkin(
     imagePath,
     skinName,
-    { successMessage = '' } = {},
+    { successMessage = '', characterCode = selectedCharacterCode } = {},
   ) {
     const nextImagePath = getCharacterImageSrc(imagePath);
 
-    if (nextImagePath === getEquippedImageUrl()) {
+    if (nextImagePath === getCharacterImageSrc(profileRow?.equipped_character_image_url)) {
       setMsg('이미 착용 중인 캐릭터야.');
       return;
     }
 
-    setMsg('캐릭터 적용 중...');
+    const previousCharacterCode = selectedCharacterCode;
+    const previousRow = profileRow;
 
-    try {
-      await updateProfileRow(profileRow.id, {
-        equipped_character_image_url: nextImagePath,
-        updated_at: new Date().toISOString(),
-      });
-
-      profileRow = {
-        ...profileRow,
-        equipped_character_image_url: nextImagePath,
-      };
-
-      previewEl.src = nextImagePath;
+    await saveProfileEquipment(characterListEl, previousRow, {
+      equipped_character_image_url: nextImagePath,
+    }, (row) => {
+      profileRow = row;
+      selectedCharacterCode = row === previousRow ? previousCharacterCode : characterCode;
       renderOwnCharacterInventory();
-      setMsg(
-        successMessage || `${skinName || '캐릭터'} 착용 완료!`,
-        'green',
-      );
-
-      emitEquipmentChanged({
+    }, {
+      change: {
         userId: profileRow.id,
         source: 'profile-character',
         changed: ['character', 'skin'],
-      });
-
-      window.dispatchEvent(new Event('auth-changed'));
-    } catch (error) {
-      console.error('[profile] equip character failed:', error);
-      setMsg('캐릭터 적용 중 오류가 발생했어.', 'red');
-    }
+      },
+      successMessage: successMessage || `${skinName || '캐릭터'} 착용 완료!`,
+      failureMessage: '캐릭터 적용 중 오류가 발생했어.',
+    });
   }
 
   function getDefaultSkinForCharacter(characterCode) {
@@ -2969,8 +2917,6 @@ function renderCharacterSection({
   async function equipDefaultSkinForCharacter(characterCode) {
     const safeCode = normalizeCharacterCode(characterCode);
 
-    selectedCharacterCode = safeCode;
-
     const selectedCharacter =
       safeCharacterRows.find(
         (row) => normalizeCharacterCode(row?.character_code) === safeCode,
@@ -2982,6 +2928,7 @@ function renderCharacterSection({
     const defaultSkin = getDefaultSkinForCharacter(safeCode);
 
     if (!defaultSkin) {
+      selectedCharacterCode = safeCode;
       renderOwnCharacterInventory();
       setMsg(`${selectedCharacterName}의 보유 중인 기본 스킨이 없어.`);
       return;
@@ -2990,6 +2937,7 @@ function renderCharacterSection({
     await equipCharacterSkin(
       defaultSkin.image_path,
       defaultSkin.skin_name || selectedCharacterName,
+      { characterCode: safeCode },
     );
   }
 

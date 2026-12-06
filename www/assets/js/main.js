@@ -267,6 +267,9 @@ async function initWebsiteFeatures(layoutReady, authStore) {
   });
 
   await layoutReady;
+  if (!getPageName().startsWith('calendar-')) {
+    void initFeature('./modules/site-app-download-popup.js', 'initSiteAppDownloadPopup');
+  }
   void runSafe('header authentication', authStore.updateAuthUI);
   void initFeature('./modules/service-menu.js', 'initServiceMenu');
   void initFeature('./modules/search-nav.js', 'initSearchNav', {

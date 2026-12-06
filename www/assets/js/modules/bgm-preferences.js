@@ -134,6 +134,10 @@ export function getBgmPreferencesFromProfileRow(profileRow = null) {
 
   const rawSelected = profileRow?.bgm_selected_track_ids;
 
+  if (Array.isArray(rawSelected) && rawSelected.length === 0) {
+    return { selectedTrackIds: [], currentTrackId: '' };
+  }
+
   let selectedTrackIds = [];
 
   if (Array.isArray(rawSelected)) {

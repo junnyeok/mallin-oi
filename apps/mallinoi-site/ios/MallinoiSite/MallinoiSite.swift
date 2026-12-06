@@ -98,6 +98,7 @@ final class SiteViewController: UIViewController {
     private var isLoadingPushDestination = false
     private var didRetryTerminatedProcess = false
     private var authentication: (request: String, session: ASWebAuthenticationSession)?
+    private var isPresentingPostShare = false
     private var isCheckingForAppUpdate = false
     private var nextAppUpdateCheck = Date.distantPast
     private var pendingAppUpdate: String?
@@ -123,7 +124,7 @@ final class SiteViewController: UIViewController {
             source: Self.themeScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: Self.themeWorld
         ))
         content.addUserScript(WKUserScript(
-            source: "window.__MALLINOI_HOME_LAUNCH__ = true",
+            source: "window.__MALLINOI_HOME_LAUNCH__ = true; window.__MALLINOI_SITE_NATIVE_SHARE__ = true;",
             injectionTime: .atDocumentStart, forMainFrameOnly: true
         ))
         let webView = WKWebView(frame: .zero, configuration: configuration)
@@ -429,6 +430,42 @@ final class SiteViewController: UIViewController {
         return true
     }
 
+    private func showPostShare(url: URL, title: String, reply: @escaping (Any?, String?) -> Void) {
+        guard let window = viewIfLoaded?.window,
+              window.windowScene?.activationState == .foregroundActive,
+              authentication == nil, !isPresentingPostShare else {
+            reply(false, nil)
+            return
+        }
+
+        var presenter: UIViewController = self
+        while let presented = presenter.presentedViewController {
+            presenter = presented
+        }
+        guard let sourceView = presenter.viewIfLoaded, sourceView.window === window,
+              !presenter.isBeingPresented, !presenter.isBeingDismissed,
+              presenter.transitionCoordinator == nil,
+              !(presenter is UIAlertController), !(presenter is UIActivityViewController) else {
+            reply(false, nil)
+            return
+        }
+
+        let shareTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let controller = UIActivityViewController(
+            activityItems: shareTitle.isEmpty ? [url] : [shareTitle, url], applicationActivities: nil
+        )
+        if let popover = controller.popoverPresentationController {
+            popover.sourceView = sourceView
+            popover.sourceRect = CGRect(x: sourceView.bounds.midX, y: sourceView.bounds.midY, width: 1, height: 1)
+            popover.permittedArrowDirections = []
+        }
+        isPresentingPostShare = true
+        presenter.present(controller, animated: true) { [weak self] in
+            self?.isPresentingPostShare = false
+            reply(true, nil)
+        }
+    }
+
     private func confirmTrustedOrigin(_ frame: WKFrameInfo) -> Bool {
         let origin = frame.securityOrigin
         return frame.isMainFrame && origin.protocol == "https" &&
@@ -521,6 +558,19 @@ final class SiteViewController: UIViewController {
                 return
             }
             reply(showSheet(OfflineSaveSheet(id: id, library: library)), nil)
+        case "sharePost":
+            guard let id = OfflineArticle.postID(from: url),
+                  let destination = body["url"] as? String,
+                  let title = body["title"] as? String else {
+                reply(false, nil)
+                return
+            }
+            let shareURL = SiteURLs.post(id: id)
+            guard destination == shareURL.absoluteString else {
+                reply(false, nil)
+                return
+            }
+            showPostShare(url: shareURL, title: title, reply: reply)
         default:
             reply(nil, "UNAVAILABLE")
         }

@@ -976,15 +976,21 @@ function applyPost(post, secretPassword = null) {
 
 let shareToastTimer = null;
 
-function getShareUrl() {
-  const currentUrl = new URL(window.location.href);
-  const postId = currentUrl.searchParams.get('id');
+async function openPostShareSheet(data) {
+  try {
+    const bridge = window.webkit?.messageHandlers?.mallinoiSite;
+    if (window.__MALLINOI_SITE_NATIVE_SHARE__ === true && typeof bridge?.postMessage === 'function') {
+      return (await bridge.postMessage({ action: 'sharePost', ...data })) === true;
+    }
+    if (typeof navigator.share !== 'function') return false;
+    if (typeof navigator.canShare === 'function' && !navigator.canShare(data)) return false;
 
-  if (!postId) return window.location.href;
-
-  const shareUrl = new URL(currentUrl.pathname, currentUrl.origin);
-  shareUrl.searchParams.set('id', postId);
-  return shareUrl.href;
+    await navigator.share(data);
+    return true;
+  } catch (error) {
+    // Closing the share sheet is a completed interaction and should not copy anything.
+    return error?.name === 'AbortError';
+  }
 }
 
 function copyWithTextarea(text) {
@@ -1005,9 +1011,7 @@ function copyWithTextarea(text) {
   }
 }
 
-async function copyPostUrl() {
-  const shareUrl = getShareUrl();
-
+async function copyPostUrl(shareUrl) {
   if (navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(shareUrl);
@@ -1039,14 +1043,22 @@ function showShareToast(message) {
   }, 2400);
 }
 
-function bindShareButton() {
-  const button = document.getElementById('postShareBtn');
-  if (!button || button.dataset.shareBound === 'true') return;
+function bindShareButton(button, post) {
+  const id = String(post.id ?? '');
+  if (!button || !/^[1-9]\d*$/.test(id)) return;
 
-  button.dataset.shareBound = 'true';
-  button.addEventListener('click', async () => {
+  const data = {
+    title: (post.isPrivate ? '' : post.title.trim()) || '말린오이닷컴',
+    url: `https://mallin-oi.com/post.html?id=${id}`,
+  };
+  button.disabled = false;
+  button.onclick = async () => {
+    if (button.disabled) return;
+    button.disabled = true;
     try {
-      const copied = await copyPostUrl();
+      if (await openPostShareSheet(data) || !button.isConnected) return;
+      const copied = await copyPostUrl(data.url);
+      if (!button.isConnected) return;
       showShareToast(
         copied
           ? '게시물 링크가 복사됐어.'
@@ -1054,9 +1066,11 @@ function bindShareButton() {
       );
     } catch (error) {
       console.error('[post-detail] copy post URL failed:', error);
-      showShareToast('링크 복사에 실패했어. 주소창의 링크를 직접 복사해줘.');
+      if (button.isConnected) showShareToast('링크 복사에 실패했어. 주소창의 링크를 직접 복사해줘.');
+    } finally {
+      button.disabled = false;
     }
-  });
+  };
 }
 
 let postSaveListeners;
@@ -1137,7 +1151,11 @@ export async function initPostDetail({ isNavigationCurrent = () => true } = {}) 
   const bodyEl = document.getElementById('postBody');
   if (!bodyEl) return;
 
-  bindShareButton();
+  const shareButton = $('postShareBtn');
+  if (shareButton) {
+    shareButton.disabled = true;
+    shareButton.onclick = null;
+  }
 
   const sp = new URLSearchParams(window.location.search);
   const postId = sp.get('id');
@@ -1166,6 +1184,7 @@ export async function initPostDetail({ isNavigationCurrent = () => true } = {}) 
 
   let activePost = post;
   applyPost(post);
+  bindShareButton(shareButton, post);
   void incrementPostView(post.id).then((newViews) => {
     if (!bodyEl.isConnected || !Number.isFinite(newViews)) return;
     const views = Math.max(getDisplayViews(activePost), newViews);

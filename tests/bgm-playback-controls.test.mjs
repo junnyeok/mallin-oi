@@ -72,7 +72,7 @@ test('pause preserves time and same-track play resumes', async () => {
   assert.equal(player.currentTime, 37.5);
 });
 
-test('only the playing song has a seek bar, which follows pause, resume and track changes', async () => {
+test('the loaded song keeps its seek bar when paused and the bar follows track changes', async () => {
   const {api, player, list} = harness();
   const renderedSeekIndices = () => {
     api.renderRows();
@@ -80,12 +80,17 @@ test('only the playing song has a seek bar, which follows pause, resume and trac
   };
   assert.deepEqual(renderedSeekIndices(), [0]);
   api.pauseTrack();
-  assert.deepEqual(renderedSeekIndices(), []);
+  assert.deepEqual(renderedSeekIndices(), [0]);
+  assert.equal(player.currentTime, 37.5);
+  assert.match(list.innerHTML, /aria-label="Track 1 재생"/);
   await api.handleTrackAction(0);
   assert.deepEqual(renderedSeekIndices(), [0]);
   assert.equal(player.currentTime, 37.5);
   await api.playNextTrack();
   assert.deepEqual(renderedSeekIndices(), [1]);
+  api.pauseTrack();
+  player.src = '';
+  assert.deepEqual(renderedSeekIndices(), []);
 });
 
 test('rerendered controls remain inside the popup event path; outside clicks close it', () => {

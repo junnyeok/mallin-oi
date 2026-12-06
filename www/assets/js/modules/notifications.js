@@ -14,6 +14,7 @@ const { renderTextWithEmoticons } = await import(
 );
 
 const POPUP_NOTIFICATION_LIMIT = 10;
+const NOTIFICATION_READ_TIMEOUT_MS = 12_000;
 
 const NOTIFICATION_TYPE_META = Object.freeze({
   post_reaction_like: { icon: '♥', label: '좋아요' },
@@ -33,7 +34,8 @@ let notificationChannel = null;
 let notificationChannelUserId = '';
 let realtimeRefreshTimer;
 let refreshRequestId = 0;
-let readingAll = false;
+let unreadNotificationCount = 0;
+let readingAllUserId = '';
 let panelOpen = false;
 
 function $(id) {
@@ -176,26 +178,34 @@ export function closeNotificationPanel() {
   panelOpen = false;
 }
 
-function syncReadAllButton() {
+function syncUnreadBadge() {
+  const count = readingAllUserId === currentUserId ? 0 : unreadNotificationCount;
+  const badge = $('notificationBadge');
+  if (badge) {
+    badge.hidden = count === 0;
+    badge.textContent = count > 99 ? '99+' : String(count);
+  }
+
   const button = $('notificationReadAllBtn');
-  if (button) button.disabled = readingAll || $('notificationBadge')?.hidden !== false;
+  if (button) button.disabled = Boolean(readingAllUserId) || count === 0;
 }
 
 function setBadge(count = 0) {
-  const badge = $('notificationBadge');
-  if (!badge) return;
-  const safeCount = Math.max(0, Number(count || 0));
-  badge.hidden = safeCount <= 0;
-  badge.textContent = safeCount > 99 ? '99+' : String(safeCount);
-  syncReadAllButton();
+  unreadNotificationCount = Math.max(0, Number(count || 0));
+  syncUnreadBadge();
+}
+
+function renderUnreadDescription(count) {
+  const description = $('notificationPanelDesc');
+  if (description) {
+    description.textContent = count
+      ? `읽지 않은 알림 ${count}개`
+      : '새 알림이 없어.';
+  }
 }
 
 export function adjustNotificationBadge(delta = 0) {
-  const badge = $('notificationBadge');
-  if (!badge || badge.textContent === '99+') return;
-
-  const currentCount = badge.hidden ? 0 : Number(badge.textContent || 0);
-  setBadge(Math.max(0, currentCount + Number(delta || 0)));
+  setBadge(unreadNotificationCount + Number(delta || 0));
 }
 
 function renderEmpty(text) {
@@ -254,14 +264,21 @@ function ensureSubscription(userId) {
     .subscribe();
 }
 
-function updateUnreadNotifications(userId, ids) {
+async function updateUnreadNotifications(userId, ids) {
+  const controller = new AbortController();
   const request = supabase
     .from('user_notifications')
     .update({ is_read: true, read_at: new Date().toISOString() })
     .eq('recipient_user_id', userId)
-    .eq('is_read', false);
+    .eq('is_read', false)
+    .abortSignal(controller.signal);
 
-  return ids ? request.in('id', ids) : request;
+  const timer = setTimeout(() => controller.abort(), NOTIFICATION_READ_TIMEOUT_MS);
+  try {
+    return await (ids ? request.in('id', ids) : request);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function markNotificationsRead(ids = [], userId = currentUserId) {
@@ -290,39 +307,42 @@ export async function markNotificationsRead(ids = [], userId = currentUserId) {
 
 async function markAllNotificationsRead() {
   const userId = currentUserId;
-  if (!userId || readingAll) return;
+  if (!userId || readingAllUserId || !unreadNotificationCount) return;
 
-  readingAll = true;
-  syncReadAllButton();
-  const description = $('notificationPanelDesc');
-  if (description) description.textContent = '알림을 읽음 처리하는 중이야.';
+  readingAllUserId = userId;
+  syncUnreadBadge();
+  renderUnreadDescription(0);
+  const unreadItems = $('notificationList')?.querySelectorAll('.notification-item.is-unread');
+  unreadItems?.forEach((item) => item.classList.remove('is-unread'));
 
   try {
     const { error } = await updateUnreadNotifications(userId);
     if (error) throw error;
     if (currentUserId !== userId) return;
 
-    window.dispatchEvent(new CustomEvent('mallin:notifications-read', {
-      detail: { all: true, userId },
-    }));
-    await refreshNotifications().catch((error) => {
-      console.error('[notifications] refresh after mark all read failed:', error);
-      if (currentUserId === userId && description) {
-        description.textContent = '전체 읽기는 완료했어. 알림을 새로고침해줘.';
-      }
-    });
+    setBadge(0);
   } catch (error) {
     console.error('[notifications] mark all read failed:', error);
-    if (currentUserId === userId && description) {
-      description.textContent = '전체 읽기를 완료하지 못했어. 다시 시도해줘.';
+    if (currentUserId === userId) {
+      unreadItems?.forEach((item) => item.classList.add('is-unread'));
+      const description = $('notificationPanelDesc');
+      if (description) description.textContent = '전체 읽기를 완료하지 못했어. 다시 시도해줘.';
     }
+    return;
   } finally {
-    readingAll = false;
-    syncReadAllButton();
+    readingAllUserId = '';
+    syncUnreadBadge();
   }
+
+  window.dispatchEvent(new CustomEvent('mallin:notifications-read', {
+    detail: { all: true, userId },
+  }));
+  refreshNotifications().catch((error) => {
+    console.error('[notifications] refresh after mark all read failed:', error);
+  });
 }
 
-async function openPanel() {
+function openPanel() {
   const button = $('notificationBtn');
   const panel = $('notificationPanel');
   if (!button || !panel) return;
@@ -330,15 +350,6 @@ async function openPanel() {
   panel.hidden = false;
   button.setAttribute('aria-expanded', 'true');
   panelOpen = true;
-
-  const unreadIds = [...panel.querySelectorAll('.notification-item.is-unread')]
-    .map((item) => String(item.dataset.notificationId || '').trim())
-    .filter(Boolean);
-
-  if (unreadIds.length) {
-    await markNotificationsRead(unreadIds);
-    await refreshNotifications();
-  }
 }
 
 function renderLoggedOut() {
@@ -354,18 +365,9 @@ function renderLoggedOut() {
   renderEmpty('아직 확인할 알림이 없어.');
 }
 
-function renderNotifications(items = [], unreadCount = 0) {
-  const description = $('notificationPanelDesc');
+function renderNotifications(items = []) {
   const list = $('notificationList');
   if (!list) return;
-
-  setBadge(unreadCount);
-
-  if (description) {
-    description.textContent = unreadCount
-      ? `읽지 않은 알림 ${unreadCount}개`
-      : '새 알림이 없어.';
-  }
 
   if (!items.length) {
     renderEmpty('아직 알림이 없어.');
@@ -412,36 +414,40 @@ export async function refreshNotifications({ keepPanelOpen = false } = {}) {
     return;
   }
 
-  currentUserId = String(user.id || '').trim();
+  const userId = String(user.id || '').trim();
+  if (currentUserId !== userId) {
+    currentUserId = userId;
+    setBadge(0);
+    renderEmpty('알림을 불러오는 중이야.');
+  }
   ensureSubscription(currentUserId);
 
-  const [countResult, listResult] = await Promise.allSettled([
-    fetchUnreadNotificationCount(currentUserId),
-    fetchNotificationItems({
-      userId: currentUserId,
-      limit: POPUP_NOTIFICATION_LIMIT,
+  await Promise.all([
+    fetchUnreadNotificationCount(userId).then((count) => {
+      if (requestId !== refreshRequestId) return;
+      setBadge(count);
+      if (readingAllUserId !== userId) renderUnreadDescription(count);
+    }, (error) => {
+      console.error('[notifications] unread count failed:', error);
     }),
+    fetchNotificationItems({ userId, limit: POPUP_NOTIFICATION_LIMIT }).then(
+      ({ items }) => {
+        if (requestId === refreshRequestId && readingAllUserId !== userId) {
+          renderNotifications(items);
+        }
+      },
+      (error) => {
+        console.error('[notifications] list fetch failed:', error);
+        const list = $('notificationList');
+        if (requestId === refreshRequestId && !list?.querySelector('.notification-item')) {
+          renderEmpty('알림을 불러오지 못했어.');
+        }
+      },
+    ),
   ]);
   if (requestId !== refreshRequestId) return;
 
-  let unreadCount = 0;
-
-  if (countResult.status === 'fulfilled') {
-    unreadCount = countResult.value;
-  } else {
-    console.error('[notifications] unread count failed:', countResult.reason);
-    setBadge(0);
-  }
-
-  if (listResult.status === 'rejected') {
-    console.error('[notifications] list fetch failed:', listResult.reason);
-    renderEmpty('알림을 불러오지 못했어.');
-    return;
-  }
-
-  renderNotifications(listResult.value.items, unreadCount);
-
-  if (keepPanelOpen) {
+  if (keepPanelOpen && panelOpen) {
     panel.hidden = false;
     panelOpen = true;
     const button = $('notificationBtn');
@@ -479,7 +485,10 @@ export async function initNotifications() {
     }
 
     if (panel.hidden) {
-      await openPanel();
+      openPanel();
+      refreshNotifications().catch((error) => {
+        console.error('[notifications] refresh on open failed:', error);
+      });
       return;
     }
 
@@ -497,13 +506,41 @@ export async function initNotifications() {
     }
   });
 
-  panel.addEventListener('click', (event) => {
+  panel.addEventListener('click', async (event) => {
     const navigationLink = event.target.closest(
       '.notification-item[href], [data-notifications-page-link][href]',
     );
     if (!navigationLink) return;
 
     closeNotificationPanel();
+    if (!navigationLink.classList.contains('is-unread')) return;
+
+    const userId = currentUserId;
+    const href = navigationLink.getAttribute('href');
+    const currentHref = window.location.href;
+    const followsInSameTab =
+      event.button === 0 && !event.defaultPrevented &&
+      !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+    if (followsInSameTab) event.preventDefault();
+
+    try {
+      const id = navigationLink.dataset.notificationId;
+      if (await markNotificationsRead([id], userId)) {
+        navigationLink.classList.remove('is-unread');
+        refreshNotifications().catch((error) => {
+          console.error('[notifications] refresh after mark read failed:', error);
+        });
+      }
+    } catch (error) {
+      console.error('[notifications] mark read failed:', error);
+    }
+
+    if (!followsInSameTab || !href || window.location.href !== currentHref) return;
+    if (typeof window.__mallinNavigate === 'function') {
+      window.__mallinNavigate(href, { preserveHash: true });
+    } else {
+      window.location.assign(href);
+    }
   });
 
   document.addEventListener('click', (event) => {

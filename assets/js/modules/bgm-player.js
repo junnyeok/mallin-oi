@@ -7,7 +7,6 @@ import {
 import {
   getLocalSelectedBgmTrackIds,
   hydrateBgmPreferencesFromRemote,
-  saveRemoteBgmPreferences,
 } from './bgm-preferences.js';
 
 const MODULE_VERSION = encodeURIComponent(
@@ -175,11 +174,10 @@ function saveIndex(index) {
   localStorage.setItem(BGM_STORAGE_KEY, String(index));
 
   const track = playlist[index];
-  if (track?.id) {
+  if (track?.id && track.id !== getSavedTrackId()) {
     localStorage.setItem(BGM_TRACK_ID_STORAGE_KEY, track.id);
+    scheduleRemotePreferenceSave();
   }
-
-  scheduleRemotePreferenceSave();
 }
 
 function getCurrentTrack() {
@@ -283,13 +281,15 @@ function scheduleRemotePreferenceSave() {
       const user = await getSessionUser();
       if (!user?.id) return;
 
-      const selectedTrackIds = [...getSavedSelectedTrackIds()];
-      const track = getCurrentTrack();
+      const trackId = getSavedTrackId();
+      if (!trackId || !getSavedSelectedTrackIds().has(trackId)) return;
 
-      await saveRemoteBgmPreferences(user.id, {
-        selectedTrackIds,
-        currentTrackId: track?.id || '',
-      });
+      const { error } = await supabase
+        .from('profiles')
+        .update({ bgm_current_track_id: trackId, updated_at: new Date().toISOString() })
+        .eq('id', user.id)
+        .contains('bgm_selected_track_ids', JSON.stringify([trackId]));
+      if (error) throw error;
     } catch (error) {
       console.error('[bgm] remote preference save failed:', error);
     }
@@ -567,8 +567,9 @@ function renderPlaylist() {
     .map((track, index) => {
       const isActive = index === currentIndex;
       const activeClass = isActive ? ' is-active' : '';
-      const isTrackPlaying = isActive && isPlaying && audio &&
-        !audio.paused && !audio.ended && track.id === currentTrackId;
+      const showSeek = isActive && audio?.src && track.id === currentTrackId &&
+        !audio.ended && !audio.error;
+      const isTrackPlaying = showSeek && isPlaying && !audio.paused;
       const playingClass = isTrackPlaying ? ' is-playing' : '';
 
       return `
@@ -594,7 +595,7 @@ function renderPlaylist() {
               >
                 ${renderPlaybackIcon(isTrackPlaying ? 'pause' : 'play')}
               </button>
-              ${isTrackPlaying ? `
+              ${showSeek ? `
               <div class="bgm-item__seek">
                 <input type="range" class="bgm-item__progress" data-bgm-seek="${index}"
                   min="0" max="1000" step="1" value="0"
