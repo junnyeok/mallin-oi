@@ -347,7 +347,7 @@ html.is-calendar-app-mode .home-section {
     font-size: 12px;
   }
 
-  .calendar-app-shell__icon {
+  .calendar-app-shell .calendar-app-shell__icon {
     width: 36px;
     flex-basis: 36px;
   }
