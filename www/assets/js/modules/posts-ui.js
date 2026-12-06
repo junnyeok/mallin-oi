@@ -1,6 +1,7 @@
 import { formatMMDD, loadLatestPosts, loadCareerMonthlyBest, loadPosts } from './posts-repo.js';
 import { getDisplayViews } from './post-views.js';
-import { renderPostListCommentCount, updatePostListCommentCounts } from './post-list-counts.js';
+import { updatePostListCommentCounts } from './post-list-counts.js';
+import { renderPostListStats } from './post-stats.js';
 
 let careerBestCarouselCleanup = null;
 
@@ -357,19 +358,19 @@ function renderCareerBestCard(post, index) {
         </div>
         <div class="career-best-card__stats" aria-label="게시물 통계">
           <span class="career-best-card__stat">
-            <span class="career-best-card__stat-label">👀 조회</span>
+            <span class="career-best-card__stat-label post-stat post-stat--views">조회</span>
             <strong>${post.bestViews}</strong>
           </span>
           <span class="career-best-card__stat">
-            <span class="career-best-card__stat-label">👍 좋아요</span>
+            <span class="career-best-card__stat-label post-stat post-stat--reactions">좋아요</span>
             <strong>${post.bestLikesCount}</strong>
           </span>
           <span class="career-best-card__stat">
-            <span class="career-best-card__stat-label">💡 참신</span>
+            <span class="career-best-card__stat-label post-stat post-stat--reactions">참신</span>
             <strong>${post.bestFreshCount}</strong>
           </span>
           <span class="career-best-card__stat">
-            <span class="career-best-card__stat-label">💬 댓글</span>
+            <span class="career-best-card__stat-label post-stat post-stat--comments">댓글</span>
             <strong>${post.bestCommentCount}</strong>
           </span>
         </div>
@@ -800,7 +801,7 @@ function renderLatestList(posts, listEl, pageCategory) {
         <span class="mini__meta">
           ${escapeHtml(formatMMDD(p.date))} · ${escapeHtml(
         getAuthorNickname(p)
-      )} · 👀 ${getViews(p)} · 👍 ${getReactionCount(p)} · 💬 ${renderPostListCommentCount(p)} · ${escapeHtml(getCategoryLabel(p.category))}
+      )} · ${renderPostListStats(p, { views: getViews(p), reactions: getReactionCount(p) })} · ${escapeHtml(getCategoryLabel(p.category))}
         </span>
       </a>
     `

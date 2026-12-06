@@ -67,13 +67,15 @@
                 <div class="post-head__top">
                   <div class="post-meta">
                     <span class="chip" id="postCategory">category</span>
-                    <span class="chip chip--muted" id="postViews">👀 0</span>
-                    <span class="chip chip--muted" id="postReactionMeta"
-                      >👍 0</span
-                    >
-                    <span class="chip chip--muted" id="postCommentMeta"
-                      >💬 0</span
-                    >
+                    <span class="chip chip--muted post-stat post-stat--views">
+                      <span class="sr-only">조회수 </span><span id="postViews">0</span>
+                    </span>
+                    <span class="chip chip--muted post-stat post-stat--reactions">
+                      <span class="sr-only">좋아요·참신해요 합계 </span><span id="postReactionMeta">0</span>
+                    </span>
+                    <span class="chip chip--muted post-stat post-stat--comments">
+                      <span class="sr-only">댓글 수 </span><span id="postCommentMeta">0</span>
+                    </span>
                   </div>
 
                   <div

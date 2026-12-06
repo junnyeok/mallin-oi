@@ -470,7 +470,7 @@ function toBoolean(value) {
 function syncTopCommentMeta(count, isLocked = false) {
   const topMetaEl = $('postCommentMeta');
   if (!topMetaEl) return;
-  topMetaEl.textContent = isLocked ? '💬 비공개' : `💬 ${Number(count || 0)}`;
+  topMetaEl.textContent = isLocked ? '비공개' : String(Number(count || 0));
 }
 
 async function getMyRole() {

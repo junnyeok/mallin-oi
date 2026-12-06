@@ -934,18 +934,18 @@ function applyPost(post, secretPassword = null) {
   }
 
   if (viewsEl) {
-    viewsEl.textContent = `👀 ${getDisplayViews(post)}`;
+    viewsEl.textContent = String(getDisplayViews(post));
   }
 
   if (reactionMetaEl) {
-    reactionMetaEl.textContent = `👍 ${Number(post.totalReactionsCount || 0)}`;
+    reactionMetaEl.textContent = String(Number(post.totalReactionsCount || 0));
   }
 
   if (commentMetaEl) {
     commentMetaEl.textContent =
       post.isPrivate && !post.isUnlocked
-        ? '💬 비공개'
-        : `💬 ${Number(post.commentCount || 0)}`;
+        ? '비공개'
+        : String(Number(post.commentCount || 0));
   }
 
   renderPostDateTime(post);
@@ -1190,7 +1190,7 @@ export async function initPostDetail({ isNavigationCurrent = () => true } = {}) 
     const views = Math.max(getDisplayViews(activePost), newViews);
     activePost = { ...activePost, views };
     const viewsEl = $('postViews');
-    if (viewsEl) viewsEl.textContent = `👀 ${views}`;
+    if (viewsEl) viewsEl.textContent = String(views);
   }).catch((error) => console.error('[post-detail] view count failed:', error));
 
   const disposeEquipmentListener = listenEquipmentChanged(async (detail = {}) => {

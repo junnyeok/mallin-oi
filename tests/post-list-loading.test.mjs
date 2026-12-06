@@ -120,6 +120,9 @@ test('the home list renders links without waiting for their comments count', asy
   const updateStarted = deferred();
   const fakePost = { id: 25, url: './post.html?id=25', title: '최신 글' };
   const homeSource = await readModule('posts-ui');
+  const listStats = await readModule('post-stats');
+  const listCounts = await readModule('post-list-counts');
+  const renderPostListStats = runInNewContext(`${listCounts}\n${listStats}\nrenderPostListStats`);
   const init = runInNewContext(homeSource + '\ninitPostsUI', {
     document: {
       body: { dataset: { page: 'home' } },
@@ -132,7 +135,7 @@ test('the home list renders links without waiting for their comments count', asy
       updateStarted.resolve();
       return hydrated.promise;
     },
-    renderPostListCommentCount: () => '–',
+    renderPostListStats,
     getDisplayViews: () => 0,
     formatMMDD: () => '11/22',
     console,
@@ -142,5 +145,8 @@ test('the home list renders links without waiting for their comments count', asy
   await rendered;
   assert.match(list.innerHTML, /post\.html\?id=25/);
   assert.match(list.innerHTML, /최신 글/);
+  assert.match(list.innerHTML, /post-stat--views[\s\S]*data-post-views>0</);
+  assert.match(list.innerHTML, /post-stat--reactions[\s\S]*좋아요·참신해요 합계/);
+  assert.match(list.innerHTML, /post-stat--comments[\s\S]*data-post-comment-count="25">–</);
   hydrated.resolve();
 });

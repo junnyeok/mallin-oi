@@ -1,0 +1,55 @@
+.post-stats,
+.post-stat {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+
+.post-stats {
+  flex-wrap: wrap;
+  gap: 0.2em 0.65em;
+  max-width: 100%;
+}
+
+.post-stat {
+  position: relative;
+  gap: 0.22em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.post-stat::before {
+  content: '';
+  flex: 0 0 1.3em;
+  height: 1.3em;
+  background: var(--post-stat-icon) center / contain no-repeat;
+  filter: var(--post-stat-tint, none);
+}
+
+:where(.theme-study, [data-post-stats-theme='study']) {
+  --post-stat-tint: grayscale(1);
+}
+
+:where(.theme-work, [data-post-stats-theme='work']) {
+  --post-stat-tint: hue-rotate(145deg) saturate(1.35);
+}
+
+:where(.theme-event, [data-post-stats-theme='event']) {
+  --post-stat-tint: hue-rotate(260deg) saturate(1.15);
+}
+
+:where(.theme-career, [data-post-stats-theme='career']) {
+  --post-stat-tint: hue-rotate(174deg) saturate(1.35);
+}
+
+.post-stat--views {
+  --post-stat-icon: url('../../images/post-stats/views.svg');
+}
+
+.post-stat--reactions {
+  --post-stat-icon: url('../../images/post-stats/reactions.svg');
+}
+
+.post-stat--comments {
+  --post-stat-icon: url('../../images/post-stats/comments.svg');
+}
