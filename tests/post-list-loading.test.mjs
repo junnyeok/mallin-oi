@@ -17,6 +17,48 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+test('post preload and initialization share a pending import per version and can retry a failure', async () => {
+  const main = await readFile(new URL('../assets/js/main.js', import.meta.url), 'utf8');
+  const requests = [];
+  const window = { __SITE_VERSION__: '1' };
+  const { preloadPageModules, loadModule } = runInNewContext(
+    main.replaceAll('import(', 'requestModule(') + '\n({ preloadPageModules, loadModule })',
+    {
+      window,
+      document: { readyState: 'loading', addEventListener() {} },
+      requestModule(url) {
+        const request = deferred();
+        requests.push({ url, ...request });
+        return request.promise;
+      },
+    },
+  );
+
+  preloadPageModules('post');
+  const detail = loadModule('./modules/post-detail.js');
+  const comments = loadModule('./modules/post-comments.js');
+  assert.deepEqual(requests.map(({ url }) => url), [
+    './modules/post-detail.js?v=1', './modules/post-comments.js?v=1',
+  ]);
+  assert.equal(loadModule('./modules/post-comments.js'), comments);
+  window.__SITE_VERSION__ = '2';
+  const nextVersion = loadModule('./modules/post-comments.js');
+  assert.equal(requests[2].url, './modules/post-comments.js?v=2');
+
+  requests[0].resolve('detail');
+  requests[1].reject(new Error('interrupted'));
+  requests[2].resolve('new comments');
+  assert.equal(await detail, 'detail');
+  await assert.rejects(comments, /interrupted/);
+  assert.equal(await nextVersion, 'new comments');
+
+  window.__SITE_VERSION__ = '1';
+  const retry = loadModule('./modules/post-comments.js');
+  assert.equal(requests[3].url, './modules/post-comments.js?v=1');
+  requests[3].resolve('comments');
+  assert.equal(await retry, 'comments');
+});
+
 const rows = Array.from({ length: 25 }, (_, index) => ({
   id: 25 - index,
   category: 'career',

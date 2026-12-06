@@ -22,8 +22,16 @@ async function runSafe(label, task, fallback) {
   }
 }
 
+const pendingModuleImports = new Map();
+
 function loadModule(path) {
-  return import(withModuleVersion(path));
+  const url = withModuleVersion(path);
+  // In WebKit, a second import can expose exports before top-level await finishes.
+  if (!pendingModuleImports.has(url)) {
+    const request = import(url).finally(() => pendingModuleImports.delete(url));
+    pendingModuleImports.set(url, request);
+  }
+  return pendingModuleImports.get(url);
 }
 
 function initFeature(path, method, ...args) {
