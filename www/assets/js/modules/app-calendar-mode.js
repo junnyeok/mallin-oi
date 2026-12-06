@@ -3,6 +3,11 @@
 const CALENDAR_APP_MODE_KEY = 'mallin:calendar-app-mode';
 const APP_MODE_PARAM = 'app';
 const APP_MODE_VALUE = 'calendar';
+const CALENDAR_LABELS = {
+  study: '자기개발',
+  work: '업무',
+  event: '이벤트',
+};
 
 const CALENDAR_PAGES = new Set([
   'app-calendar',
@@ -138,21 +143,21 @@ export function renderCalendarAppActions(authMarkup, { launcher = false } = {}) 
   `;
 }
 
-function addWorkCalendarHelp(shell) {
-  const intro = document.getElementById('workCalendarIntro');
-  const description = intro?.querySelector('.work-calendar-page__desc');
+function addCalendarHelp(shell, active) {
+  const intro = document.getElementById('calendarPageIntro');
+  const description = intro?.querySelector(`.${active}-calendar-page__desc`);
   if (!description) return;
 
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'calendar-app-icon-button calendar-app-shell__icon';
   button.textContent = '?';
-  button.setAttribute('aria-label', '업무 캘린더 안내');
-  button.setAttribute('aria-controls', 'workCalendarHelp');
+  button.setAttribute('aria-label', `${CALENDAR_LABELS[active]} 캘린더 안내`);
+  button.setAttribute('aria-controls', 'calendarPageHelp');
   button.setAttribute('aria-expanded', 'false');
 
   const panel = document.createElement('div');
-  panel.id = 'workCalendarHelp';
+  panel.id = 'calendarPageHelp';
   panel.className = 'calendar-app-shell__help';
   panel.hidden = true;
   panel.append(description);
@@ -209,27 +214,27 @@ function createCalendarAppShell() {
           href="./calendar-study.html?app=calendar"
           ${active === 'study' ? 'aria-current="page"' : ''}
         >
-          자기개발
+          ${CALENDAR_LABELS.study}
         </a>
         <a
           class="calendar-app-shell__tab ${active === 'work' ? 'is-active' : ''}"
           href="./calendar-work.html?app=calendar"
           ${active === 'work' ? 'aria-current="page"' : ''}
         >
-          업무
+          ${CALENDAR_LABELS.work}
         </a>
         <a
           class="calendar-app-shell__tab ${active === 'event' ? 'is-active' : ''}"
           href="./calendar-event.html?app=calendar"
           ${active === 'event' ? 'aria-current="page"' : ''}
         >
-          이벤트
+          ${CALENDAR_LABELS.event}
         </a>
       </div>
     </div>
   `;
 
-  if (active === 'work') addWorkCalendarHelp(shell);
+  addCalendarHelp(shell, active);
   document.body.prepend(shell);
 }
 

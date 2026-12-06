@@ -338,16 +338,16 @@ html.is-calendar-app-mode .home-section {
 }
 
 @media (max-width: 380px) {
-  body[data-page='calendar-work'] :is(.calendar-app-shell__top, .calendar-app-shell__actions) {
+  :is(.calendar-app-shell__top, .calendar-app-shell__actions) {
     gap: var(--space-4);
   }
 
-  body[data-page='calendar-work'] :is(.calendar-app-shell__home, .calendar-app-shell__action) {
+  :is(.calendar-app-shell__home, .calendar-app-shell__action) {
     padding-inline: var(--space-4);
     font-size: 12px;
   }
 
-  body[data-page='calendar-work'] .calendar-app-shell__icon {
+  .calendar-app-shell__icon {
     width: 36px;
     flex-basis: 36px;
   }
