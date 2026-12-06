@@ -1,27 +1,29 @@
 .post-stats,
 .post-stat {
-  display: inline-flex;
-  align-items: center;
-  vertical-align: middle;
+  display: inline-block;
 }
 
 .post-stats {
-  flex-wrap: wrap;
-  gap: 0.2em 0.65em;
   max-width: 100%;
+}
+
+.post-stats > .post-stat + .post-stat {
+  margin-inline-start: 0.5em;
 }
 
 .post-stat {
   position: relative;
-  gap: 0.22em;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
 .post-stat::before {
   content: '';
-  flex: 0 0 1.3em;
+  display: inline-block;
+  width: 1.3em;
   height: 1.3em;
+  margin-inline-end: 0.28em;
+  vertical-align: -0.25em;
   background: var(--post-stat-icon) center / contain no-repeat;
   filter: var(--post-stat-tint, none);
 }
