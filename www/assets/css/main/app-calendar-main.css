@@ -34,6 +34,8 @@
 }
 
 .app-calendar-launcher__profile {
+  position: relative;
+  isolation: isolate;
   display: grid;
   place-items: center;
   width: 82px;
@@ -44,6 +46,46 @@
   border-radius: var(--radius-card);
   background: transparent;
   cursor: pointer;
+}
+
+.app-calendar-launcher__profile.has-profile-artwork {
+  width: min(calc(100% - 28px), 320px);
+  height: 128px;
+  background: var(--calendar-account-bg);
+}
+
+.app-calendar-launcher__profile > .character-effect-wrap {
+  z-index: 1;
+}
+
+.app-calendar-launcher__profile-art {
+  position: absolute;
+  pointer-events: none;
+}
+
+.app-calendar-launcher__profile-art--background {
+  inset: 0;
+  border-radius: inherit;
+  background: var(--calendar-profile-art) center / cover no-repeat;
+}
+
+.app-calendar-launcher__profile-art--frame {
+  inset: -16px;
+  z-index: 2;
+  border: 32px solid transparent;
+  border-image-source: var(--calendar-profile-art);
+  border-image-slice: 180;
+  border-image-repeat: stretch;
+}
+
+.app-calendar-launcher__profile-art--frame[data-item-id='BF-01'] {
+  inset: -12px -21px -11px -22px;
+  border-image-slice: 160;
+}
+
+.app-calendar-launcher__profile-art--frame[data-item-id='BF-02'] {
+  inset: -10px -11px;
+  border-image-slice: 110 103 109 103;
 }
 
 .app-calendar-launcher__character {

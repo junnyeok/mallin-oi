@@ -130,14 +130,24 @@ function renderLoggedIn(accountEl, user, onSignOut) {
   );
 }
 
-function setCharacterImage(image, imagePath) {
-  const sources = new Set([imagePath]);
-  const assetPath = imagePath.replace(/^\.?\//, '');
-  if (window.Capacitor?.isNativePlatform?.() && /^images\/(characters|skins)\//.test(assetPath)) {
-    sources.add(new URL(assetPath, 'https://mallin-oi.com/').href);
+function getNativeAssetFallback(path) {
+  const assetPath = path.replace(/^\.?\//, '');
+  if (
+    window.Capacitor?.isNativePlatform?.() &&
+    /^images\/(characters|skins|profile-background|profile-frame)\//.test(assetPath)
+  ) {
+    return new URL(assetPath, 'https://mallin-oi.com/').href;
   }
-  sources.add(DEFAULT_CHARACTER_IMAGE);
-  sources.add('./images/logo-home.png');
+  return '';
+}
+
+function setCharacterImage(image, imagePath) {
+  const sources = new Set([
+    imagePath,
+    getNativeAssetFallback(imagePath),
+    DEFAULT_CHARACTER_IMAGE,
+    './images/logo-home.png',
+  ].filter(Boolean));
 
   const candidates = sources.values();
   const loadNext = () => {
@@ -148,17 +158,71 @@ function setCharacterImage(image, imagePath) {
   loadNext();
 }
 
-function initAppCalendarCharacter() {
+function createProfileArtwork(layer, updateLayout) {
+  let pendingImage;
+  let itemId = '';
+
+  return (item) => {
+    const nextItemId = item?.itemId || '';
+    if (itemId === nextItemId && (!nextItemId || pendingImage || !layer.hidden)) return;
+    itemId = nextItemId;
+
+    if (pendingImage) {
+      pendingImage.onload = null;
+      pendingImage.onerror = null;
+      pendingImage = null;
+    }
+    layer.hidden = true;
+    layer.style.removeProperty('--calendar-profile-art');
+    delete layer.dataset.itemId;
+    updateLayout();
+    if (!item) return;
+
+    // The compact card is landscape at all viewport widths.
+    const sources = [item.pcImagePath, item.mobileImagePath].filter(Boolean);
+    const candidates = new Set(sources.flatMap((path) =>
+      [path, getNativeAssetFallback(path)].filter(Boolean),
+    )).values();
+
+    const artwork = new Image();
+    pendingImage = artwork;
+    artwork.onload = () => {
+      pendingImage = null;
+      layer.style.setProperty('--calendar-profile-art', `url(${JSON.stringify(artwork.src)})`);
+      layer.dataset.itemId = itemId;
+      layer.hidden = false;
+      updateLayout();
+    };
+    const loadNext = () => {
+      const { value } = candidates.next();
+      if (value) artwork.src = value;
+      else pendingImage = null;
+    };
+    artwork.onerror = loadNext;
+    loadNext();
+  };
+}
+
+function initAppCalendarProfile() {
   const logo = document.getElementById('appCalendarLogo');
   const button = document.getElementById('appCalendarProfile');
   const wrap = button?.querySelector('.character-effect-wrap');
   const image = wrap?.querySelector('.character-effect-character');
-  if (!logo || !button || !image) return () => {};
+  const background = button?.querySelector('.app-calendar-launcher__profile-art--background');
+  const frame = button?.querySelector('.app-calendar-launcher__profile-art--frame');
+  if (!logo || !image || !background || !frame) return () => {};
+
+  const updateLayout = () => {
+    button.classList.toggle('has-profile-artwork', !background.hidden || !frame.hidden);
+  };
+  const showBackground = createProfileArtwork(background, updateLayout);
+  const showFrame = createProfileArtwork(frame, updateLayout);
 
   let userId = '';
   let profileRequest = 0;
   let imagePath = '';
   let effectItemId = '';
+  let catalog;
   let applyEffect;
 
   function showCharacter(nextImagePath) {
@@ -167,14 +231,14 @@ function initAppCalendarCharacter() {
     setCharacterImage(image, imagePath);
   }
 
-  async function refreshCharacter() {
+  async function refreshProfile() {
     if (!userId) return;
     const request = ++profileRequest;
 
     try {
       const { data, error } = await supabase
         .from('profiles')
-        .select('equipped_character_image_url, equipped_character_effect_item_id')
+        .select('equipped_character_image_url, equipped_character_effect_item_id, equipped_profile_background_item_id, equipped_profile_frame_item_id')
         .eq('id', userId)
         .maybeSingle();
       if (request !== profileRequest) return;
@@ -182,44 +246,52 @@ function initAppCalendarCharacter() {
 
       showCharacter(String(data?.equipped_character_image_url || '').trim() || DEFAULT_CHARACTER_IMAGE);
       const nextEffectItemId = String(data?.equipped_character_effect_item_id || '').trim();
-      if (nextEffectItemId === effectItemId) return;
+      const backgroundItemId = data?.equipped_profile_background_item_id;
+      const frameItemId = data?.equipped_profile_frame_item_id;
 
-      if (!applyEffect) {
-        const [{ replaceCharacterEffect }, { getCharacterEffectRenderMeta }] = await Promise.all([
+      if (!catalog) {
+        if (!nextEffectItemId && !backgroundItemId && !frameItemId) return;
+        const [{ replaceCharacterEffect }, storeData] = await Promise.all([
           import('./character-effects.js'),
           import('./store-data.js'),
         ]);
-        applyEffect = (itemId) => replaceCharacterEffect(wrap, getCharacterEffectRenderMeta(itemId, 'profile'));
+        if (request !== profileRequest) return;
+        catalog = storeData;
+        applyEffect = (itemId) => replaceCharacterEffect(wrap, catalog.getCharacterEffectRenderMeta(itemId, 'profile'));
       }
 
-      if (request !== profileRequest) return;
-      applyEffect(nextEffectItemId);
-      effectItemId = nextEffectItemId;
+      if (nextEffectItemId !== effectItemId) {
+        applyEffect(nextEffectItemId);
+        effectItemId = nextEffectItemId;
+      }
+      showBackground(catalog.getProfileBackgroundByItemId(backgroundItemId));
+      showFrame(catalog.getProfileFrameByItemId(frameItemId));
     } catch (error) {
-      if (request === profileRequest) console.warn('[app-calendar] character unavailable:', error);
+      if (request === profileRequest) console.warn('[app-calendar] profile appearance unavailable:', error);
     }
   }
 
   button.addEventListener('click', () => openCalendarProfile(button));
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') refreshCharacter();
-  });
 
   return (user) => {
-    userId = user?.id || '';
-    profileRequest += 1;
-    logo.hidden = Boolean(userId);
-    button.hidden = !userId;
-
-    if (userId) {
-      showCharacter(DEFAULT_CHARACTER_IMAGE);
-      refreshCharacter();
-    } else {
+    const nextUserId = user?.id || '';
+    if (userId !== nextUserId) {
+      userId = nextUserId;
+      profileRequest += 1;
       image.onerror = null;
       image.removeAttribute('src');
       applyEffect?.('');
       imagePath = '';
       effectItemId = '';
+      showBackground(null);
+      showFrame(null);
+    }
+
+    logo.hidden = Boolean(userId);
+    button.hidden = !userId;
+    if (userId) {
+      if (!imagePath) showCharacter(DEFAULT_CHARACTER_IMAGE);
+      void refreshProfile();
     }
   };
 }
@@ -228,27 +300,45 @@ async function initAppCalendarAccount() {
   const accountEl = document.getElementById('appCalendarAccount');
   if (!accountEl) return;
 
-  const setCharacterUser = initAppCalendarCharacter();
-  accountEl.setAttribute('aria-busy', 'true');
+  const setProfileUser = initAppCalendarProfile();
+  let accountRequest = 0;
+  let displayedUserId;
 
-  try {
-    const user = await getCurrentUser();
+  function showAccount(user) {
+    const nextUserId = user?.id || '';
+    setProfileUser(user);
+    if (displayedUserId === nextUserId) return;
+    displayedUserId = nextUserId;
 
     if (user) {
       renderLoggedIn(accountEl, user, () => {
-        setCharacterUser(null);
-        renderLoggedOut(accountEl);
+        accountRequest += 1;
+        showAccount(null);
       });
-      setCharacterUser(user);
     } else {
       renderLoggedOut(accountEl);
     }
-  } catch (error) {
-    console.error('[app-calendar] auth check failed:', error);
-    renderLoggedOut(accountEl);
-  } finally {
-    accountEl.setAttribute('aria-busy', 'false');
   }
+
+  async function refreshAccount() {
+    const request = ++accountRequest;
+    try {
+      const user = await getCurrentUser();
+      if (request === accountRequest) showAccount(user);
+    } catch (error) {
+      if (request !== accountRequest) return;
+      console.error('[app-calendar] auth check failed:', error);
+      showAccount(null);
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void refreshAccount();
+  });
+
+  accountEl.setAttribute('aria-busy', 'true');
+  await refreshAccount();
+  accountEl.setAttribute('aria-busy', 'false');
 }
 
 async function initAppCalendarLauncher() {
