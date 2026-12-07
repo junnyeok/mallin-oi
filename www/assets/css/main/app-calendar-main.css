@@ -72,9 +72,10 @@
   border-image-repeat: stretch;
 }
 
-/* Keep the vine's leaf proportions on all four sides of the square. */
+/* Balance the visible leaf sizes while drawing each original strip end to end. */
 .app-calendar-launcher__profile-art--frame[data-item-id='BF-03'] {
-  border-image-repeat: repeat;
+  border-width: 30px 24px;
+  border-image-slice: 185 fill;
 }
 
 .app-calendar-launcher__profile-art--frame[data-item-id='BF-01'] {
