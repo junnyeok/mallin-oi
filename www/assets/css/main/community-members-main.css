@@ -149,22 +149,11 @@
   }
 }
 
-/* Use the compact preview artwork with a wider frame for the member cards. */
+/* Match the vine on the Calendar profile card and keep it inside the card padding. */
 .people-card__scene.has-frame--leaf::after {
-  --leaf-side: 39px;
-  --leaf-top: calc(var(--leaf-side) * 220 / 180);
-  --leaf-bottom: calc(var(--leaf-side) * 280 / 180);
-  inset: calc(var(--leaf-top) * -.69) calc(var(--leaf-side) * -.58) calc(var(--leaf-bottom) * -.66);
-  border-width: var(--leaf-top) var(--leaf-side) var(--leaf-bottom);
-  border-image-source: var(--people-frame-mobile, var(--people-frame));
-  border-image-slice: 220 180 280 180;
-  border-image-repeat: repeat;
-}
-
-@media (max-width: 600px) {
-  .people-card__scene.has-frame--leaf::after {
-    --leaf-side: clamp(28px, calc(18px + 3vw), 33px);
-  }
+  inset: -16px;
+  border-width: 32px;
+  border-image-repeat: round;
 }
 
 .people-card__level { margin: 0 0 5px; padding: 3px 10px; border-radius: 999px; background: #eaffb0; color: #426317; font-size: 13px; font-weight: 800; }
