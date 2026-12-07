@@ -72,6 +72,11 @@
   border-image-repeat: stretch;
 }
 
+/* Keep the vine's leaf proportions on all four sides of the square. */
+.app-calendar-launcher__profile-art--frame[data-item-id='BF-03'] {
+  border-image-repeat: repeat;
+}
+
 .app-calendar-launcher__profile-art--frame[data-item-id='BF-01'] {
   inset: -12px -21px -11px -22px;
   border-image-slice: 160;
