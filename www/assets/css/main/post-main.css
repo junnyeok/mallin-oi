@@ -44,9 +44,15 @@
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  flex-wrap: wrap;
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.post-meta > .chip {
+  flex: none;
 }
 
 .post-owner-actions {
@@ -109,11 +115,16 @@
 @media (max-width: 768px) {
   .post-head__top {
     align-items: center;
+    gap: var(--space-8);
   }
 
   .post-meta {
-    flex: 1 1 0;
-    min-width: 0;
+    gap: clamp(4px, 1.2vw, var(--space-8));
+  }
+
+  .post-meta > .chip {
+    padding-inline: clamp(4px, 1.4vw, var(--space-8));
+    font-size: 12px;
   }
 
   .post-owner-actions {
