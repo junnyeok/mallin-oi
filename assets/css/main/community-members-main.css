@@ -149,11 +149,17 @@
   }
 }
 
-/* Match the vine on the Calendar profile card and keep it inside the card padding. */
 .people-card__scene.has-frame--leaf::after {
-  inset: -16px;
-  border-width: 32px;
+  inset: -13px;
+  border-width: 26px;
   border-image-repeat: round;
+}
+
+@media (max-width: 600px) {
+  .people-card__scene.has-frame--leaf {
+    height: auto;
+    aspect-ratio: 1;
+  }
 }
 
 .people-card__level { margin: 0 0 5px; padding: 3px 10px; border-radius: 999px; background: #eaffb0; color: #426317; font-size: 13px; font-weight: 800; }
