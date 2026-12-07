@@ -158,7 +158,7 @@ function setCharacterImage(image, imagePath) {
   loadNext();
 }
 
-function createProfileArtwork(layer, updateLayout) {
+function createProfileArtwork(layer) {
   let pendingImage;
   let itemId = '';
 
@@ -175,10 +175,8 @@ function createProfileArtwork(layer, updateLayout) {
     layer.hidden = true;
     layer.style.removeProperty('--calendar-profile-art');
     delete layer.dataset.itemId;
-    updateLayout();
     if (!item) return;
 
-    // The compact card is landscape at all viewport widths.
     const sources = [item.pcImagePath, item.mobileImagePath].filter(Boolean);
     const candidates = new Set(sources.flatMap((path) =>
       [path, getNativeAssetFallback(path)].filter(Boolean),
@@ -191,7 +189,6 @@ function createProfileArtwork(layer, updateLayout) {
       layer.style.setProperty('--calendar-profile-art', `url(${JSON.stringify(artwork.src)})`);
       layer.dataset.itemId = itemId;
       layer.hidden = false;
-      updateLayout();
     };
     const loadNext = () => {
       const { value } = candidates.next();
@@ -212,11 +209,8 @@ function initAppCalendarProfile() {
   const frame = button?.querySelector('.app-calendar-launcher__profile-art--frame');
   if (!logo || !image || !background || !frame) return () => {};
 
-  const updateLayout = () => {
-    button.classList.toggle('has-profile-artwork', !background.hidden || !frame.hidden);
-  };
-  const showBackground = createProfileArtwork(background, updateLayout);
-  const showFrame = createProfileArtwork(frame, updateLayout);
+  const showBackground = createProfileArtwork(background);
+  const showFrame = createProfileArtwork(frame);
 
   let userId = '';
   let profileRequest = 0;
