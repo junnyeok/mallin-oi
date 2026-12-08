@@ -49,7 +49,7 @@
 }
 
 .app-calendar-launcher__profile > .character-effect-wrap {
-  z-index: 1;
+  z-index: 3;
 }
 
 .app-calendar-launcher__profile-art {
@@ -84,8 +84,8 @@
 }
 
 .app-calendar-launcher__profile-art--frame[data-item-id='BF-02'] {
-  inset: -10px -11px;
-  border-image-slice: 110 103 109 103;
+  inset: -7px;
+  border-image-slice: 110;
 }
 
 .app-calendar-launcher__character {
