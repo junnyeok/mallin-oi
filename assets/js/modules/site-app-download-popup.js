@@ -45,8 +45,7 @@ function isAppSession() {
     window.matchMedia('(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)').matches;
 }
 
-function getPhonePlatform() {
-  const { userAgent, userAgentData } = navigator;
+export function getPhonePlatform({ userAgent, userAgentData } = navigator) {
   if (/iPhone/i.test(userAgent)) return 'ios';
 
   const isAndroid = /Android/i.test(userAgentData?.platform || '') || /Android/i.test(userAgent);

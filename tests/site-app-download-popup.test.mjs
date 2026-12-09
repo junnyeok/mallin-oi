@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { getPhonePlatform } from '../assets/js/modules/site-app-download-popup.js';
 
 const moduleUrl = 'https://mallin-oi.com/assets/js/modules/site-app-download-popup.js';
 const source = readFileSync(new URL('../assets/js/modules/site-app-download-popup.js', import.meta.url), 'utf8')
-  .replace('export async function', 'async function')
+  .replace(/^export /gm, '')
   .replaceAll('import.meta.url', 'moduleUrl');
 
 async function openPage(navigator, search = '') {
@@ -44,13 +45,25 @@ async function openPage(navigator, search = '') {
   return { html: shown?.innerHTML || '', stylesheetLoads, url: window.location.href };
 }
 
+const desktopsAndTablets = [
+  { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/145.0' },
+  { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Safari/605', platform: 'MacIntel', maxTouchPoints: 5 },
+  { userAgent: 'Mozilla/5.0 (iPad; CPU OS 26_0) Mobile/15E148 Safari/604' },
+  { userAgent: 'Mozilla/5.0 (Linux; Android 16; Tablet) Chrome/145.0 Safari/537.36' },
+  {
+    userAgent: 'Mozilla/5.0 (Linux; Android 16) Mobile Chrome/145.0',
+    userAgentData: { platform: 'Android', mobile: false },
+  },
+];
+const iphone = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0) Mobile/15E148 Safari/604' };
+const android = { userAgent: 'Mozilla/5.0 (Android 16; Mobile; rv:145.0) Gecko/145.0 Firefox/145.0' };
+const androidWithHints = {
+  userAgent: 'Mozilla/5.0 Chrome/145.0',
+  userAgentData: { platform: 'Android', mobile: true },
+};
+
 test('PC와 태블릿 웹은 앱 설치 안내의 스타일이나 팝업을 불러오지 않는다', async () => {
-  for (const navigator of [
-    { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/145.0' },
-    { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Safari/605', platform: 'MacIntel', maxTouchPoints: 5 },
-    { userAgent: 'Mozilla/5.0 (iPad; CPU OS 26_0) Mobile/15E148 Safari/604' },
-    { userAgent: 'Mozilla/5.0 (Linux; Android 16; Tablet) Chrome/145.0 Safari/537.36' },
-  ]) {
+  for (const navigator of desktopsAndTablets) {
     const result = await openPage(navigator);
     assert.equal(result.html, '');
     assert.equal(result.stylesheetLoads, 0);
@@ -58,16 +71,13 @@ test('PC와 태블릿 웹은 앱 설치 안내의 스타일이나 팝업을 불�
 });
 
 test('iPhone 및 Android 휴대폰 웹은 각 기기의 설치 링크만 보인다', async () => {
-  const iphone = await openPage({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0) Mobile/15E148 Safari/604' });
-  assert.match(iphone.html, /apps\.apple\.com/);
-  assert.doesNotMatch(iphone.html, /play\.google\.com/);
-  const android = await openPage({ userAgent: 'Mozilla/5.0 (Android 16; Mobile; rv:145.0) Gecko/145.0 Firefox/145.0' });
-  assert.match(android.html, /play\.google\.com/);
-  assert.doesNotMatch(android.html, /apps\.apple\.com/);
-  const hints = await openPage({
-    userAgent: 'Mozilla/5.0 Chrome/145.0',
-    userAgentData: { platform: 'Android', mobile: true },
-  });
+  const ios = await openPage(iphone);
+  assert.match(ios.html, /apps\.apple\.com/);
+  assert.doesNotMatch(ios.html, /play\.google\.com/);
+  const legacyAndroid = await openPage(android);
+  assert.match(legacyAndroid.html, /play\.google\.com/);
+  assert.doesNotMatch(legacyAndroid.html, /apps\.apple\.com/);
+  const hints = await openPage(androidWithHints);
   assert.match(hints.html, /play\.google\.com/);
 });
 
@@ -79,4 +89,67 @@ test('설치한 앱에서 열린 경우 휴대폰에서도 안내를 생략하�
   assert.equal(result.html, '');
   assert.equal(result.stylesheetLoads, 0);
   assert.equal(result.url, 'https://mallin-oi.com/index.html');
+});
+
+const calendarSource = readFileSync(new URL('../assets/js/modules/calendar-app-download-popup.js', import.meta.url), 'utf8')
+  .replace(/^import .*;$/gm, '')
+  .replace(/^export /gm, '');
+
+function openCalendarPage(navigator, { page = 'calendar-study', search = '', native = false } = {}) {
+  const storage = { getItem: () => null };
+  const links = [];
+  const popups = [];
+  const document = {
+    getElementById: () => null,
+    body: { dataset: { page }, append(popup) { popups.push(popup); } },
+    addEventListener() {},
+    createElement(tag) {
+      const element = {
+        setAttribute() {},
+        addEventListener() {},
+        append() {},
+        querySelector: () => null,
+      };
+      if (tag === 'a') links.push(element);
+      return element;
+    },
+  };
+  const window = {
+    location: { search },
+    setTimeout() {},
+    Capacitor: { isNativePlatform: () => native },
+  };
+  const init = runInNewContext(`${calendarSource}\ninitCalendarAppDownloadPopup;`, {
+    document, window, navigator, URLSearchParams,
+    sessionStorage: storage, localStorage: storage,
+    getPhonePlatform: () => getPhonePlatform(navigator),
+  });
+  init();
+  return { links, popups };
+}
+
+test('캘린더 자동 설치 안내는 PC와 태블릿에서는 나타나지 않는다', () => {
+  for (const navigator of desktopsAndTablets) {
+    const { links, popups } = openCalendarPage(navigator);
+    assert.equal(popups.length, 0);
+    assert.equal(links.length, 0);
+  }
+});
+
+test('휴대폰의 네 캘린더 웹 화면에서 자동 설치 안내가 뜨고 기존 스토어 링크가 연결된다', () => {
+  for (const navigator of [iphone, android, androidWithHints]) {
+    for (const page of ['calendar-study', 'calendar-work', 'calendar-event', 'calendar-groups']) {
+      const { links, popups } = openCalendarPage(navigator, { page });
+      assert.equal(popups.length, 1);
+      assert.equal(links.length, 2);
+      assert.match(links[0].href, /apps\.apple\.com.*id6774468038/);
+      assert.match(links[1].href, /play\.google\.com.*com\.mallinoi\.calendar/);
+    }
+  }
+});
+
+test('휴대폰에서도 캘린더 앱 환경이나 다른 사이트 화면에서는 캘린더 설치 안내를 생략한다', () => {
+  assert.equal(openCalendarPage(iphone, { search: '?app=calendar' }).popups.length, 0);
+  assert.equal(openCalendarPage(android, { native: true }).popups.length, 0);
+  assert.equal(openCalendarPage(iphone, { page: 'home' }).popups.length, 0);
 });
