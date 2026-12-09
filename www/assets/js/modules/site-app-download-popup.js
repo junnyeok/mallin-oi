@@ -45,11 +45,13 @@ function isAppSession() {
     window.matchMedia('(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)').matches;
 }
 
-function getPlatform() {
-  const { userAgent, userAgentData, platform, maxTouchPoints } = navigator;
-  if (/Android/i.test(userAgentData?.platform || '') || /Android/i.test(userAgent)) return 'android';
-  if (/iPad|iPhone|iPod/i.test(userAgent) || (platform === 'MacIntel' && maxTouchPoints > 1)) return 'ios';
-  return 'desktop';
+function getPhonePlatform() {
+  const { userAgent, userAgentData } = navigator;
+  if (/iPhone/i.test(userAgent)) return 'ios';
+
+  const isAndroid = /Android/i.test(userAgentData?.platform || '') || /Android/i.test(userAgent);
+  const isPhone = userAgentData?.mobile ?? /\bMobile\b/i.test(userAgent);
+  return isAndroid && isPhone ? 'android' : '';
 }
 
 function wasDismissed() {
@@ -87,7 +89,9 @@ function loadPopupStyle() {
 }
 
 export async function initSiteAppDownloadPopup() {
-  if (isAppSession() || wasDismissed() || document.getElementById(POPUP_ID)) return;
+  if (isAppSession()) return;
+  const platform = getPhonePlatform();
+  if (!platform || wasDismissed() || document.getElementById(POPUP_ID)) return;
 
   const dialog = document.createElement('dialog');
   if (typeof dialog.showModal !== 'function') return;
@@ -96,9 +100,8 @@ export async function initSiteAppDownloadPopup() {
   await loadPopupStyle();
   if (!main?.isConnected || wasDismissed() || document.getElementById(POPUP_ID)) return;
 
-  const platform = getPlatform();
-  const showAppStore = platform !== 'android';
-  const showGooglePlay = platform !== 'ios';
+  const showAppStore = platform === 'ios';
+  const showGooglePlay = platform === 'android';
 
   dialog.id = POPUP_ID;
   dialog.className = 'site-app-download';
@@ -129,13 +132,7 @@ export async function initSiteAppDownloadPopup() {
     dismiss();
   });
   dialog.querySelector('button').addEventListener('click', dismiss);
-  dialog.querySelectorAll('a').forEach((link) => {
-    if (platform === 'desktop') {
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-    }
-    link.addEventListener('click', dismiss);
-  });
+  dialog.querySelectorAll('a').forEach((link) => link.addEventListener('click', dismiss));
 
   document.body.append(dialog);
   dialog.showModal();
