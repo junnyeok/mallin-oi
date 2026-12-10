@@ -100,8 +100,9 @@ final class SiteViewController: UIViewController {
     private var authentication: (request: String, session: ASWebAuthenticationSession)?
     private var isPresentingPostShare = false
     private var isCheckingForAppUpdate = false
-    private var nextAppUpdateCheck = Date.distantPast
+    private var nextAppUpdateCheck: ContinuousClock.Instant = .now
     private var pendingAppUpdate: String?
+    private var appUpdatePresentationRetry: Task<Void, Never>?
     private var pageStatusBarStyle: UIStatusBarStyle = .darkContent
     private var pageHeaderTop: CGFloat = 0
     private var pageHeaderBottom: CGFloat = 0
@@ -185,6 +186,8 @@ final class SiteViewController: UIViewController {
 
     func siteDidEnterBackground(at time: ContinuousClock.Instant = .now) {
         backgroundEnteredAt = time
+        appUpdatePresentationRetry?.cancel()
+        appUpdatePresentationRetry = nil
     }
 
     func siteDidBecomeActive(at time: ContinuousClock.Instant = .now) {
@@ -215,36 +218,39 @@ final class SiteViewController: UIViewController {
 
     func checkForAppUpdate() {
         guard viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else { return }
-        if let version = pendingAppUpdate {
-            presentAppUpdate(version)
+        if pendingAppUpdate != nil {
+            presentPendingAppUpdate()
             return
         }
-        guard !isCheckingForAppUpdate, Date() >= nextAppUpdateCheck else { return }
+        guard !isCheckingForAppUpdate, .now >= nextAppUpdateCheck else { return }
 
         isCheckingForAppUpdate = true
         Task { [weak self] in
-            do {
-                let version = try await SiteAppUpdate.availableVersion()
-                guard let self else { return }
-                self.isCheckingForAppUpdate = false
-                self.nextAppUpdateCheck = Date().addingTimeInterval(SiteAppUpdate.checkInterval)
-                if let version {
-                    self.pendingAppUpdate = version
-                    self.presentAppUpdate(version)
-                }
-            } catch {
-                self?.isCheckingForAppUpdate = false
-                self?.nextAppUpdateCheck = Date().addingTimeInterval(SiteAppUpdate.retryInterval)
-            }
+            let version = try? await SiteAppUpdate.availableVersion()
+            guard let self else { return }
+            isCheckingForAppUpdate = false
+            nextAppUpdateCheck = .now.advanced(by: SiteAppUpdate.lookupInterval)
+            pendingAppUpdate = version
+            presentPendingAppUpdate()
         }
     }
 
-    private func presentAppUpdate(_ version: String) {
-        guard viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
-              presentedViewController == nil, authentication == nil,
-              homeLaunchDeadline == nil else { return }
+    private func presentPendingAppUpdate() {
+        guard let version = pendingAppUpdate,
+              viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else { return }
+        guard !SiteAppUpdate.isPostponed(version) else {
+            pendingAppUpdate = nil
+            return
+        }
+        guard presentedViewController == nil, transitionCoordinator == nil,
+              authentication == nil, !isPresentingPostShare,
+              homeLaunchDeadline == nil else {
+            retryAppUpdatePresentation()
+            return
+        }
+        appUpdatePresentationRetry?.cancel()
+        appUpdatePresentationRetry = nil
         pendingAppUpdate = nil
-        guard !SiteAppUpdate.isPostponed(version) else { return }
 
         let alert = UIAlertController(
             title: "말린오이닷컴 업데이트",
@@ -254,13 +260,23 @@ final class SiteViewController: UIViewController {
         alert.addAction(UIAlertAction(title: "나중에", style: .cancel) { _ in
             SiteAppUpdate.postpone(version)
         })
-        let update = UIAlertAction(title: "업데이트하기", style: .default) { _ in
-            SiteAppUpdate.postpone(version)
+        let update = UIAlertAction(title: "업데이트하기", style: .default) { [weak self] _ in
+            self?.nextAppUpdateCheck = .now.advanced(by: SiteAppUpdate.lookupInterval)
             UIApplication.shared.open(SiteAppUpdate.appStoreURL)
         }
         alert.addAction(update)
         alert.preferredAction = update
         present(alert, animated: true)
+    }
+
+    private func retryAppUpdatePresentation() {
+        guard appUpdatePresentationRetry == nil else { return }
+        appUpdatePresentationRetry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self else { return }
+            appUpdatePresentationRetry = nil
+            presentPendingAppUpdate()
+        }
     }
 
     private func configureHomeLaunch() {
@@ -319,7 +335,7 @@ final class SiteViewController: UIViewController {
         homeLaunchCover.isHidden = true
         webView.accessibilityElementsHidden = false
         setNeedsStatusBarAppearanceUpdate()
-        if let pendingAppUpdate { presentAppUpdate(pendingAppUpdate) }
+        presentPendingAppUpdate()
     }
 
     private func configureConnectionNotice() {
