@@ -812,24 +812,14 @@ async function initWriteEmoticonPicker(user) {
   toggleBtn.addEventListener('pointerdown', keepEditorSelection);
   toggleBtn.addEventListener('mousedown', keepEditorSelection);
 
+  const pickerControls = '[data-action="select-emoticon"], [data-action="select-emoticon-pack"], ' +
+    '[data-action="close-write-emoticons"]';
   panel.addEventListener('pointerdown', (event) => {
-    const pickerButton = event.target.closest(
-      '[data-action="select-emoticon"], [data-action="select-emoticon-pack"]',
-    );
-
-    if (!pickerButton) return;
-
-    keepEditorSelection(event);
+    if (event.target.closest(pickerControls)) keepEditorSelection(event);
   });
 
   panel.addEventListener('mousedown', (event) => {
-    const pickerButton = event.target.closest(
-      '[data-action="select-emoticon"], [data-action="select-emoticon-pack"]',
-    );
-
-    if (!pickerButton) return;
-
-    keepEditorSelection(event);
+    if (event.target.closest(pickerControls)) keepEditorSelection(event);
   });
 
   toggleBtn.addEventListener('click', () => {
@@ -837,7 +827,21 @@ async function initWriteEmoticonPicker(user) {
     anchor.setOpen(panel.hidden);
   });
 
+  const closePicker = () => {
+    const shouldRestoreFocus = panel.contains(document.activeElement);
+    anchor.setOpen(false);
+    if (shouldRestoreFocus) {
+      editor.focus({ preventScroll: true });
+      restoreSavedSelectionRange();
+    }
+  };
+
   panel.addEventListener('click', (event) => {
+    if (event.target.closest('[data-action="close-write-emoticons"]')) {
+      closePicker();
+      return;
+    }
+
     const packBtn = event.target.closest(
       '[data-action="select-emoticon-pack"]',
     );
@@ -870,9 +874,7 @@ async function initWriteEmoticonPicker(user) {
   panel.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     event.preventDefault();
-    anchor.setOpen(false);
-    editor.focus({ preventScroll: true });
-    restoreSavedSelectionRange();
+    closePicker();
   });
 
   document.addEventListener('click', (event) => {

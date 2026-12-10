@@ -19,26 +19,37 @@ test('본문 내부 스크롤로 커서가 가려지면 버튼을 다른 줄로 
  const result = getPickerGeometry({editorTop:80,editorBottom:560,caretTop:-50,caretBottom:-26,viewportTop:0,viewportBottom:844});
  assert.equal(result.buttonTop,-50);
  assert.equal(result.caretVisible,false);
- assert.ok(result.panelHeight>=0);
+ assert.equal(result.panelTop, 130);
+ assert.equal(result.panelHeight, 320);
 });
 
-test('페이지 스크롤 전후 버튼과 선택창의 본문 기준 위치가 같다', () => {
+test('페이지 스크롤 중 선택창은 커서를 따라가고 화면 가장자리에서 멈춘다', () => {
  const initial = {editorTop:100,editorBottom:700,caretTop:180,caretBottom:204,viewportTop:0,viewportBottom:844};
  const before = getPickerGeometry(initial);
- for (const delta of [-300, 150, 500]) {
+ for (const [delta, panelTop] of [[-400, 516], [150, 80], [500, 8]]) {
   const scrolled = {...initial, editorTop:initial.editorTop-delta, editorBottom:initial.editorBottom-delta,
    caretTop:initial.caretTop-delta, caretBottom:initial.caretBottom-delta};
   const after = getPickerGeometry(scrolled);
   assert.equal(after.buttonTop-scrolled.editorTop,before.buttonTop-initial.editorTop);
-  assert.equal(after.panelTop-scrolled.editorTop,before.panelTop-initial.editorTop);
+  assert.equal(after.panelTop, panelTop);
+  assert.equal(after.panelHeight, before.panelHeight);
   assert.equal(after.caretVisible,true);
  }
 });
-test('모바일 키보드와 visual viewport 이동이 버튼을 커서 줄에서 밀어내지 않는다', () => {
+test('모바일 키보드로 보이는 영역이 이동하면 선택창 전체가 그 안에서 보인다', () => {
  for (const viewportTop of [0, 200, 400]) {
   const result = getPickerGeometry({editorTop:100,editorBottom:700,caretTop:180,caretBottom:204,viewportTop,viewportBottom:viewportTop+300});
   assert.equal(result.buttonTop,180);
-  assert.equal(result.panelTop,230);
+  assert.equal(result.panelTop, viewportTop + 8);
+  assert.equal(result.panelHeight, 284);
+ }
+});
+test('본문 하단 커서에서 선택창을 열어도 높이가 유지된다', () => {
+ for (const caretBottom of [554, 900]) {
+  const result = getPickerGeometry({editorTop:80,editorBottom:560,caretTop:530,caretBottom,viewportTop:0,viewportBottom:600});
+  assert.equal(result.buttonTop,530);
+  assert.equal(result.panelTop,272);
+  assert.equal(result.panelHeight,320);
  }
 });
 test('본문 내부 스크롤 후 다시 보이는 커서 줄에 버튼을 복원한다', () => {

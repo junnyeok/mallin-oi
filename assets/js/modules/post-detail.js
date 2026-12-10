@@ -4,6 +4,8 @@ import { getDisplayViews, incrementPostView } from './post-views.js';
 import { supabase } from './supabase-client.js';
 import { getCurrentUser, publicProfileHref } from './auth-store.js';
 import { getSavedArticles, removeArticle, saveArticle, savedArticlesChanged } from './saved-articles.js';
+import { withVideoFirstFrame } from './video-first-frame.js';
+import { getReactionPostSecret, rememberReactionPostSecret } from './post-reaction-access.js';
 
 const DEFAULT_PROFILE_IMAGE = './images/logo-home.png';
 const DEFAULT_CHARACTER_IMAGE = './images/characters/cucumber.png';
@@ -524,7 +526,7 @@ function sanitizeNode(node) {
 
   if (tag === 'video') {
     const src = node.getAttribute('src') || '';
-    if (isSafeUrl(src)) clean.setAttribute('src', src);
+    if (isSafeUrl(src)) clean.setAttribute('src', withVideoFirstFrame(src.trim()));
     clean.setAttribute('controls', '');
     clean.setAttribute('playsinline', '');
     clean.setAttribute('preload', 'metadata');
@@ -533,7 +535,10 @@ function sanitizeNode(node) {
 
   if (tag === 'source') {
     const src = node.getAttribute('src') || '';
-    if (isSafeUrl(src)) clean.setAttribute('src', src);
+    if (isSafeUrl(src)) {
+      const isVideoSource = node.parentElement?.localName === 'video';
+      clean.setAttribute('src', isVideoSource ? withVideoFirstFrame(src.trim()) : src);
+    }
     const type = node.getAttribute('type') || '';
     if (type) clean.setAttribute('type', type);
   }
@@ -754,7 +759,7 @@ function renderAttachments(items = []) {
         return `
           <figure class="post-attach post-attach--video">
             <video
-              src="${safeUrl}"
+              src="${escapeAttr(withVideoFirstFrame(url))}"
               controls
               playsinline
               preload="metadata"
@@ -914,6 +919,41 @@ function renderUnlockedState(post) {
   }
 }
 
+function updateReactionMemberLinks(post, secretPassword) {
+  const canRead = !post.isPrivate || post.isUnlocked;
+  rememberReactionPostSecret(post.id, post.isPrivate && canRead ? secretPassword : null);
+
+  document.querySelectorAll('[data-post-reaction-members]').forEach((link) => {
+    if (!canRead) {
+      link.removeAttribute('href');
+      link.setAttribute('aria-disabled', 'true');
+      return;
+    }
+
+    const params = new URLSearchParams({
+      id: String(post.id),
+      type: link.dataset.postReactionMembers,
+    });
+    link.href = `./post-reaction-members.html?${params}`;
+    link.removeAttribute('aria-disabled');
+  });
+}
+
+function bindCommentShortcut() {
+  const link = $('postCommentsLink');
+  const comments = $('postCommentsSection');
+  if (!link || !comments) return;
+
+  link.addEventListener('click', (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+
+    event.preventDefault();
+    $('postCommentsTitle')?.focus({ preventScroll: true });
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    comments.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth' });
+  });
+}
+
 function applyPost(post, secretPassword = null) {
   syncThemeByCategory(post.category || 'home');
 
@@ -951,6 +991,7 @@ function applyPost(post, secretPassword = null) {
   renderPostDateTime(post);
   syncOfflineSaveButton(post);
   renderTags(post.tags);
+  updateReactionMemberLinks(post, secretPassword);
 
   if (post.isPrivate && !post.isUnlocked) {
     renderLockedState();
@@ -1151,6 +1192,8 @@ export async function initPostDetail({ isNavigationCurrent = () => true } = {}) 
   const bodyEl = document.getElementById('postBody');
   if (!bodyEl) return;
 
+  bindCommentShortcut();
+
   const shareButton = $('postShareBtn');
   if (shareButton) {
     shareButton.disabled = true;
@@ -1166,9 +1209,10 @@ export async function initPostDetail({ isNavigationCurrent = () => true } = {}) 
     return;
   }
 
+  const rememberedSecret = getReactionPostSecret(postId);
   let post;
   try {
-    post = await loadPostById(postId, null, { includeCommentCount: false });
+    post = await loadPostById(postId, rememberedSecret, { includeCommentCount: false });
   } catch (error) {
     if (bodyEl.isConnected && isNavigationCurrent()) emitPostAccessState(null, '', postId);
     throw error;
@@ -1183,7 +1227,7 @@ export async function initPostDetail({ isNavigationCurrent = () => true } = {}) 
   }
 
   let activePost = post;
-  applyPost(post);
+  applyPost(post, post.isPrivate && post.isUnlocked ? rememberedSecret : null);
   bindShareButton(shareButton, post);
   void incrementPostView(post.id).then((newViews) => {
     if (!bodyEl.isConnected || !Number.isFinite(newViews)) return;

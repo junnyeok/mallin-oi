@@ -1,10 +1,20 @@
 // Picker controls are siblings of the editable content, never part of saved HTML.
-export function getPickerGeometry({ editorTop, editorBottom, caretTop, caretBottom, viewportBottom }) {
-  const bottom = Math.min(editorBottom - 8, viewportBottom - 8);
-  // Keep the button on the caret line, even when the page scrolls out of view.
-  const buttonTop = caretTop;
-  const panelTop = Math.max(buttonTop + 50, caretBottom + 8);
-  return { buttonTop, panelTop, caretVisible: caretTop >= editorTop && caretTop < editorBottom, panelHeight: Math.max(0, Math.min(320, bottom - panelTop)) };
+export function getPickerGeometry({
+  editorTop, editorBottom, caretTop, caretBottom, viewportTop = 0, viewportBottom,
+}) {
+  const top = viewportTop + 8;
+  const bottom = viewportBottom - 8;
+  const panelHeight = Math.max(0, Math.min(320, bottom - top));
+  const anchor = Math.min(editorBottom, Math.max(editorTop, caretTop));
+  const preferredTop = Math.max(anchor + 50, Math.min(editorBottom, caretBottom) + 8);
+  // The open panel follows the caret until it reaches an edge of the visible viewport.
+  const panelTop = Math.max(top, Math.min(preferredTop, bottom - panelHeight));
+  return {
+    buttonTop: caretTop,
+    caretVisible: caretTop >= editorTop && caretTop < editorBottom,
+    panelTop,
+    panelHeight,
+  };
 }
 
 export function rectsOverlap(a, b) {
@@ -17,10 +27,6 @@ export function attachWriteEmoticonAnchor({ editor, toggle, panel, getRange }) {
   const events = new AbortController();
   let frame = 0;
   let disposed = false;
-  const viewport = () => ({
-    top: window.visualViewport?.offsetTop || 0,
-    bottom: (window.visualViewport?.offsetTop || 0) + (window.visualViewport?.height || window.innerHeight),
-  });
   const readCaretRect = () => {
     const range = getRange();
     if (range && editor.contains(range.endContainer)) {
@@ -75,16 +81,35 @@ export function attachWriteEmoticonAnchor({ editor, toggle, panel, getRange }) {
     const box = editor.getBoundingClientRect();
     const origin = wrap.getBoundingClientRect().top;
     const caret = caretRect();
-    const view = viewport();
-    const layout = getPickerGeometry({ editorTop: box.top, editorBottom: box.bottom,
-      caretTop: caret.top, caretBottom: caret.bottom, viewportTop: view.top, viewportBottom: view.bottom });
-    // Controls sit outside the scrolling editor, so hide them when its caret is clipped.
+    const viewport = window.visualViewport;
+    const viewportTop = viewport?.offsetTop ?? 0;
+    const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
+    const layout = getPickerGeometry({
+      editorTop: box.top,
+      editorBottom: box.bottom,
+      caretTop: caret.top,
+      caretBottom: caret.bottom,
+      viewportTop,
+      viewportBottom,
+    });
     toggle.style.visibility = layout.caretVisible ? '' : 'hidden';
-    panel.style.visibility = layout.caretVisible ? '' : 'hidden';
     wrap.style.setProperty('--write-emoticon-top', `${layout.buttonTop - origin}px`);
-    wrap.style.setProperty('--write-emoticon-panel-top', `${layout.panelTop - origin}px`);
-    wrap.style.setProperty('--write-emoticon-panel-height', `${layout.panelHeight}px`);
+    if (!panel.hidden) {
+      const viewportLeft = viewport?.offsetLeft ?? 0;
+      const viewportWidth = viewport?.width ?? window.innerWidth;
+      const panelWidth = Math.max(0, Math.min(box.width - 20, viewportWidth - 16));
+      const panelLeft = Math.max(viewportLeft + 8,
+        Math.min(box.left + 10, viewportLeft + viewportWidth - 8 - panelWidth));
+      panel.style.setProperty('--write-emoticon-panel-top', `${layout.panelTop}px`);
+      panel.style.setProperty('--write-emoticon-panel-left', `${panelLeft}px`);
+      panel.style.setProperty('--write-emoticon-panel-width', `${panelWidth}px`);
+      panel.style.setProperty('--write-emoticon-panel-height', `${layout.panelHeight}px`);
+    }
     const buttonRect = toggle.getBoundingClientRect();
+    if (!layout.caretVisible || buttonRect.bottom <= viewportTop || buttonRect.top >= viewportBottom) {
+      toggle.classList.remove('is-overlapping-text');
+      return;
+    }
     const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
     const textRange = document.createRange();
     let overlapping = false;
@@ -96,7 +121,7 @@ export function attachWriteEmoticonAnchor({ editor, toggle, panel, getRange }) {
         break;
       }
     }
-    toggle.classList.toggle('is-overlapping-text', layout.caretVisible && overlapping);
+    toggle.classList.toggle('is-overlapping-text', overlapping);
   }
   function schedule() {
     if (!disposed && !frame) frame = requestAnimationFrame(update);
@@ -105,19 +130,6 @@ export function attachWriteEmoticonAnchor({ editor, toggle, panel, getRange }) {
     panel.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
     toggle.setAttribute('aria-label', open ? '이모티콘 닫기' : '이모티콘 열기');
-    wrap.classList.toggle('is-picker-open', open);
-    if (open) {
-      // Extra bottom padding provides room to raise the caret above the keyboard.
-      const box = editor.getBoundingClientRect();
-      const view = viewport();
-      const desired = Math.max(box.top + 12, view.top + 12);
-      const space = Math.min(box.bottom, view.bottom) - caretRect().bottom;
-      if (space < 240) {
-        editor.scrollTop += Math.max(0, caretRect().top - desired);
-        const remaining = Math.min(editor.getBoundingClientRect().bottom, view.bottom) - caretRect().bottom;
-        if (remaining < 200) window.scrollBy({ top: Math.max(0, editor.getBoundingClientRect().top - view.top - 12), behavior: 'instant' });
-      }
-    }
     schedule();
   }
   function selectionChanged() {

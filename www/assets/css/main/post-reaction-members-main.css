@@ -1,0 +1,73 @@
+.reaction-members__heading h1 {
+  overflow-wrap: anywhere;
+}
+
+.reaction-members__back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #426317;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.reaction-members__back:hover {
+  text-decoration: underline;
+}
+
+.reaction-members__filters {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.reaction-members__filters a {
+  min-width: 0;
+}
+
+.reaction-member__identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin: 14px 0 8px;
+}
+
+.reaction-member__avatar {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-primary-sub);
+  object-fit: cover;
+}
+
+.reaction-member__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.reaction-member__reaction {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: #effadf;
+  color: #426317;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.reaction-member__reaction[data-reaction-type='dislike'] {
+  background: #fff2e3;
+  color: #82410e;
+}
+
+.reaction-members__more {
+  display: flex;
+  justify-content: center;
+}
+
+.reaction-members__more button {
+  margin-top: var(--space-24);
+}

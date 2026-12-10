@@ -2,6 +2,7 @@ import { formatMMDD, loadLatestPosts, loadCareerMonthlyBest, loadPosts } from '.
 import { getDisplayViews } from './post-views.js';
 import { updatePostListCommentCounts } from './post-list-counts.js';
 import { renderPostListStats } from './post-stats.js';
+import { withVideoFirstFrame } from './video-first-frame.js';
 
 let careerBestCarouselCleanup = null;
 
@@ -310,7 +311,7 @@ function renderCareerBestMedia(post) {
       <video
         class="career-best-card__media-el"
         data-career-best-media
-        src="${escapeHtml(preview.url)}"
+        data-career-best-video-src="${escapeHtml(withVideoFirstFrame(preview.url))}"
         muted
         playsinline
         preload="metadata"
@@ -383,44 +384,42 @@ function renderCareerBestCard(post, index) {
   `;
 }
 
-function bindCareerBestMediaFallbacks(listEl) {
+function bindCareerBestMedia(listEl, signal) {
   listEl.querySelectorAll('[data-career-best-media]').forEach((media) => {
     media.addEventListener(
       'error',
       () => {
         media.hidden = true;
       },
-      { once: true },
+      { once: true, signal },
     );
   });
+
+  const videos = listEl.querySelectorAll('[data-career-best-video-src]');
+  if (!videos.length) return;
+
+  if (typeof IntersectionObserver === 'undefined') {
+    videos.forEach((video) => {
+      video.src = video.dataset.careerBestVideoSrc;
+    });
+    return;
+  }
+
+  const observer = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue;
+      observer.unobserve(target);
+      target.src = target.dataset.careerBestVideoSrc;
+    }
+  });
+  signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+  videos.forEach((video) => observer.observe(video));
 }
 
 function cleanupCareerBestCarousel() {
   const cleanup = careerBestCarouselCleanup;
   careerBestCarouselCleanup = null;
   cleanup?.();
-}
-
-export function getCareerBestSwipeDirection(
-  diffX,
-  diffY,
-  viewportWidth,
-) {
-  const horizontalDistance = Math.abs(Number(diffX) || 0);
-  const verticalDistance = Math.abs(Number(diffY) || 0);
-  const minimumDistance = Math.max(
-    CAREER_BEST_SWIPE_MIN_PX,
-    (Number(viewportWidth) || 0) * 0.12,
-  );
-
-  if (
-    horizontalDistance < minimumDistance ||
-    horizontalDistance <= verticalDistance * 1.2
-  ) {
-    return 0;
-  }
-
-  return Number(diffX) < 0 ? 1 : -1;
 }
 
 function initCareerBestCarousel(listEl) {
@@ -450,15 +449,14 @@ function initCareerBestCarousel(listEl) {
   const reducedMotionMedia = window.matchMedia(REDUCED_MOTION_MEDIA);
   const eventController = new AbortController();
   const { signal } = eventController;
+  bindCareerBestMedia(listEl, signal);
 
   let currentIndex = 0;
   let autoTimer = null;
   let instantFrame = null;
   let isMobile = false;
   let isDestroyed = false;
-  let touchStartX = 0;
-  let touchStartY = 0;
-  let touchStarted = false;
+  let touchGesture = null;
   let suppressClickUntil = 0;
 
   function clearAutoPlay() {
@@ -507,16 +505,21 @@ function initCareerBestCarousel(listEl) {
     );
   }
 
-  function setTrackPosition({ animate = true } = {}) {
+  function resetTrackTransition() {
     if (instantFrame !== null) {
       window.cancelAnimationFrame(instantFrame);
       instantFrame = null;
     }
+    trackEl.classList.remove('career-best__track--instant');
+  }
+
+  function setTrackPosition({ animate = true } = {}) {
+    touchGesture = null;
+    resetTrackTransition();
 
     if (!isMobile) {
       listEl.classList.remove('career-best--carousel');
       listEl.removeAttribute('aria-roledescription');
-      trackEl.classList.remove('career-best__track--instant');
       trackEl.style.removeProperty('transform');
       updateCardAccessibility();
       updateControls();
@@ -546,6 +549,7 @@ function initCareerBestCarousel(listEl) {
     return (
       isMobile &&
       cardEls.length > 1 &&
+      !touchGesture &&
       !document.hidden &&
       !reducedMotionMedia.matches &&
       listEl.isConnected
@@ -596,13 +600,14 @@ function initCareerBestCarousel(listEl) {
     scheduleAutoPlay();
   }
 
-  function handleVisibilityChange() {
-    if (document.hidden) {
-      clearAutoPlay();
-      return;
-    }
+  function handlePageHide() {
+    if (touchGesture) setTrackPosition({ animate: false });
+    clearAutoPlay();
+  }
 
-    scheduleAutoPlay();
+  function handleVisibilityChange() {
+    if (document.hidden) handlePageHide();
+    else scheduleAutoPlay();
   }
 
   function handlePageShow() {
@@ -613,37 +618,96 @@ function initCareerBestCarousel(listEl) {
   function handleTouchStart(event) {
     if (!isMobile || cardEls.length <= 1) return;
 
+    if (event.touches.length !== 1) {
+      finishTouch();
+      return;
+    }
+
     const touch = event.changedTouches[0];
-    touchStartX = touch.clientX;
-    touchStartY = touch.clientY;
-    touchStarted = true;
+    touchGesture = {
+      id: touch.identifier,
+      startX: touch.clientX,
+      startY: touch.clientY,
+      axis: null,
+    };
+    suppressClickUntil = 0;
+    clearAutoPlay();
+  }
+
+  function handleTouchMove(event) {
+    const gesture = touchGesture;
+    if (!gesture || gesture.axis === 'vertical') return;
+
+    if (event.touches.length !== 1) {
+      finishTouch();
+      return;
+    }
+
+    const touch = event.touches[0];
+    if (touch.identifier !== gesture.id) return;
+    const deltaX = touch.clientX - gesture.startX;
+    const deltaY = touch.clientY - gesture.startY;
+
+    if (!gesture.axis) {
+      if (!deltaX && !deltaY) return;
+
+      // Cancel the first horizontal move before the browser starts native scrolling.
+      if (!event.cancelable || Math.abs(deltaX) <= Math.abs(deltaY)) {
+        gesture.axis = 'vertical';
+        return;
+      }
+
+      gesture.axis = 'horizontal';
+      gesture.width = viewportEl.clientWidth;
+      const transform = window.getComputedStyle(trackEl).transform;
+      gesture.offset = transform === 'none'
+        ? -currentIndex * gesture.width
+        : new DOMMatrixReadOnly(transform).m41;
+      resetTrackTransition();
+      trackEl.classList.add('career-best__track--instant');
+    }
+
+    if (event.cancelable) event.preventDefault();
+    event.stopPropagation();
+
+    const width = gesture.width;
+    const distance = Math.max(-width, Math.min(width, deltaX));
+    const minOffset = -(cardEls.length - 1) * width;
+    let offset = gesture.offset + distance;
+    if (offset > 0) offset *= 0.25;
+    if (offset < minOffset) offset = minOffset + (offset - minOffset) * 0.25;
+    trackEl.style.transform = `translate3d(${offset}px, 0, 0)`;
+  }
+
+  function finishTouch(touch) {
+    const gesture = touchGesture;
+    touchGesture = null;
+    if (!gesture) return;
+
+    if (gesture.axis !== 'horizontal') {
+      scheduleAutoPlay();
+      return;
+    }
+
+    const deltaX = touch ? touch.clientX - gesture.startX : 0;
+    const threshold = Math.max(CAREER_BEST_SWIPE_MIN_PX, gesture.width * 0.12);
+    const direction = Math.abs(deltaX) < threshold ? 0 : Math.sign(-deltaX);
+    const nextIndex = currentIndex + direction;
+    const wraps = nextIndex < 0 || nextIndex >= cardEls.length;
+
+    suppressClickUntil = window.performance.now() + 500;
+    // Commit the drag position so the transition covers only the remaining distance.
+    trackEl.getBoundingClientRect();
+    goToSlide(nextIndex, { animate: !wraps });
   }
 
   function handleTouchEnd(event) {
-    if (!touchStarted || !isMobile || cardEls.length <= 1) return;
-
-    touchStarted = false;
     const touch = event.changedTouches[0];
-    const diffX = touch.clientX - touchStartX;
-    const diffY = touch.clientY - touchStartY;
-    const direction = getCareerBestSwipeDirection(
-      diffX,
-      diffY,
-      viewportEl.clientWidth,
-    );
-
-    if (!direction) return;
-
-    suppressClickUntil = window.performance.now() + 500;
-    goToSlide(currentIndex + direction);
-  }
-
-  function handleTouchCancel() {
-    touchStarted = false;
+    if (touch?.identifier === touchGesture?.id) finishTouch(touch);
   }
 
   function preventClickAfterSwipe(event) {
-    if (window.performance.now() >= suppressClickUntil) return;
+    if (event.detail === 0 || window.performance.now() >= suppressClickUntil) return;
 
     event.preventDefault();
     event.stopPropagation();
@@ -653,18 +717,15 @@ function initCareerBestCarousel(listEl) {
     if (isDestroyed) return;
     isDestroyed = true;
 
+    touchGesture = null;
     clearAutoPlay();
-    if (instantFrame !== null) {
-      window.cancelAnimationFrame(instantFrame);
-      instantFrame = null;
-    }
+    resetTrackTransition();
 
     eventController.abort();
     mobileMedia.removeEventListener('change', applyResponsiveMode);
     reducedMotionMedia.removeEventListener('change', applyResponsiveMode);
     listEl.classList.remove('career-best--carousel');
     listEl.removeAttribute('aria-roledescription');
-    trackEl.classList.remove('career-best__track--instant');
     trackEl.style.removeProperty('transform');
     isMobile = false;
     updateCardAccessibility();
@@ -681,11 +742,15 @@ function initCareerBestCarousel(listEl) {
     passive: true,
     signal,
   });
+  viewportEl.addEventListener('touchmove', handleTouchMove, {
+    passive: false,
+    signal,
+  });
   viewportEl.addEventListener('touchend', handleTouchEnd, {
     passive: true,
     signal,
   });
-  viewportEl.addEventListener('touchcancel', handleTouchCancel, {
+  viewportEl.addEventListener('touchcancel', () => finishTouch(), {
     passive: true,
     signal,
   });
@@ -696,7 +761,7 @@ function initCareerBestCarousel(listEl) {
   document.addEventListener('visibilitychange', handleVisibilityChange, {
     signal,
   });
-  window.addEventListener('pagehide', clearAutoPlay, { signal });
+  window.addEventListener('pagehide', handlePageHide, { signal });
   window.addEventListener('pageshow', handlePageShow, { signal });
   window.addEventListener(
     'mallin:before-pjax-swap',
@@ -760,7 +825,6 @@ function renderCareerBest(
       >›</button>
     </div>
   `;
-  bindCareerBestMediaFallbacks(listEl);
   initCareerBestCarousel(listEl);
 }
 

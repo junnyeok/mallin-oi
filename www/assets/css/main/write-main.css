@@ -537,6 +537,7 @@
 }
 
 .write-emoticon-toggle,
+.write-emoticon-close,
 .write-emoticon-panel .emoticon-setting-link {
   display: inline-grid;
   place-items: center;
@@ -576,45 +577,59 @@
 
 .write-emoticon-toggle[aria-expanded="true"],
 .write-emoticon-toggle:hover,
+.write-emoticon-close:hover,
 .write-emoticon-panel .emoticon-setting-link:hover {
   border-color: var(--color-primary);
   background: var(--color-primary-sub);
 }
 
 .write-emoticon-toggle:focus-visible,
+.write-emoticon-close:focus-visible,
 .write-emoticon-panel .emoticon-setting-link:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
 
 .write-editor-wrap.write-editor-tools .write-emoticon-panel {
-  position: absolute;
-  z-index: 2;
-  left: 10px;
+  position: fixed;
+  z-index: 1200;
+  left: var(--write-emoticon-panel-left, 10px);
   top: var(--write-emoticon-panel-top, 64px);
-  width: calc(100% - 20px);
+  width: var(--write-emoticon-panel-width, calc(100% - 20px));
   max-height: var(--write-emoticon-panel-height, 320px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
   background: var(--color-surface);
 }
 
-.write-emoticon-panel[hidden] {
-  display: none;
+.write-emoticon-panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
 }
 
 .write-emoticon-panel__header {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   margin-bottom: 8px;
   color: var(--color-text);
   font-weight: 700;
 }
 
-.write-editor-wrap.is-picker-open .write-editor {
-  padding-bottom: 360px;
+.write-emoticon-panel .emoticon-setting-link {
+  margin-inline-start: auto;
+}
+
+.write-emoticon-close {
+  color: var(--color-text);
+  font-size: 24px;
+  line-height: 1;
+}
+
+.write-emoticon-panel__content {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 
 /* write.html 이모티콘 선택창 - post.html 댓글창과 동일 기준 */

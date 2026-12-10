@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>게시글에 반응한 이용자 | 말린오이닷컴</title>
+    <link rel="apple-touch-icon" sizes="180x180" href="./images/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./images/favicon-32x32.png" />
+    <link rel="manifest" href="./site.webmanifest" />
+    <link rel="stylesheet" href="./assets/css/00-reset.css" />
+    <link rel="stylesheet" href="./assets/css/01-tokens.css" />
+    <link rel="stylesheet" href="./assets/css/02-base.css" />
+    <link rel="stylesheet" href="./assets/css/03-layout.css" />
+    <link rel="stylesheet" href="./assets/css/components/forms.css" />
+    <link rel="stylesheet" href="./assets/css/components/cursor-buddy.css" />
+    <link rel="stylesheet" href="./assets/css/components/nav.css" />
+    <link rel="stylesheet" href="./assets/css/components/footer.css" />
+    <link rel="stylesheet" href="./assets/css/components/search-btn.css" />
+    <link rel="stylesheet" href="./assets/css/components/scroll-buttons.css" />
+    <link rel="stylesheet" href="./assets/css/components/write-btn.css" />
+    <link rel="stylesheet" href="./assets/css/components/auth-links.css" />
+    <link rel="stylesheet" href="./assets/css/components/update-banner.css" />
+    <link rel="stylesheet" href="./assets/css/main/main.css" />
+    <link rel="stylesheet" href="./assets/css/components/character-effects.css" />
+    <link rel="stylesheet" href="./assets/css/main/community-members-main.css?v=20261208-02" />
+    <link rel="stylesheet" href="./assets/css/main/post-reaction-members-main.css" />
+  </head>
+
+  <body class="theme-home" data-page="post-reaction-members">
+    <div class="page">
+      <div data-include="header"></div>
+      <main class="site-main people-main">
+        <div class="container people-container">
+          <section class="people-intro reaction-members__heading" aria-labelledby="postReactionMembersTitle">
+            <h1 id="postReactionMembersTitle">게시글에 반응한 이용자</h1>
+            <a class="reaction-members__back" id="postReactionMembersBack" href="./posts-all.html">← 게시글로 돌아가기</a>
+          </section>
+          <nav class="people-tabs reaction-members__filters" aria-label="반응 종류">
+            <a data-reaction-members-filter="all">전체</a>
+            <a data-reaction-members-filter="like">좋아요</a>
+            <a data-reaction-members-filter="dislike">참신해요</a>
+          </nav>
+          <form class="people-search" id="postReactionMembersUnlock" hidden>
+            <label class="people-search__label" for="postReactionMembersPassword">게시글 비밀번호</label>
+            <div class="people-search__row">
+              <input class="input" type="password" id="postReactionMembersPassword" autocomplete="current-password" maxlength="30" required />
+              <button type="submit">확인</button>
+            </div>
+          </form>
+          <p class="people-status" id="postReactionMembersStatus" role="status">반응한 이용자를 불러오는 중이야.</p>
+          <div class="people-grid" data-display="character" id="postReactionMembersList" role="list" aria-label="반응한 이용자"></div>
+          <div class="reaction-members__more">
+            <button class="people-refresh" id="postReactionMembersMore" type="button" hidden>더보기</button>
+          </div>
+        </div>
+      </main>
+      <div data-include="footer"></div>
+    </div>
+    <img id="cukeBuddy" src="./images/logo-home.png" alt="말린오이" class="cursor-buddy" />
+    <script type="module" src="./assets/js/boot.js"></script>
+  </body>
+</html>

@@ -85,6 +85,7 @@ function preloadPageModules(page) {
     'profile-setting': ['./modules/profile.js'],
     inventory: ['./modules/profile.js'],
     post: ['./modules/post-detail.js', './modules/post-comments.js'],
+    'post-reaction-members': ['./modules/post-reaction-members.js'],
     'posts-all': ['./modules/posts-all.js'],
     store: ['./modules/store.js'],
     'store-item': ['./modules/store.js'],
@@ -169,6 +170,11 @@ async function initPageModules({ homeStoreStarted = false, isNavigationCurrent =
       void init('./modules/post-reactions.js', 'initPostReactions');
       break;
     }
+    case 'post-reaction-members':
+      return init('./modules/post-reaction-members.js', 'initPostReactionMembers', () => {
+        const status = document.getElementById('postReactionMembersStatus');
+        if (status) status.textContent = '반응한 이용자를 불러오지 못했어. 잠시 후 다시 시도해줘.';
+      });
     case 'posts-all':
       return init('./modules/posts-all.js', 'initPostsAll');
     case 'saved-articles':

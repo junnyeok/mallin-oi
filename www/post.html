@@ -46,7 +46,7 @@
     <link rel="stylesheet" href="./assets/css/components/update-banner.css" />
 
     <!-- main -->
-    <link rel="stylesheet" href="./assets/css/main/post-main.css?layout=comment-actions-row&amp;v=20261207-01" />
+    <link rel="stylesheet" href="./assets/css/main/post-main.css?layout=reaction-members&amp;v=20261211-01" />
     <link
       rel="stylesheet"
       href="./assets/css/components/character-effects.css"
@@ -70,12 +70,12 @@
                     <span class="chip chip--muted post-stat post-stat--views">
                       <span class="sr-only">조회수 </span><span id="postViews">0</span>
                     </span>
-                    <span class="chip chip--muted post-stat post-stat--reactions">
-                      <span class="sr-only">좋아요·참신해요 합계 </span><span id="postReactionMeta">0</span>
-                    </span>
-                    <span class="chip chip--muted post-stat post-stat--comments">
-                      <span class="sr-only">댓글 수 </span><span id="postCommentMeta">0</span>
-                    </span>
+                    <a class="chip chip--muted post-stat post-stat--reactions post-meta__link" data-post-reaction-members="all" aria-disabled="true">
+                      <span class="sr-only">좋아요·참신해요 누른 이용자 보기, 반응 </span><span id="postReactionMeta">0</span>
+                    </a>
+                    <a class="chip chip--muted post-stat post-stat--comments post-meta__link" id="postCommentsLink" href="#postCommentsSection">
+                      <span class="sr-only">댓글로 이동, 댓글 </span><span id="postCommentMeta">0</span>
+                    </a>
                   </div>
 
                   <div
@@ -187,41 +187,30 @@
               aria-label="게시글 반응"
             >
               <div class="post-reactions__inner">
-                <button
-                  type="button"
-                  class="post-reaction-btn"
-                  id="postLikeBtn"
-                  data-reaction="like"
-                  aria-pressed="false"
-                >
-                  <span class="post-reaction-btn__icon" aria-hidden="true">
-                    <img src="./images/good.webp" alt="" />
-                  </span>
-                  <span class="post-reaction-btn__label">
-                    좋아요
-                    <span class="post-reaction-btn__count" id="postLikeCount"
-                      >0</span
-                    >
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  class="post-reaction-btn post-reaction-btn--bad"
-                  id="postDislikeBtn"
-                  data-reaction="dislike"
-                  aria-pressed="false"
-                >
-                  <span class="post-reaction-btn__icon" aria-hidden="true">
-                    <img src="./images/bad.webp" alt="" />
-                  </span>
-                  <span class="post-reaction-btn__label">
-                    참신해요
-                    <span class="post-reaction-btn__count" id="postDislikeCount"
-                      >0</span
-                    >
-                  </span>
-                </button>
+                <div class="post-reaction">
+                  <button type="button" class="post-reaction-btn" id="postLikeBtn"
+                    data-reaction="like" aria-label="좋아요" aria-pressed="false">
+                    <span class="post-reaction-btn__icon" aria-hidden="true">
+                      <img src="./images/good.webp" alt="" />
+                    </span>
+                  </button>
+                  <a class="post-reaction-btn__label" data-post-reaction-members="like" aria-disabled="true">
+                    좋아요<span class="sr-only"> 누른 이용자 보기, </span>
+                    <span class="post-reaction-btn__count" id="postLikeCount">0</span>
+                  </a>
+                </div>
+                <div class="post-reaction">
+                  <button type="button" class="post-reaction-btn post-reaction-btn--bad" id="postDislikeBtn"
+                    data-reaction="dislike" aria-label="참신해요" aria-pressed="false">
+                    <span class="post-reaction-btn__icon" aria-hidden="true">
+                      <img src="./images/bad.webp" alt="" />
+                    </span>
+                  </button>
+                  <a class="post-reaction-btn__label" data-post-reaction-members="dislike" aria-disabled="true">
+                    참신해요<span class="sr-only"> 누른 이용자 보기, </span>
+                    <span class="post-reaction-btn__count" id="postDislikeCount">0</span>
+                  </a>
+                </div>
               </div>
             </section>
 
@@ -259,7 +248,7 @@
               aria-label="댓글"
             >
               <div class="post-comments__head">
-                <h2 class="post-comments__title">
+                <h2 class="post-comments__title" id="postCommentsTitle" tabindex="-1">
                   댓글 <span id="commentCount">0</span>
                 </h2>
                 <p class="post-comments__desc" id="commentLoginHint">
