@@ -2134,6 +2134,7 @@ function setProfileFrameStyle(targetEl, frameItemId = '') {
 
   const frame = getProfileFrameByItemId(frameItemId);
   syncLeafFrameSize(targetEl, frame?.itemId === 'BF-03');
+  targetEl.classList.toggle('has-profile-frame--christmas', frame?.itemId === 'BF-04');
 
   if (!frame) {
     syncMallinShinyFrameMotion(targetEl, false);

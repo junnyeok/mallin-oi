@@ -1278,7 +1278,20 @@ export const PROFILE_FRAME_LEAF_PREVIEW = [
   { code: 'BF-03-mobile', label: '모바일 버전 미리보기', imagePath: withAssetVersion('./images/profile-frame/leaf-mobile.png'), displayOrder: 2 },
 ];
 
+const christmasFrame = {
+  itemId: 'BF-04',
+  name: '크리스마스가 왔오이',
+  pcImagePath: withAssetVersion('./images/profile-frame/christmas/christmas-pc.png'),
+  mobileImagePath: withAssetVersion('./images/profile-frame/christmas/christmas-mobile.png'),
+  cardImagePath: withAssetVersion('./images/profile-frame/christmas/christmas-card.png'),
+};
+
 export const PROFILE_FRAME_CATALOG = [
+  {
+    ...christmasFrame,
+    thumbImagePath: christmasFrame.pcImagePath,
+    displayOrder: -1,
+  },
   {
     itemId: 'BF-03',
     name: '귀여운 덩쿨잎',
@@ -2668,6 +2681,26 @@ export const STORE_ITEMS = [
     releaseDate: '2026-12-05',
     isPurchasable: true,
   },
+  {
+    id: christmasFrame.itemId,
+    name: christmasFrame.name,
+    category: 'profile',
+    itemType: 'profile-frame',
+    badge: '프로필테두리',
+    icon: '🎄',
+    thumbImagePath: christmasFrame.pcImagePath,
+    price: 627,
+    state: '판매 중',
+    description: '주인장은 크리스마스 야간 근무야..',
+    detailDescription:
+      '구매하면 인벤토리의 프로필테두리 항목에 추가되고, 장착하면 프로필카드 테두리에 표시돼.',
+    previewImages: [
+      { code: 'BF-04-pc', label: 'PC 버전 미리보기', imagePath: christmasFrame.pcImagePath, displayOrder: 1 },
+      { code: 'BF-04-mobile', label: '모바일 버전 미리보기', imagePath: christmasFrame.mobileImagePath, displayOrder: 2 },
+    ],
+    releaseDate: '2026-12-15',
+    isPurchasable: true,
+  },
 ].map((item, index) => ({
   ...item,
   // 정확한 출시일 데이터가 없어서 현재 등록 순서를 기준으로 임시값 부여
@@ -2677,6 +2710,7 @@ export const STORE_ITEMS = [
 }));
 
 const FEATURED_STORE_ITEM_PRIORITY = [
+  christmasFrame.itemId,
   'BG-08',
   'skin-broccoli-convenience-01',
   STREETLIGHTS_BGM_ITEM_ID,

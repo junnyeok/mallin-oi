@@ -163,3 +163,13 @@
 .people-card__xp { font-size: 11px; color: #65764d; }
 .people-card__progress { width: 80%; height: 6px; margin: 8px 0 16px; accent-color: #8bb53e; }
 .people-level-guide { margin: 0 0 20px; color: #65764d; font-size: 12px; line-height: 1.8; }
+
+.people-card__scene.has-frame--christmas {
+  border-radius: 15%;
+}
+
+.people-card__scene.has-frame--christmas::after {
+  inset: -9% -7% -6%;
+  border: 0;
+  background: var(--people-frame) center / 100% 100% no-repeat;
+}

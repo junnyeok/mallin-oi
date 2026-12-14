@@ -1397,3 +1397,39 @@ body[data-page='profile'] .profile-card[data-profile-text-tone] :is(.profile-her
   color: var(--profile-readable-text);
   text-shadow: var(--profile-readable-shadow);
 }
+
+/* BF-04: align the garland itself with the photo edge. Keep the bow and bells outside the hero. */
+body[data-page='profile'] .profile-card.has-profile-frame--christmas,
+.inventory-profile-preview.has-profile-frame.has-profile-frame--christmas {
+  border-color: transparent;
+  border-radius: 50px;
+  box-shadow: none;
+  margin-block: 32px 24px;
+}
+
+body[data-page='profile'] .profile-card.has-profile-frame--christmas::after,
+.inventory-profile-preview.has-profile-frame.has-profile-frame--christmas::after {
+  inset: -10% -4.3% -7%;
+  border-radius: 0;
+}
+
+.inventory-profile-preview.has-profile-frame--christmas .inventory-preview-actions {
+  bottom: 2px;
+}
+
+.inventory-profile-preview.has-profile-frame--christmas .inventory-character-preview {
+  bottom: 60px;
+}
+
+@media (max-width: 700px) {
+  body[data-page='profile'] .profile-card.has-profile-frame--christmas,
+  .inventory-profile-preview.has-profile-frame.has-profile-frame--christmas {
+    border-radius: 30px;
+    margin-block: 24px;
+  }
+
+  body[data-page='profile'] .profile-card.has-profile-frame--christmas::after,
+  .inventory-profile-preview.has-profile-frame.has-profile-frame--christmas::after {
+    inset: -4.3% max(-5%, -16px) -3.6%;
+  }
+}

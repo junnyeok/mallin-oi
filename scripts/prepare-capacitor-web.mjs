@@ -68,6 +68,9 @@ const nativeProfileBackgroundImageFiles = [
   'images/profile-background/idolstage-mobile.webp',
 ];
 const nativeProfileFrameImageFiles = [
+  'images/profile-frame/christmas/christmas-pc.png',
+  'images/profile-frame/christmas/christmas-mobile.png',
+  'images/profile-frame/christmas/christmas-card.png',
   'images/profile-frame/leaf-PC.png',
   'images/profile-frame/leaf-mobile.png',
   'images/profile-frame/rainbow.png',

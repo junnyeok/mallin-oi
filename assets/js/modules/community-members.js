@@ -88,8 +88,14 @@ export function renderScene(item) {
   const frame = getProfileFrameByItemId(item.frame_item_id);
   if (frame) {
     scene.classList.add('has-frame');
-    scene.classList.add(item.frame_item_id === 'BF-03' ? 'has-frame--leaf' : item.frame_item_id === 'BF-02' ? 'has-frame--shiny' : 'has-frame--rainbow');
-    scene.style.setProperty('--people-frame', `url("${frame.pcImagePath}")`);
+    const cardStyle = {
+      'BF-01': 'has-frame--rainbow',
+      'BF-02': 'has-frame--shiny',
+      'BF-03': 'has-frame--leaf',
+      'BF-04': 'has-frame--christmas',
+    }[item.frame_item_id];
+    if (cardStyle) scene.classList.add(cardStyle);
+    scene.style.setProperty('--people-frame', `url("${frame.cardImagePath || frame.pcImagePath}")`);
     scene.style.setProperty('--people-frame-mobile', `url("${frame.mobileImagePath || frame.pcImagePath}")`);
   }
   return scene;

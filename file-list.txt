@@ -2121,3 +2121,12 @@
 ./supabase-SQLEditor/20261205-mallodot-gym-profile-background.sql
 ./supabase/migrations/20261202010000_streetlights_shop_closed_bgm.sql
 ./supabase/migrations/20261202020000_mallinoi_push_all_notifications.sql
+./images/profile-frame/christmas/christmas-pc.png
+./images/profile-frame/christmas/christmas-mobile.png
+./images/profile-frame/christmas/christmas-card.png
+./www/images/profile-frame/christmas/christmas-pc.png
+./www/images/profile-frame/christmas/christmas-mobile.png
+./www/images/profile-frame/christmas/christmas-card.png
+./supabase-SQLEditor/20261215-christmas-profile-frame.sql
+./supabase/migrations/20261215000000_christmas_profile_frame.sql
+./tests/christmas-profile-frame.test.mjs

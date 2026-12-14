@@ -277,6 +277,11 @@ begin
     v_name := '말린오이 테마 빛나는 테두리';
     v_category := 'profile';
 
+  elsif p_item_id = 'BF-04' then
+    v_price := 627;
+    v_name := '크리스마스가 왔오이';
+    v_category := 'profile';
+
   elsif p_item_id = 'BF-03' then
     v_price := 421;
     v_name := '귀여운 덩쿨잎';
@@ -669,6 +674,10 @@ begin
       v_can_bypass_store_balance := false;
     end if;
 
+    if p_item_id = 'BF-04' then
+      v_can_bypass_store_balance := false;
+    end if;
+
     if p_item_id = 'BF-03' then
       v_can_bypass_store_balance := false;
     end if;
@@ -722,6 +731,10 @@ begin
       end if;
 
       if p_item_id = 'bgm-boygroup-01' then
+        v_is_auto_topup_admin := false;
+      end if;
+
+      if p_item_id = 'BF-04' then
         v_is_auto_topup_admin := false;
       end if;
 
@@ -1664,6 +1677,10 @@ begin
     -- 프로필테두리는 user_store_items 보유 기록만 있으면 인벤토리에서 표시 가능
     null;
 
+  elsif p_item_id = 'BF-04' then
+    -- 프로필테두리는 user_store_items 보유 기록을 사용한다.
+    null;
+
   elsif p_item_id = 'BF-03' then
     -- 프로필테두리는 user_store_items 보유 기록을 사용한다.
     null;
@@ -1948,6 +1965,8 @@ begin
         then '무지개 프로필 테두리 구매가 완료됐어. 389피클이 차감됐고 프로필테두리 인벤토리에서 장착할 수 있어.'
       when p_item_id = 'BF-02'
         then '말린오이 테마 빛나는 테두리 구매가 완료됐어. 488피클이 차감됐고 프로필테두리 인벤토리에서 장착할 수 있어.'
+      when p_item_id = 'BF-04'
+        then '크리스마스가 왔오이 구매가 완료됐어. 627피클이 차감됐고 프로필테두리 인벤토리에서 장착할 수 있어.'
       when p_item_id = 'BF-03'
         then '귀여운 덩쿨잎 구매가 완료됐어. 421피클이 차감됐고 프로필테두리 인벤토리에서 장착할 수 있어.'
       when p_item_id = 'BG-01'
