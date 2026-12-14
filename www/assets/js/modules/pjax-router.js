@@ -122,7 +122,7 @@ function markCurrentStylesheetsManaged() {
     .forEach((link) => link.setAttribute('data-pjax-managed', 'true'));
 }
 
-function createStylesheetClone(link, nextUrl) {
+function createStylesheetClone(link, href) {
   const clone = document.createElement('link');
 
   [...link.attributes].forEach((attr) => {
@@ -132,8 +132,7 @@ function createStylesheetClone(link, nextUrl) {
 
   clone.setAttribute('data-pjax-managed', 'true');
 
-  const href = link.getAttribute('href') || '';
-  clone.setAttribute('href', normalizeSameOriginUrl(href, nextUrl));
+  clone.setAttribute('href', href);
 
   return clone;
 }
@@ -184,21 +183,12 @@ function syncManagedStylesheets(nextDoc, nextUrl) {
     }
   });
 
-  const bootScript = document.querySelector(
-    'script[type="module"][src*="assets/js/boot.js"]',
-  );
-
+  // Keep incoming links in the head so page controls can detect their styles
+  // and the next navigation can reuse or remove the links.
   nextItems.forEach((item) => {
     if (currentMap.has(item.key)) return;
 
-    const clone = createStylesheetClone(item.source, nextUrl);
-    clone.setAttribute('href', item.href);
-
-    if (bootScript?.parentNode) {
-      bootScript.parentNode.insertBefore(clone, bootScript);
-    } else {
-      document.head.appendChild(clone);
-    }
+    document.head.appendChild(createStylesheetClone(item.source, item.href));
   });
 }
 

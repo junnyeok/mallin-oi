@@ -2155,3 +2155,4 @@
 ./supabase-SQLEditor/20261215-christmas-emoticon-pack.sql
 ./supabase/migrations/20261215010000_christmas_emoticon_pack.sql
 ./tests/christmas-emoticon-pack.test.mjs
+./tests/pjax-stylesheets.test.mjs
