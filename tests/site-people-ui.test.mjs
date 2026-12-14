@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
-const source=fs.readFileSync('assets/js/modules/community-members.js','utf8').replace(/^import .*;\n/gm,'').replace('export async function initCommunityMembers','async function initCommunityMembers');
+const source=fs.readFileSync('assets/js/modules/community-members.js','utf8').replace(/^import .*;\n/gm,'').replace(/^export (?=(?:async )?function )/gm,'');
 class Element {
   constructor(){this.style={values:{},setProperty(key,value){this.values[key]=value;}};this.dataset={};this.children=[];this.attrs={};this.hidden=false;this.textContent='';this.classList={add(){}};}
   append(...items){this.children.push(...items);}

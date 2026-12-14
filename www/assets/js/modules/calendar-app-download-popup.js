@@ -1,5 +1,7 @@
 // assets/js/modules/calendar-app-download-popup.js
 
+import { getPhonePlatform } from './site-app-download-popup.js';
+
 const APP_STORE_URL = 'https://apps.apple.com/kr/app/%EB%A7%90%EB%A6%B0%EC%98%A4%EC%9D%B4-%EC%BA%98%EB%A6%B0%EB%8D%94/id6774468038';
 const GOOGLE_PLAY_URL = 'https://play.google.com/store/apps/details?id=com.mallinoi.calendar&pcampaignid=web_share';
 
@@ -274,6 +276,7 @@ function createPopup() {
 function shouldShowPopup() {
   if (!CALENDAR_PAGE_NAMES.has(getPageName())) return false;
   if (shouldSkipForAppEnvironment()) return false;
+  if (!getPhonePlatform()) return false;
   if (wasDismissedThisSession()) return false;
   if (wasDismissedUntilFuture()) return false;
 

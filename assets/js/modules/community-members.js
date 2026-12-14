@@ -52,7 +52,7 @@ function setMessage(state, text, { actionText, href, retry = false } = {}) {
   state.pagination.hidden = true;
 }
 
-function getAvatarSrc(value, fallback = DEFAULT_AVATAR) {
+export function getAvatarSrc(value, fallback = DEFAULT_AVATAR) {
   const raw = String(value || '').trim();
   if (!raw) return fallback;
   try {
@@ -62,7 +62,7 @@ function getAvatarSrc(value, fallback = DEFAULT_AVATAR) {
   return fallback;
 }
 
-function renderScene(item) {
+export function renderScene(item) {
   const scene = document.createElement('span');
   scene.className = 'people-card__scene';
   scene.setAttribute('aria-hidden', 'true');

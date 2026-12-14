@@ -45,7 +45,7 @@
     <link rel="stylesheet" href="./assets/css/components/update-banner.css" />
 
     <!-- write page main -->
-    <link rel="stylesheet" href="./assets/css/main/write-main.css?layout=photo-spacing" />
+    <link rel="stylesheet" href="./assets/css/main/write-main.css?layout=emoticon-scroll" />
   </head>
 
   <body class="theme-home" data-page="write">
@@ -128,8 +128,9 @@
                           <a class="emoticon-setting-link" href="./inventory.html#emoticon-inventory" aria-label="이모티콘 설정" title="이모티콘 설정">
                             <img src="./images/emoticons/settings-cucumber-gear.png" alt="" />
                           </a>
+                          <button type="button" class="write-emoticon-close" data-action="close-write-emoticons" aria-label="이모티콘 닫기">×</button>
                         </div>
-                        <div id="writeEmoticonContent"></div>
+                        <div class="write-emoticon-panel__content" id="writeEmoticonContent"></div>
                       </div>
                       <div
                         class="write-editor"

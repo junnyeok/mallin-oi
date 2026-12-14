@@ -22,12 +22,19 @@ public final class SiteApplication extends Application implements Application.Ac
     private volatile int visibleActivityCount;
     private volatile boolean browserVisible;
     private CustomTabsSession browserSession;
+    private CustomTabsCallback browserCallback;
     private boolean browserConnecting;
+    private SiteAppUpdate appUpdate;
 
     @Override
     public void onCreate() {
         super.onCreate();
+        appUpdate = new SiteAppUpdate(this);
         registerActivityLifecycleCallbacks(this);
+    }
+
+    SiteAppUpdate appUpdate() {
+        return appUpdate;
     }
 
     private void prepareBrowser() {
@@ -39,19 +46,28 @@ public final class SiteApplication extends Application implements Application.Ac
                 @Override
                 public void onCustomTabsServiceConnected(ComponentName name, CustomTabsClient client) {
                     client.warmup(0);
-                    browserSession = client.newSession(new CustomTabsCallback() {
+                    browserCallback = new CustomTabsCallback() {
                         @Override
                         public void onNavigationEvent(int event, Bundle extras) {
-                            if (event == TAB_SHOWN) browserVisible = true;
-                            if (event == TAB_HIDDEN) browserVisible = false;
+                            if (browserCallback != this) return;
+                            if (event == TAB_SHOWN) {
+                                browserVisible = true;
+                                appUpdate.onTabShown();
+                            } else if (event == TAB_HIDDEN) {
+                                browserVisible = false;
+                                appUpdate.onTabHidden();
+                            }
                         }
-                    });
+                    };
+                    browserSession = client.newSession(browserCallback);
                     browserConnecting = false;
                 }
 
                 @Override
                 public void onServiceDisconnected(ComponentName name) {
                     browserVisible = false;
+                    appUpdate.onTabHidden();
+                    browserCallback = null;
                     browserSession = null;
                     // Android retains the binding and can reconnect the service.
                     browserConnecting = true;

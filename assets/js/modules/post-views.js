@@ -119,19 +119,11 @@ export async function countPostViewOnce(id) {
 }
 
 export function updateViewsInLink(linkEl, nextViews) {
-  if (!linkEl || !Number.isFinite(Number(nextViews))) return;
+  const count = Number(nextViews);
+  if (!linkEl || !Number.isFinite(count)) return;
 
-  const metaEl =
-    linkEl.querySelector('.post-row__meta') ||
-    linkEl.querySelector('.card__meta .chip--muted:nth-child(2)') ||
-    linkEl.querySelector('[data-role="post-views"]');
-
-  if (!metaEl) return;
-
-  const src = String(metaEl.textContent || '');
-  if (!src.includes('👀')) return;
-
-  metaEl.textContent = src.replace(/👀\s*\d+/, `👀 ${Number(nextViews)}`);
+  const viewsEl = linkEl.querySelector('[data-post-views], [data-role="post-views"]');
+  if (viewsEl) viewsEl.textContent = String(count);
 }
 
 export function attachImmediateViewTracking() {

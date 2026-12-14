@@ -2,6 +2,8 @@
 /* =================================================
   scroll-buttons.js
 
+  - 공통 스크롤 버튼 스타일을 불러온 페이지: TOP / END
+
   [post.html]
   - TOP: 맨 위
   - 댓글: 좋아요/댓글 영역
@@ -128,7 +130,7 @@ function getPageType() {
     return 'home-like';
   }
 
-  return 'other';
+  return 'default';
 }
 
 function isNativeCapacitorApp() {
@@ -147,10 +149,12 @@ function isNativeCapacitorApp() {
 }
 
 function shouldSkipScrollButtons(pageType) {
-  return (
-    isNativeCapacitorApp() &&
-    (pageType === 'calendar' || pageType === 'calendar-groups')
-  );
+  const nativeApp = isNativeCapacitorApp();
+  if (pageType === 'default') {
+    return nativeApp || document.body.dataset.appMode === 'calendar';
+  }
+
+  return nativeApp && (pageType === 'calendar' || pageType === 'calendar-groups');
 }
 
 function findLatestPanel() {
@@ -347,8 +351,13 @@ export function initScrollButtons(options = {}) {
   const existingWrap = document.querySelector('[data-scroll-fab="wrap"]');
   if (existingWrap) existingWrap.remove();
 
+  // PJAX에서도 다음 페이지가 공통 스타일을 사용할 때만 버튼을 표시한다.
+  const stylesheet = document.head.querySelector(
+    'link[rel="stylesheet"][href*="/scroll-buttons.css"]',
+  );
+  if (!stylesheet) return;
+
   const pageType = getPageType();
-  if (pageType === 'other') return;
   if (shouldSkipScrollButtons(pageType)) return;
 
   const prefersReduced =

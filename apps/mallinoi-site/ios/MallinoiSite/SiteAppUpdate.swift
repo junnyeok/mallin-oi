@@ -2,13 +2,13 @@ import Foundation
 import StoreKit
 
 enum SiteAppUpdate {
-    static let checkInterval: TimeInterval = 24 * 60 * 60
-    static let retryInterval: TimeInterval = 15 * 60
+    static let lookupInterval: Duration = .seconds(60)
     static let appStoreURL = URL(string: "https://apps.apple.com/kr/app/id6836208752")!
 
     private static let trackID = 6836208752
     private static let bundleID = "com.mallinoi.site"
     private static let postponedUpdateKey = "siteAppUpdatePostponement"
+    private static let postponementInterval: TimeInterval = 24 * 60 * 60
 
     private struct Lookup: Decodable {
         struct Release: Decodable {
@@ -25,13 +25,12 @@ enum SiteAppUpdate {
         guard let installed = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String else {
             return nil
         }
-        // The public listing and its update link use the Korean storefront.
+        // The app is distributed in Korea. Device language and region do not determine App Store availability.
         if let storefront = await Storefront.current, storefront.countryCode != "KOR" {
             return nil
         }
 
-        let endpoint = URL(string: "https://itunes.apple.com/lookup?id=\(trackID)&country=kr&entity=software")!
-        let request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        let request = URLRequest(url: lookupURL(), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw URLError(.badServerResponse)
@@ -39,6 +38,12 @@ enum SiteAppUpdate {
 
         let os = ProcessInfo.processInfo.operatingSystemVersion
         return try newerVersion(in: data, than: installed, osVersion: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)")
+    }
+
+    static func lookupURL(at date: Date = Date()) -> URL {
+        // A per-minute cache key bypasses Apple's long-lived CDN entry without a unique request per device.
+        let minute = Int(date.timeIntervalSince1970 / 60)
+        return URL(string: "https://itunes.apple.com/lookup?id=\(trackID)&country=kr&entity=software&_app_update_check=\(minute)")!
     }
 
     static func newerVersion(in data: Data, than installed: String, osVersion: String) throws -> String? {
@@ -65,7 +70,7 @@ enum SiteAppUpdate {
 
     static func postpone(_ version: String) {
         UserDefaults.standard.set(
-            ["version": version, "until": Date().addingTimeInterval(checkInterval)],
+            ["version": version, "until": Date().addingTimeInterval(postponementInterval)],
             forKey: postponedUpdateKey
         )
     }

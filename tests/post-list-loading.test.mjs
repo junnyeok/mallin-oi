@@ -17,6 +17,48 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+test('post preload and initialization share a pending import per version and can retry a failure', async () => {
+  const main = await readFile(new URL('../assets/js/main.js', import.meta.url), 'utf8');
+  const requests = [];
+  const window = { __SITE_VERSION__: '1' };
+  const { preloadPageModules, loadModule } = runInNewContext(
+    main.replaceAll('import(', 'requestModule(') + '\n({ preloadPageModules, loadModule })',
+    {
+      window,
+      document: { readyState: 'loading', addEventListener() {} },
+      requestModule(url) {
+        const request = deferred();
+        requests.push({ url, ...request });
+        return request.promise;
+      },
+    },
+  );
+
+  preloadPageModules('post');
+  const detail = loadModule('./modules/post-detail.js');
+  const comments = loadModule('./modules/post-comments.js');
+  assert.deepEqual(requests.map(({ url }) => url), [
+    './modules/post-detail.js?v=1', './modules/post-comments.js?v=1',
+  ]);
+  assert.equal(loadModule('./modules/post-comments.js'), comments);
+  window.__SITE_VERSION__ = '2';
+  const nextVersion = loadModule('./modules/post-comments.js');
+  assert.equal(requests[2].url, './modules/post-comments.js?v=2');
+
+  requests[0].resolve('detail');
+  requests[1].reject(new Error('interrupted'));
+  requests[2].resolve('new comments');
+  assert.equal(await detail, 'detail');
+  await assert.rejects(comments, /interrupted/);
+  assert.equal(await nextVersion, 'new comments');
+
+  window.__SITE_VERSION__ = '1';
+  const retry = loadModule('./modules/post-comments.js');
+  assert.equal(requests[3].url, './modules/post-comments.js?v=1');
+  requests[3].resolve('comments');
+  assert.equal(await retry, 'comments');
+});
+
 const rows = Array.from({ length: 25 }, (_, index) => ({
   id: 25 - index,
   category: 'career',
@@ -120,6 +162,9 @@ test('the home list renders links without waiting for their comments count', asy
   const updateStarted = deferred();
   const fakePost = { id: 25, url: './post.html?id=25', title: '최신 글' };
   const homeSource = await readModule('posts-ui');
+  const listStats = await readModule('post-stats');
+  const listCounts = await readModule('post-list-counts');
+  const renderPostListStats = runInNewContext(`${listCounts}\n${listStats}\nrenderPostListStats`);
   const init = runInNewContext(homeSource + '\ninitPostsUI', {
     document: {
       body: { dataset: { page: 'home' } },
@@ -132,7 +177,7 @@ test('the home list renders links without waiting for their comments count', asy
       updateStarted.resolve();
       return hydrated.promise;
     },
-    renderPostListCommentCount: () => '–',
+    renderPostListStats,
     getDisplayViews: () => 0,
     formatMMDD: () => '11/22',
     console,
@@ -142,5 +187,8 @@ test('the home list renders links without waiting for their comments count', asy
   await rendered;
   assert.match(list.innerHTML, /post\.html\?id=25/);
   assert.match(list.innerHTML, /최신 글/);
+  assert.match(list.innerHTML, /post-stat--views[\s\S]*data-post-views>0</);
+  assert.match(list.innerHTML, /post-stat--reactions[\s\S]*좋아요·참신해요 합계/);
+  assert.match(list.innerHTML, /post-stat--comments[\s\S]*data-post-comment-count="25">–</);
   hydrated.resolve();
 });

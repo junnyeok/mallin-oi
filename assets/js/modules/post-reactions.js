@@ -55,6 +55,7 @@ function applyActiveState(myReaction) {
 function renderSummary(summary) {
   const likeCountEl = $('postLikeCount');
   const dislikeCountEl = $('postDislikeCount');
+  const reactionMetaEl = $('postReactionMeta');
 
   const likesCount = Number(summary?.likesCount || 0);
   const dislikesCount = Number(summary?.dislikesCount || 0);
@@ -62,6 +63,7 @@ function renderSummary(summary) {
 
   if (likeCountEl) likeCountEl.textContent = String(likesCount);
   if (dislikeCountEl) dislikeCountEl.textContent = String(dislikesCount);
+  if (reactionMetaEl) reactionMetaEl.textContent = String(likesCount + dislikesCount);
 
   applyActiveState(myReaction);
 }
@@ -98,12 +100,12 @@ async function requireReactionUser() {
   return null;
 }
 
-async function handleReactionClick(type, postId) {
+async function handleReactionClick(type, postId, section) {
   const safeType = normalizeReaction(type);
   if (!safeType || !postId) return;
 
   const user = await requireReactionUser();
-  if (!user) return;
+  if (!user || !section.isConnected) return;
 
   setButtonsDisabled(true);
   setMessage('처리 중...');
@@ -115,6 +117,7 @@ async function handleReactionClick(type, postId) {
     });
 
     if (error) throw error;
+    if (!section.isConnected) return;
 
     const row = Array.isArray(data) ? data[0] : data;
     const summary = normalizeSummaryRow(row || {});
@@ -149,9 +152,11 @@ async function handleReactionClick(type, postId) {
     }
   } catch (error) {
     console.error('[post-reactions] toggle failed:', error);
-    setMessage('처리 중 오류가 발생했어. 잠시 후 다시 시도해줘.', 'is-error');
+    if (section.isConnected) {
+      setMessage('처리 중 오류가 발생했어. 잠시 후 다시 시도해줘.', 'is-error');
+    }
   } finally {
-    setButtonsDisabled(false);
+    if (section.isConnected) setButtonsDisabled(false);
   }
 }
 
@@ -166,17 +171,19 @@ export async function initPostReactions() {
   try {
     const user = await getCurrentUser();
     const summary = await fetchSummary(postId, user?.id || null);
+    if (!section.isConnected) return;
     renderSummary(summary);
   } catch (error) {
     console.error('[post-reactions] init failed:', error);
+    if (!section.isConnected) return;
     setMessage('좋아요/싫어요 정보를 불러오지 못했어.', 'is-error');
   }
 
   likeBtn.addEventListener('click', async () => {
-    await handleReactionClick('like', postId);
+    await handleReactionClick('like', postId, section);
   });
 
   dislikeBtn.addEventListener('click', async () => {
-    await handleReactionClick('dislike', postId);
+    await handleReactionClick('dislike', postId, section);
   });
 }

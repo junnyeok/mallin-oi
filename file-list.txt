@@ -487,6 +487,7 @@
 ./assets/css/components/forms.css
 ./assets/css/components/nav.css
 ./assets/css/components/post-btn.css
+./assets/css/components/post-stats.css
 ./assets/css/components/refresh-control.css
 ./assets/css/components/saved-articles.css
 ./assets/css/components/scroll-buttons.css
@@ -527,6 +528,9 @@
 ./assets/images/calendar/logo-event.png
 ./assets/images/calendar/logo-study.png
 ./assets/images/calendar/logo-work.png
+./assets/images/post-stats/comments.svg
+./assets/images/post-stats/reactions.svg
+./assets/images/post-stats/views.svg
 ./assets/js/boot.js
 ./assets/js/calendar-appearance.js
 ./assets/js/main.js
@@ -592,6 +596,7 @@
 ./assets/js/modules/post-list-counts.js
 ./assets/js/modules/post-prev-next.js
 ./assets/js/modules/post-reactions.js
+./assets/js/modules/post-stats.js
 ./assets/js/modules/post-views.js
 ./assets/js/modules/posts-all.js
 ./assets/js/modules/posts-repo.js
@@ -1726,6 +1731,7 @@
 ./www/assets/css/components/forms.css
 ./www/assets/css/components/nav.css
 ./www/assets/css/components/post-btn.css
+./www/assets/css/components/post-stats.css
 ./www/assets/css/components/refresh-control.css
 ./www/assets/css/components/saved-articles.css
 ./www/assets/css/components/scroll-buttons.css
@@ -1766,6 +1772,9 @@
 ./www/assets/images/calendar/logo-event.png
 ./www/assets/images/calendar/logo-study.png
 ./www/assets/images/calendar/logo-work.png
+./www/assets/images/post-stats/comments.svg
+./www/assets/images/post-stats/reactions.svg
+./www/assets/images/post-stats/views.svg
 ./www/assets/js/boot.js
 ./www/assets/js/calendar-appearance.js
 ./www/assets/js/main.js
@@ -1831,6 +1840,7 @@
 ./www/assets/js/modules/post-list-counts.js
 ./www/assets/js/modules/post-prev-next.js
 ./www/assets/js/modules/post-reactions.js
+./www/assets/js/modules/post-stats.js
 ./www/assets/js/modules/post-views.js
 ./www/assets/js/modules/posts-all.js
 ./www/assets/js/modules/posts-repo.js

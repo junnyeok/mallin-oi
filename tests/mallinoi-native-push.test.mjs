@@ -11,6 +11,10 @@ const allNotificationsMigration = await readFile(
   new URL('../supabase/migrations/20261202020000_mallinoi_push_all_notifications.sql', import.meta.url),
   'utf8',
 );
+const postPreviewsMigration = await readFile(
+  new URL('../supabase/migrations/20261208000000_mallinoi_push_public_post_previews.sql', import.meta.url),
+  'utf8',
+);
 
 const id = (suffix) => `00000000-0000-4000-8000-${String(suffix).padStart(12, '0')}`;
 const owner = id(1);
@@ -63,6 +67,8 @@ async function database(t, { upgrade = true } = {}) {
       action_url text,
       is_read boolean not null default false
     );
+    create table public.posts (id bigint primary key, title text, is_private boolean not null default false);
+    create table public.post_comments (id bigint primary key, post_id bigint not null, author_id uuid not null, body text not null);
     insert into auth.users values ('${owner}'), ('${secondUser}');
     insert into auth.sessions (id, user_id) values
       ('${ownerSession}', '${owner}'), ('${secondSession}', '${secondUser}');
@@ -343,4 +349,55 @@ test('queues real catalog releases, announcements and new notification types for
     assert.equal(rows.length, 8);
   }
   assert.deepEqual(await claim(), []);
+});
+
+test('push previews use the current public title or comment and never persist private content in a batch', async (t) => {
+  const db = await database(t);
+  await db.exec(postPreviewsMigration);
+  await registerIOS(db);
+  await registerAndroid(db);
+
+  const longComment = '오이'.repeat(45);
+  await db.exec(`
+    insert into public.posts values (101, '공개 글 제목', false), (102, '비밀글 제목', true);
+    insert into public.post_comments values
+      (10, 101, '${secondUser}', '이전 댓글'),
+      (11, 101, '${secondUser}', '${longComment}'),
+      (12, 102, '${secondUser}', '비밀 댓글'),
+      (13, 101, '${secondUser}', '  잘 봤어!' || chr(10) || '[emo:cucumber-1]  ');
+    insert into public.user_notifications
+      (recipient_user_id, actor_user_id, notification_type, post_id, comment_id)
+    values
+      ('${owner}', '${secondUser}', 'post_reaction_like', 101, null),
+      ('${owner}', '${secondUser}', 'post_reaction_dislike', 101, null),
+      ('${owner}', '${secondUser}', 'post_reaction_like', 102, null),
+      ('${owner}', '${secondUser}', 'post_comment', 101, 10),
+      ('${owner}', '${secondUser}', 'post_comment', 101, 11),
+      ('${owner}', '${secondUser}', 'post_comment', 102, 12),
+      ('${owner}', '${secondUser}', 'post_participant_comment', 101, 13),
+      ('${owner}', '${secondUser}', 'post_comment', 103, 11);
+    update private.mallinoi_push_batches set send_after = now() - interval '1 second';
+  `);
+
+  const read = () => rpc(db, 'service_role', 'claim_mallinoi_push_deliveries');
+  const claimed = await read();
+  for (const platform of ['ios', 'android']) {
+    const rows = claimed.filter((row) => row.platform === platform);
+    assert.equal(rows.length, 7);
+    assert.equal(rows.filter((row) => row.body === '공개 글 제목').length, 2);
+    const grouped = rows.find((row) => row.title.includes('댓글·답글이 2개'));
+    assert.equal(grouped.body, longComment.slice(0, 77) + '...');
+    assert.equal(grouped.path, '/post.html?id=101');
+    assert.equal(rows.find((row) => row.path === '/post.html?id=101&comment=13').body, '잘 봤어! [이모티콘]');
+    assert.ok(rows.filter((row) => /id=10[23]/.test(row.path)).every((row) => row.body === '앱에서 내용을 확인해줘.'));
+  }
+  assert.ok((await db.query('select body from private.mallinoi_push_batches')).rows.every((row) => row.body === '앱에서 내용을 확인해줘.'));
+
+  await db.exec(`
+    update public.posts set is_private = true where id = 101;
+    update private.mallinoi_push_deliveries set lease_until = now() - interval '1 second';
+  `);
+  const retried = await read();
+  assert.equal(retried.length, claimed.length);
+  assert.ok(retried.every((row) => row.body === '앱에서 내용을 확인해줘.'));
 });

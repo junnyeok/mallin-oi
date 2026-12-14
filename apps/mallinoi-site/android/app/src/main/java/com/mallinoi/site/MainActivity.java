@@ -1,21 +1,31 @@
 package com.mallinoi.site;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import androidx.browser.customtabs.CustomTabsIntent;
 
 public final class MainActivity extends Activity {
     static final Uri HOME = Uri.parse("https://mallin-oi.com/");
     private static final Uri PROFILE = Uri.withAppendedPath(HOME, "profile.html");
+    private static final long UPDATE_NAVIGATION_DELAY = 2000;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable initialNavigation = this::openInitialSite;
+    private final Runnable updateChanged = this::onUpdateChanged;
     private SiteAppUpdate appUpdate;
     private SitePushRegistration pushRegistration;
+    private AlertDialog updateDialog;
+    private int updateDialogVersion;
     private Uri pendingDestination;
+    private boolean initialNavigationPending;
     private boolean askingPermission;
     private boolean permissionAskedThisLaunch;
     private boolean launcherResumed;
@@ -27,24 +37,33 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.site_launcher);
         pushRegistration = new SitePushRegistration(this);
+        appUpdate = ((SiteApplication) getApplication()).appUpdate();
         if (savedInstanceState != null) {
             askingPermission = savedInstanceState.getBoolean("asking_permission");
             permissionAskedThisLaunch = savedInstanceState.getBoolean("permission_asked_this_launch");
+            initialNavigationPending = savedInstanceState.getBoolean("initial_navigation_pending");
+            String destination = savedInstanceState.getString("pending_destination");
+            if (destination != null) pendingDestination = Uri.parse(destination);
+        } else {
+            pendingDestination = destinationFrom(getIntent());
+            initialNavigationPending = pendingDestination == null;
         }
-        boolean firstLaunch = savedInstanceState == null;
-        if (firstLaunch) pendingDestination = destinationFrom(getIntent());
-        showOpening(firstLaunch && pendingDestination == null);
-        appUpdate = new SiteAppUpdate(this, firstLaunch && pendingDestination == null,
-            () -> openSite(HOME, true));
+        showOpening(initialNavigationPending);
         findViewById(R.id.open_site).setOnClickListener(view -> {
-            appUpdate.leaveLauncher();
+            leaveLauncher();
             openSite(HOME, true);
         });
         findViewById(R.id.open_offline_articles).setOnClickListener(view -> {
             browserRequest++;
-            appUpdate.leaveLauncher();
+            leaveLauncher();
             startActivity(new Intent(this, OfflineArticlesActivity.class));
         });
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        appUpdate.check();
     }
 
     @Override
@@ -98,22 +117,82 @@ public final class MainActivity extends Activity {
         if (pendingDestination != null) {
             openPendingDestination();
         } else {
-            appUpdate.onResume();
+            appUpdate.listenToLauncher(updateChanged);
+            appUpdate.check();
+            onUpdateChanged();
+            if (initialNavigationPending && updateDialog == null) {
+                mainHandler.postDelayed(initialNavigation, UPDATE_NAVIGATION_DELAY);
+            }
         }
     }
 
     private void openPendingDestination() {
         Uri destination = pendingDestination;
         pendingDestination = null;
-        appUpdate.leaveLauncher();
+        leaveLauncher();
         openSite(destination, false);
+    }
+
+    private void onUpdateChanged() {
+        if (!launcherResumed || isFinishing()) return;
+        int version = appUpdate.offeredVersion();
+        if (updateDialog != null) {
+            if (appUpdate.isChecking() || version == updateDialogVersion) return;
+            updateDialog.setOnDismissListener(null);
+            updateDialog.dismiss();
+            updateDialog = null;
+        }
+        if (version > 0) {
+            showUpdateDialog(version);
+        } else if (!appUpdate.isChecking()) {
+            openInitialSite();
+        }
+    }
+
+    private void showUpdateDialog(int version) {
+        mainHandler.removeCallbacks(initialNavigation);
+        appUpdate.dismissNotification(version);
+        updateDialogVersion = version;
+        updateDialog = new AlertDialog.Builder(this)
+            .setTitle(R.string.app_update_title)
+            .setMessage(R.string.app_update_message)
+            .setPositiveButton(R.string.app_update_open, (prompt, which) -> {
+                leaveLauncher();
+                showOpening(false);
+                appUpdate.openPlayStore(this, version);
+            })
+            .setNegativeButton(R.string.app_update_later, (prompt, which) -> appUpdate.postpone(version))
+            .setOnCancelListener(prompt -> appUpdate.postpone(version))
+            .create();
+        updateDialog.setOnDismissListener(prompt -> {
+            updateDialog = null;
+            openInitialSite();
+        });
+        updateDialog.show();
+    }
+
+    private void openInitialSite() {
+        if (!launcherResumed || !initialNavigationPending || updateDialog != null) return;
+        leaveLauncher();
+        openSite(HOME, true);
+    }
+
+    private void leaveLauncher() {
+        initialNavigationPending = false;
+        stopWaitingForUpdate();
+        if (updateDialog != null) updateDialog.dismiss();
+    }
+
+    private void stopWaitingForUpdate() {
+        mainHandler.removeCallbacks(initialNavigation);
+        appUpdate.stopListeningToLauncher(updateChanged);
     }
 
     @Override
     protected void onPause() {
         launcherResumed = false;
         updateResumed = false;
-        appUpdate.onPause();
+        stopWaitingForUpdate();
         showOpening(false);
         super.onPause();
     }
@@ -122,12 +201,14 @@ public final class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle state) {
         state.putBoolean("asking_permission", askingPermission);
         state.putBoolean("permission_asked_this_launch", permissionAskedThisLaunch);
+        state.putBoolean("initial_navigation_pending", initialNavigationPending);
+        if (pendingDestination != null) state.putString("pending_destination", pendingDestination.toString());
         super.onSaveInstanceState(state);
     }
 
     @Override
     protected void onDestroy() {
-        appUpdate.onDestroy();
+        leaveLauncher();
         super.onDestroy();
     }
 

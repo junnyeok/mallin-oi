@@ -22,6 +22,8 @@
             </intent-filter>
         </service>
         <activity android:name=".OfflineArticlesActivity" android:exported="false" />
+        <activity android:name=".SiteAppUpdateActionActivity" android:exported="false"
+            android:theme="@android:style/Theme.NoDisplay" />
         <activity android:name=".SaveOfflineArticleActivity" android:exported="false"
             android:theme="@android:style/Theme.Material.Light.Dialog.Alert" />
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
