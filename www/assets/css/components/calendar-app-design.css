@@ -243,7 +243,7 @@ html[data-calendar-appearance] .calendar-group-schedule__date-head.is-today .cal
   outline-color: var(--color-primary);
 }
 
-html[data-calendar-appearance] :is(.calendar-group-bar__toggle, .calendar-group-bar__list,
+html[data-calendar-appearance] :is(.calendar-group-bar__switch, .calendar-group-bar__list,
   .work-repeat__trigger, .calendar-groups-page__back, .calendar-groups-page__action) {
   background: var(--color-surface);
   border-color: var(--color-border);

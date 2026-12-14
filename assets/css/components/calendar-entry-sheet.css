@@ -998,7 +998,9 @@ body.theme-event[data-page='calendar-event'] .calendar-add-button {
 .work-calendar-page__head .calendar-group-bar,
 .event-calendar-page__head .calendar-group-bar {
   order: 2;
-  flex: 0 1 auto;
+  flex: 1 1 208px;
+  min-width: 0;
+  max-width: max-content;
   width: auto;
   margin-left: 0;
 }
@@ -1230,17 +1232,11 @@ body.theme-work[data-page='calendar-work']
   .study-calendar-page__head .calendar-group-bar,
   .work-calendar-page__head .calendar-group-bar,
   .event-calendar-page__head .calendar-group-bar {
-    flex: 0 1 auto;
-    order: 2;
-    width: auto;
-    margin-left: 0;
+    flex-basis: 184px;
   }
 
-  .study-calendar-page__head .calendar-group-bar__toggle,
   .study-calendar-page__head .calendar-group-bar__list,
-  .work-calendar-page__head .calendar-group-bar__toggle,
   .work-calendar-page__head .calendar-group-bar__list,
-  .event-calendar-page__head .calendar-group-bar__toggle,
   .event-calendar-page__head .calendar-group-bar__list,
   .work-calendar-page__head > .work-repeat .work-repeat__trigger {
     min-height: 40px;
@@ -1266,6 +1262,44 @@ body.theme-work[data-page='calendar-work']
 
   .calendar-entry-sheet__body .event-todo-form__action-row {
     grid-template-columns: 1fr;
+  }
+}
+
+/* The work toolbar also contains the repeat and backup actions. */
+@media (max-width: 440px) {
+  .work-calendar-page__head,
+  .work-calendar-page__head .calendar-group-bar__actions {
+    gap: var(--space-6);
+  }
+
+  .work-calendar-page__head .calendar-group-bar {
+    flex-basis: 170px;
+  }
+
+  .work-calendar-page__head .calendar-group-bar__list,
+  .work-calendar-page__head > .work-repeat .work-repeat__trigger,
+  .work-calendar-page__head > .calendar-group-bar__backup--header {
+    padding-inline: var(--space-8);
+    font-size: 13px;
+  }
+
+  .work-calendar-page__head .calendar-group-bar__field {
+    gap: var(--space-4);
+    padding-inline: 10px var(--space-6);
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 359px) {
+  .work-calendar-page__head .calendar-group-bar {
+    flex-basis: 158px;
+  }
+
+  .work-calendar-page__head .calendar-group-bar__list,
+  .work-calendar-page__head > .work-repeat .work-repeat__trigger,
+  .work-calendar-page__head > .calendar-group-bar__backup--header {
+    padding-inline: var(--space-6);
+    font-size: 12px;
   }
 }
 

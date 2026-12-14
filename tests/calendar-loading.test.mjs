@@ -594,6 +594,7 @@ test('가입한 그룹의 첫 조회는 11월 화면의 날짜만 미리 요청�
     URL, window: { location: { href: 'https://example.test/calendar-event.html?widgetGroup=widget-group' } },
     fetchCalendarGroups: () => membership.promise,
     getSelectedGroupId: () => 'stored-group',
+    isAllowed: (group, type) => Boolean(group?.[`allow_${type}`]),
     getAllowedGroups: (groups, type) => groups.filter(group => group[`allow_${type}`]),
     rpc: (name, params) => { calls.push([name, { ...params }]); return Promise.resolve([]); },
   });
@@ -612,11 +613,11 @@ test('가입한 그룹의 첫 조회는 11월 화면의 날짜만 미리 요청�
   assert.equal(await study.eventsPromise, null);
 });
 
-test('개인 위젯은 다시 열어도 개인 화면을 유지하고 일반 진입과 직접 그룹 선택은 저장된 그룹을 사용한다', async () => {
+async function createCalendarViewFixture(groups, { legacyGroupId, native = true } = {}) {
   const source = await readFile('assets/js/modules/calendar-groups.js', 'utf8');
   const methods = [
-    'getSelectedGroupId', 'setSelectedGroupId', 'isAllowed', 'getAllowedGroups',
-    'prepareCalendarGroup', 'clearWidgetGroupParam', 'loadGroups',
+    'getSelectedGroupId', 'setSelectedGroupId', 'clearSelectedGroup', 'isAllowed',
+    'getAllowedGroups', 'prepareCalendarGroup', 'clearWidgetGroupParam', 'loadGroups', 'renderSelect',
   ].map((name) => {
     const match = source.match(new RegExp(
       '^( *)(?:export )?(?:async )?function ' + name + '\\([\\s\\S]*?^\\1}',
@@ -629,76 +630,219 @@ test('개인 위젯은 다시 열어도 개인 화면을 유지하고 일반 진
   assert.ok(selectHandler);
 
   const selectedGroupKey = 'mallin:calendar:selected-group';
-  const storage = new Map([[selectedGroupKey, 'stored-group']]);
-  const ordinaryUrl = 'https://example.test/calendar-event.html?app=calendar#month';
-  const personalUrl = 'https://example.test/calendar-event.html?app=calendar&widgetGroup=#month';
-  const location = { href: personalUrl };
-  const state = { groupLoadId: 0, backupCheckId: 0, selectedGroup: null };
+  const storage = new Map();
+  if (legacyGroupId) storage.set(selectedGroupKey, legacyGroupId);
+  let writesBlocked = false;
+  const location = { href: '' };
   const calls = [];
   const select = {
     value: '',
+    options: [],
+    append(option) { this.options.push(option); },
     addEventListener(type, listener) {
       assert.equal(type, 'change');
       this.change = listener;
     },
   };
   const context = {
-    URL, select, state, CALENDAR_LABELS: { event: '이벤트' }, calendarType: 'event',
+    URL, select, CALENDAR_LABELS: { study: '자기개발', work: '업무', event: '이벤트' },
+    Option: class {
+      constructor(text, value) { this.text = text; this.value = value; }
+    },
+    groupName: {},
+    groupSwitch: { classList: { toggle() {} } },
+    widgetOrderButton: {},
+    copyPaste: { setGroup(group) { this.group = group; } },
     SELECTED_GROUP_KEY: selectedGroupKey,
     BACKUP_STATUS: { IDLE: 'idle', UNVERIFIED: 'unverified' },
     localStorage: {
-      getItem: (key) => storage.get(key),
-      setItem: (key, value) => storage.set(key, value),
+      getItem: (key) => storage.get(key) ?? null,
+      setItem(key, value) {
+        if (writesBlocked) throw new Error('Storage write is blocked');
+        storage.set(key, String(value));
+      },
       removeItem: (key) => storage.delete(key),
     },
-    window: { location, history: {
+    window: { location, Capacitor: { isNativePlatform: () => native }, history: {
       replaceState: (_state, _title, url) => { location.href = url.href; },
     } },
-    fetchCalendarGroups: async () => [
-      { id: 'stored-group', allow_event: true },
-      { id: 'chosen-group', allow_event: true },
-    ],
+    fetchCalendarGroups: async () => groups,
     getMonthRange: () => ({}),
-    fetchGroupEvents: async (id) => { calls.push(id); return []; },
+    fetchGroupEvents: async (id, type) => { calls.push([type, id]); return []; },
     isInitialLoadCurrent: () => true,
-    renderSelect() {},
+    updateBackupButtonState() {},
     closeWidgetOrder() {},
     refreshCalendar: async () => {},
     loadGroupEvents: async () => {},
   };
-  const { prepare, load } = runInNewContext([
-    ...methods, selectHandler[0], '({ prepare: prepareCalendarGroup, load: loadGroups });',
+  const { prepare, load, clearSelectedGroup } = runInNewContext([
+    ...methods, selectHandler[0],
+    '({ prepare: prepareCalendarGroup, load: loadGroups, clearSelectedGroup });',
   ].join('\n'), context);
-  async function openCalendar() {
-    context.initialGroup = prepare('event', new Date(2026, 11, 1));
-    await load();
-    await context.initialGroup.eventsPromise;
-    return state.selectedGroup?.id ?? null;
+
+  function calendarUrl(type, widgetGroup = null) {
+    const url = new URL(`https://example.test/calendar-${type}.html?app=calendar#month`);
+    if (widgetGroup !== null) url.searchParams.set('widgetGroup', widgetGroup);
+    return url.href;
   }
 
-  assert.equal(await openCalendar(), null);
-  assert.equal(await openCalendar(), null);
-  assert.equal(location.href, personalUrl);
-  assert.equal(storage.get(selectedGroupKey), 'stored-group');
-  assert.deepEqual(calls, []);
+  async function reload() {
+    select.options = [];
+    context.state = { groupLoadId: 0, backupCheckId: 0, selectedGroup: null };
+    context.initialGroup = prepare(context.calendarType, new Date(2026, 11, 1));
+    await load();
+    await context.initialGroup.eventsPromise;
+    return context.state.selectedGroup?.id ?? null;
+  }
 
-  location.href = ordinaryUrl;
-  assert.equal(await openCalendar(), 'stored-group');
-  assert.deepEqual(calls, ['stored-group']);
+  return {
+    calendarUrl, calls, clearSelectedGroup, location, reload,
+    get controls() {
+      return {
+        label: context.groupName.textContent,
+        value: select.value,
+        choices: select.options.map(option => option.text),
+        copyFrom: context.copyPaste.group?.id ?? null,
+        canOrder: !context.widgetOrderButton.hidden,
+      };
+    },
+    getLegacyGroup: () => storage.get(selectedGroupKey),
+    blockStorageWrites(blocked) {
+      writesBlocked = blocked;
+    },
+    open(type, widgetGroup = null) {
+      location.href = calendarUrl(type, widgetGroup);
+      context.calendarType = type;
+      return reload();
+    },
+    async select(groupId) {
+      select.value = groupId;
+      await select.change();
+      return context.state.selectedGroup?.id ?? null;
+    },
+  };
+}
 
-  location.href = personalUrl;
-  assert.equal(await openCalendar(), null);
-  select.value = 'chosen-group';
-  await select.change();
-  assert.equal(location.href, ordinaryUrl);
-  assert.equal(storage.get(selectedGroupKey), 'chosen-group');
-  assert.equal(await openCalendar(), 'chosen-group');
+const allCalendarGroup = {
+  id: 'shared-group', allow_study: true, allow_work: true, allow_event: true,
+};
+const workOnlyGroup = { id: 'work-only', allow_work: true };
 
-  location.href = ordinaryUrl.replace('#month', '&widgetGroup=stored-group#month');
-  assert.equal(await openCalendar(), 'stored-group');
-  assert.equal(location.href, ordinaryUrl);
-  assert.equal(storage.get(selectedGroupKey), 'stored-group');
-  assert.deepEqual(calls, ['stored-group', 'chosen-group', 'stored-group']);
+test('상단 그룹 선택은 허용된 그룹과 OFF를 표시하고 톱니바퀴 동작도 같은 그룹을 사용한다', async () => {
+  const group = { ...allCalendarGroup, name: '새싹 근무표' };
+  const groups = [group, { ...workOnlyGroup, name: '🍀' }];
+  const app = await createCalendarViewFixture(groups);
+  const personal = {
+    label: 'OFF', value: '', choices: ['OFF · 개인 캘린더', group.name], copyFrom: null, canOrder: false,
+  };
+  await app.open('study');
+  assert.deepEqual(app.controls, personal);
+  await app.open('work', group.id);
+  const choices = [...personal.choices, '🍀'];
+  assert.deepEqual(app.controls, {
+    label: group.name, value: group.id, choices, copyFrom: group.id, canOrder: true,
+  });
+  await app.select(workOnlyGroup.id);
+  assert.deepEqual(app.controls, {
+    label: '🍀', value: workOnlyGroup.id, choices, copyFrom: workOnlyGroup.id, canOrder: true,
+  });
+  await app.select('');
+  assert.deepEqual(app.controls, { ...personal, choices });
+
+  const web = await createCalendarViewFixture(groups, { native: false });
+  await web.open('event', group.id);
+  assert.deepEqual(web.controls, {
+    label: group.name, value: group.id, choices: personal.choices, copyFrom: group.id, canOrder: false,
+  });
+});
+
+test('업무 그룹을 선택한 뒤 돌아와도 자기개발과 이벤트는 마지막으로 본 개인 화면을 유지한다', async () => {
+  const app = await createCalendarViewFixture([allCalendarGroup]);
+
+  assert.equal(await app.open('study'), null);
+  assert.equal(await app.open('work'), null);
+  assert.equal(await app.select(allCalendarGroup.id), allCalendarGroup.id);
+  assert.equal(await app.open('study'), null);
+  assert.equal(await app.open('event'), null);
+  assert.equal(await app.open('work'), allCalendarGroup.id);
+  assert.deepEqual(app.calls, [['work', allCalendarGroup.id]]);
+
+  assert.equal(await app.open('study'), null);
+  assert.equal(await app.select(allCalendarGroup.id), allCalendarGroup.id);
+  assert.equal(await app.open('work'), allCalendarGroup.id);
+  assert.equal(await app.select(''), null);
+  assert.equal(await app.open('study'), allCalendarGroup.id);
+  assert.equal(await app.open('work'), null);
+});
+
+test('개인·그룹 위젯의 직접 주소는 해당 종류에만 적용되며 가입 및 연동을 확인한다', async () => {
+  const app = await createCalendarViewFixture([allCalendarGroup, workOnlyGroup]);
+
+  assert.equal(await app.open('work', workOnlyGroup.id), workOnlyGroup.id);
+  assert.equal(app.location.href, app.calendarUrl('work'));
+  assert.equal(await app.open('event', allCalendarGroup.id), allCalendarGroup.id);
+  assert.equal(app.location.href, app.calendarUrl('event'));
+
+  assert.equal(await app.open('event', ''), null);
+  assert.equal(app.location.href, app.calendarUrl('event'));
+  assert.equal(await app.reload(), null);
+  assert.equal(await app.open('event'), null);
+  assert.equal(await app.open('work'), workOnlyGroup.id);
+
+  assert.equal(await app.open('event', workOnlyGroup.id), null);
+  assert.equal(await app.open('event', 'not-a-member'), null);
+  assert.deepEqual(app.calls, [
+    ['work', workOnlyGroup.id], ['event', allCalendarGroup.id], ['work', workOnlyGroup.id],
+  ]);
+
+  assert.equal(await app.open('event', ''), null);
+  assert.equal(await app.select(allCalendarGroup.id), allCalendarGroup.id);
+  assert.equal(app.location.href, app.calendarUrl('event'));
+  assert.equal(await app.open('event'), allCalendarGroup.id);
+});
+
+test('위젯 화면을 저장하지 못하면 주소를 보존해 새로고침과 저장 재시도를 지원한다', async () => {
+  const app = await createCalendarViewFixture([allCalendarGroup]);
+  assert.equal(await app.open('event', allCalendarGroup.id), allCalendarGroup.id);
+
+  app.blockStorageWrites(true);
+  assert.equal(await app.open('event', ''), null);
+  assert.equal(app.location.href, app.calendarUrl('event', ''));
+  assert.equal(await app.reload(), null);
+  assert.equal(app.location.href, app.calendarUrl('event', ''));
+
+  app.blockStorageWrites(false);
+  assert.equal(await app.reload(), null);
+  assert.equal(app.location.href, app.calendarUrl('event'));
+  assert.equal(await app.reload(), null);
+  assert.deepEqual(app.calls, [['event', allCalendarGroup.id]]);
+});
+
+test('이전 저장값은 종류가 명확할 때만 복원하며 나간 그룹 선택만 비운다', async () => {
+  const ambiguous = await createCalendarViewFixture([allCalendarGroup], { legacyGroupId: allCalendarGroup.id });
+  assert.equal(await ambiguous.open('study'), null);
+  assert.equal(await ambiguous.open('work'), null);
+  assert.equal(await ambiguous.open('event'), null);
+  assert.deepEqual(ambiguous.calls, []);
+
+  const app = await createCalendarViewFixture(
+    [allCalendarGroup, workOnlyGroup], { legacyGroupId: workOnlyGroup.id },
+  );
+  assert.equal(await app.open('study'), null);
+  assert.equal(await app.select(allCalendarGroup.id), allCalendarGroup.id);
+  assert.equal(await app.open('work'), workOnlyGroup.id);
+  assert.equal(app.getLegacyGroup(), workOnlyGroup.id);
+  assert.equal(await app.open('event'), null);
+  assert.equal(await app.select(allCalendarGroup.id), allCalendarGroup.id);
+
+  app.clearSelectedGroup(allCalendarGroup.id);
+  assert.equal(await app.open('study'), null);
+  assert.equal(await app.open('event'), null);
+  assert.equal(await app.open('work'), workOnlyGroup.id);
+  assert.equal(app.getLegacyGroup(), workOnlyGroup.id);
+  app.clearSelectedGroup(workOnlyGroup.id);
+  assert.equal(await app.open('work'), null);
+  assert.equal(app.getLegacyGroup(), undefined);
 });
 
 test('그룹 일정 표시는 개인 일정 및 백업 비교가 끝날 때까지 기다리지 않는다', async () => {
@@ -723,13 +867,14 @@ test('그룹 일정 표시는 개인 일정 및 백업 비교가 끝날 때까�
     {
       state,
       URL, window: { location: { href: "https://example.test/calendar-work.html" } },
-      initialGroup: { groupsPromise: Promise.resolve([group]), eventsPromise: firstView.promise,
-        requestedGroup: null, selectedId: group.id },
+      initialGroup: { groupsPromise: Promise.resolve([group]), selectedGroupPromise: Promise.resolve(group),
+        eventsPromise: firstView.promise, requestedGroup: null, storedGroupId: group.id },
       calendarType: 'work',
       CALENDAR_LABELS: { work: '업무' },
       BACKUP_STATUS: { UNVERIFIED: 'unverified' },
       pageRoot: { isConnected: true },
       isInitialLoadCurrent: () => true,
+      getSelectedGroupId: () => group.id,
       copyPaste: null,
       getAllowedGroups: groups => groups,
       getCalendarMode: selected => selected ? 'shared-group' : 'personal',

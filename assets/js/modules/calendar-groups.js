@@ -141,23 +141,33 @@ function getMonthRange(viewDate, calendarType) {
   return { start, end };
 }
 
-function getSelectedGroupId() {
+function getSelectedGroupId(calendarType) {
+  const key = calendarType ? `${SELECTED_GROUP_KEY}:${calendarType}` : SELECTED_GROUP_KEY;
   try {
-    return localStorage.getItem(SELECTED_GROUP_KEY) || '';
+    return localStorage.getItem(key) ?? null;
   } catch {
-    return '';
+    return null;
   }
 }
 
-function setSelectedGroupId(groupId) {
+function setSelectedGroupId(calendarType, groupId) {
   try {
-    if (groupId) {
-      localStorage.setItem(SELECTED_GROUP_KEY, groupId);
-    } else {
-      localStorage.removeItem(SELECTED_GROUP_KEY);
-    }
+    // An empty string remembers personal view; a missing key may still need migration.
+    localStorage.setItem(`${SELECTED_GROUP_KEY}:${calendarType}`, groupId);
+    return true;
   } catch {
-    // localStorage가 막힌 환경이면 선택 상태만 메모리에 둠
+    return false;
+  }
+}
+
+function clearSelectedGroup(groupId) {
+  for (const calendarType of Object.keys(CALENDAR_LABELS)) {
+    if (getSelectedGroupId(calendarType) === groupId) setSelectedGroupId(calendarType, '');
+  }
+  try {
+    if (getSelectedGroupId() === groupId) localStorage.removeItem(SELECTED_GROUP_KEY);
+  } catch {
+    // The next visit also validates the stored group against current membership.
   }
 }
 
@@ -539,14 +549,26 @@ function fetchGroupEvents(groupId, calendarType, { start, end }) {
 export function prepareCalendarGroup(calendarType, viewDate) {
   const groupsPromise = fetchCalendarGroups();
   const requestedGroup = new URL(window.location.href).searchParams.get('widgetGroup');
-  const selectedId = requestedGroup ?? getSelectedGroupId();
-  const eventsPromise = groupsPromise.then((groups) => {
-    const group = getAllowedGroups(groups, calendarType).find(({ id }) => id === selectedId);
-    return group ? fetchGroupEvents(group.id, calendarType, getMonthRange(viewDate, calendarType)) : null;
+  const storedGroupId = getSelectedGroupId(calendarType);
+  const preferredGroupId = requestedGroup ?? storedGroupId;
+  const groupId = preferredGroupId ?? getSelectedGroupId();
+  const selectedGroupPromise = groupsPromise.then((groups) => {
+    const group = getAllowedGroups(groups, calendarType).find(({ id }) => id === groupId);
+    if (!group) return null;
+
+    // The legacy key has no calendar type. Migrate only when the type is unambiguous.
+    if (preferredGroupId === null && Object.keys(CALENDAR_LABELS).some(
+      (type) => type !== calendarType && isAllowed(group, type),
+    )) return null;
+
+    return group;
   });
+  const eventsPromise = selectedGroupPromise.then((group) =>
+    group ? fetchGroupEvents(group.id, calendarType, getMonthRange(viewDate, calendarType)) : null,
+  );
   // The bar consumes both requests after the personal calendar is ready.
   void eventsPromise.catch(() => {});
-  return { groupsPromise, eventsPromise, selectedId, requestedGroup };
+  return { groupsPromise, selectedGroupPromise, eventsPromise, requestedGroup, storedGroupId };
 }
 
 function getRelatedCategory(row, relation) {
@@ -1095,14 +1117,24 @@ export async function initCalendarGroupBar({
   const widgetOrderId = `${calendarType}CalendarWidgetOrder`;
   bar.innerHTML = `
     <div class="calendar-group-bar__actions">
-      <button
-        class="calendar-group-bar__toggle"
-        type="button"
-        aria-expanded="false"
-        aria-controls="${panelId}"
-      >
-        그룹 설정
-      </button>
+      <div class="calendar-group-bar__switch" role="group" aria-label="그룹 캘린더">
+        <label class="calendar-group-bar__field">
+          <span class="calendar-group-bar__name" aria-hidden="true">OFF</span>
+          <svg width="14" height="18" viewBox="0 0 14 18" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m3.5 6.5 3.5-3.5 3.5 3.5m-7 5L7 15l3.5-3.5" />
+          </svg>
+          <select class="calendar-group-bar__select" aria-label="연동 그룹 선택" disabled></select>
+        </label>
+        <button class="calendar-group-bar__toggle" type="button" aria-label="그룹 설정"
+                title="그룹 설정" aria-haspopup="dialog" aria-expanded="false" aria-controls="${panelId}">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m9.5 3-.6 2.1-1.5.9-2.1-.5-2.5 4.3 1.5 1.6v1.7l-1.5 1.6L5.3 19l2.1-.5 1.5.9.6 2.1h5l.6-2.1 1.5-.9 2.1.5 2.5-4.3-1.5-1.6v-1.7l1.5-1.6-2.5-4.3-2.1.5-1.5-.9-.6-2.1z" />
+            <circle cx="12" cy="12.25" r="3.25" />
+          </svg>
+        </button>
+      </div>
       <a class="calendar-group-bar__list" href="${escapeHtml(makeAppHref('./calendar-groups.html', { calendar: calendarType }))}">그룹 목록</a>
     </div>
   `;
@@ -1132,12 +1164,6 @@ export async function initCalendarGroupBar({
         <h2 class="calendar-group-bar__title" id="${panelTitleId}">그룹 설정</h2>
       </div>
       <div class="calendar-group-bar__main">
-        <label class="calendar-group-bar__field">
-          <span>그룹</span>
-          <select class="calendar-group-bar__select" aria-label="연동 그룹 선택" disabled>
-            <option value="">그룹 연동 OFF</option>
-          </select>
-        </label>
         <button class="calendar-group-bar__widget-order" type="button" aria-expanded="false" aria-controls="${widgetOrderId}" hidden>
           위젯 순서 편집
         </button>
@@ -1172,7 +1198,9 @@ export async function initCalendarGroupBar({
   });
 
   const dialog = panel.querySelector('.calendar-group-bar__dialog');
-  const select = panel.querySelector('.calendar-group-bar__select');
+  const groupSwitch = bar.querySelector('.calendar-group-bar__switch');
+  const groupName = bar.querySelector('.calendar-group-bar__name');
+  const select = bar.querySelector('.calendar-group-bar__select');
   const status = panel.querySelector('.calendar-group-bar__status-main');
   const toggleButton = bar.querySelector('.calendar-group-bar__toggle');
   const closeButton = panel.querySelector('.calendar-group-bar__close');
@@ -1452,17 +1480,20 @@ export async function initCalendarGroupBar({
   }
 
   function renderSelect() {
+    // Keep the native picker intact during selection and background backup updates.
+    if (!select.options.length) {
+      select.append(new Option('OFF · 개인 캘린더', ''));
+      for (const group of getAllowedGroups(state.groups, calendarType)) {
+        select.append(new Option(group.name, group.id));
+      }
+    }
+
     const selectedId = state.selectedGroup?.id || '';
-    select.innerHTML = '<option value="">그룹 연동 OFF</option>';
-
-    getAllowedGroups(state.groups, calendarType).forEach((group) => {
-      const option = document.createElement('option');
-      option.value = group.id;
-      option.textContent = group.name;
-      select.append(option);
-    });
-
     select.value = selectedId;
+    groupName.textContent = state.selectedGroup?.name || 'OFF';
+    select.title = state.selectedGroup?.name || '개인 캘린더';
+    groupSwitch.classList.toggle('is-active', Boolean(selectedId));
+    copyPaste?.setGroup(state.selectedGroup);
     if (widgetOrderButton) {
       widgetOrderButton.hidden = !selectedId || !window.Capacitor?.isNativePlatform?.();
     }
@@ -1509,14 +1540,11 @@ export async function initCalendarGroupBar({
     }
 
     if (!selectedGroup?.id) {
-      copyPaste?.setGroup(null);
-      setStatus('그룹 연동 OFF 상태야.');
+      setStatus('개인 캘린더에 그룹에서 복사한 일정을 붙여넣을 수 있어요.');
       setBackupNeeded(false);
       if (isGroupSelection) renderAll?.();
       return;
     }
-
-    copyPaste?.setGroup(selectedGroup);
 
     if (!isAllowed(selectedGroup, calendarType)) {
       setStatus(`이 그룹은 ${CALENDAR_LABELS[calendarType]} 캘린더 연동이 꺼져 있어.`);
@@ -1574,21 +1602,19 @@ export async function initCalendarGroupBar({
   }
 
   async function loadGroups() {
-    const { groupsPromise, requestedGroup, selectedId } = initialGroup;
-    const groups = await groupsPromise;
+    const { groupsPromise, selectedGroupPromise, requestedGroup, storedGroupId } = initialGroup;
+    const [groups, selectedGroup] = await Promise.all([groupsPromise, selectedGroupPromise]);
     if (!isInitialLoadCurrent()) return;
 
     state.groups = groups;
-    // 선택 키는 세 캘린더가 공유하므로 저장값은 보존하고,
-    // 현재 캘린더에서 허용되는 그룹만 이 화면의 선택으로 복원한다.
-    state.selectedGroup = getAllowedGroups(state.groups, calendarType)
-      .find((group) => group.id === selectedId) || null;
+    state.selectedGroup = selectedGroup;
     if (state.selectedGroup) state.backupStatus = BACKUP_STATUS.UNVERIFIED;
 
-    // Keep an explicit personal view across reloads without changing the saved group.
-    if (requestedGroup) {
-      setSelectedGroupId(state.selectedGroup?.id || '');
-      clearWidgetGroupParam();
+    const selectedId = state.selectedGroup?.id || '';
+    const needsRestore = selectedId !== storedGroupId && getSelectedGroupId(calendarType) === storedGroupId;
+    if (requestedGroup !== null || needsRestore) {
+      const saved = setSelectedGroupId(calendarType, selectedId);
+      if (requestedGroup !== null && saved) clearWidgetGroupParam();
     }
     renderSelect();
     await loadGroupEvents('initial-group', { isCurrent: isInitialLoadCurrent });
@@ -1599,7 +1625,7 @@ export async function initCalendarGroupBar({
     const groupId = select.value;
     state.selectedGroup = getAllowedGroups(state.groups, calendarType)
       .find((group) => group.id === groupId) || null;
-    setSelectedGroupId(state.selectedGroup?.id || '');
+    setSelectedGroupId(calendarType, state.selectedGroup?.id || '');
     clearWidgetGroupParam();
     state.backupCheckId += 1;
     state.backupNeeded = false;
@@ -1663,7 +1689,7 @@ export async function initCalendarGroupBar({
     } finally {
       state.backupRunning = false;
       backupButton.textContent = '백업';
-      renderSelect();
+      updateBackupButtonState();
       await refreshBackupNeeded({ keepConfirmed: state.backupStatus === BACKUP_STATUS.IDLE });
     }
   });
@@ -2266,7 +2292,7 @@ export async function initCalendarGroupsPage() {
         }
 
         await rpc('leave_calendar_group', { p_group_id: groupId });
-        if (getSelectedGroupId() === groupId) setSelectedGroupId('');
+        clearSelectedGroup(groupId);
         if (joinNotice.dataset.groupId === groupId) dismissJoinNotice();
         setStatus('그룹에서 나왔어.');
       }
@@ -2312,7 +2338,7 @@ export async function initCalendarGroupsPage() {
         }
 
         await rpc('calendar_delete_group', { p_group_id: groupId });
-        if (getSelectedGroupId() === groupId) setSelectedGroupId('');
+        clearSelectedGroup(groupId);
         if (joinNotice.dataset.groupId === groupId) dismissJoinNotice();
         setStatus('그룹을 삭제했어.');
       }
