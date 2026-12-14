@@ -76,35 +76,12 @@
 .people-card__character.character-effect-wrap { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); width: 108px; height: 130px; z-index: 1; }
 .people-card__character > .character-effect-character { width: 100%; height: 130px; min-height: 0; min-width: 0; object-fit: contain; }
 .people-card__scene.has-frame::after { content: ''; position: absolute; inset: -24px; border: 48px solid transparent; border-image-source: var(--people-frame); border-image-slice: 180; border-image-width: 1; border-image-repeat: stretch; pointer-events: none; z-index: 3; }
-.people-card__scene.has-frame--shiny { border-radius: 24px; }
-.people-card__scene.has-frame--rainbow {
-  --people-rainbow-radius: 24px;
-  border-radius: var(--people-rainbow-radius);
-}
-.people-card__scene.has-frame--rainbow::before {
-  /* Keep the equipped frame visible while the artwork loads or cannot be painted. */
-  content: '';
-  position: absolute;
-  inset: -5px;
-  border: 5px solid transparent;
-  border-radius: calc(var(--people-rainbow-radius) + 5px);
-  background:
-    linear-gradient(#f2f9e7, #f2f9e7) padding-box,
-    conic-gradient(
-      from -45deg,
-      #ff658b, #ffcd66 12%, #a1ed78 21%, #62dfee 31%,
-      #9b82f6 46%, #f46bbd 59%, #ffce6c 71%, #56d8f0 85%, #ff658b
-    ) border-box;
-  pointer-events: none;
-}
+.people-card__scene.has-frame--rainbow, .people-card__scene.has-frame--shiny { border-radius: 24px; }
 .people-card__scene.has-frame--rainbow::after {
-  /* Align the opaque inner stroke, excluding the PNG's transparent padding. */
-  inset: -18.3px -31.5px -15.9px -32.7px;
-  border-width: 48px;
-  border-image-source: var(--people-frame);
-  border-image-slice: 160;
-  border-image-width: 1;
-  border-image-repeat: stretch;
+  /* Match the public profile's full artwork, including its highlights. */
+  inset: -6% -8% -5.5%;
+  border: 0;
+  background: var(--people-frame) center / 100% 100% no-repeat;
 }
 .people-card__scene.has-frame--shiny::after {
   inset: -15.27px -16.31px -15.41px -16.31px;
@@ -150,16 +127,7 @@
   .people-card__character > .character-effect-character { height: 100px; }
   .people-card__backdrop { background-image: var(--people-background-mobile, var(--people-background, linear-gradient(145deg, #f4fbe7, #dceebd))); }
   .people-card__scene.has-frame::after { inset: -18px; border-width: 36px; border-image-width: 1; }
-  .people-card__scene.has-frame--shiny { border-radius: 18px; }
-  .people-card__scene.has-frame--rainbow { --people-rainbow-radius: 18px; }
-  .people-card__scene.has-frame--rainbow::after {
-    inset: -26.16px -37.56px -22.48px -37.8px;
-    border-width: 44px 56px;
-    border-image-source: var(--people-frame-mobile, var(--people-frame));
-    border-image-slice: 180 240;
-    border-image-width: 1;
-    border-image-repeat: stretch;
-  }
+  .people-card__scene.has-frame--rainbow, .people-card__scene.has-frame--shiny { border-radius: 18px; }
   .people-card__scene.has-frame--shiny::after {
     inset: -13.62px -12.71px -14.54px -12.92px;
     border-width: 42px;
@@ -167,6 +135,14 @@
     border-image-slice: 111 119 104 117;
     border-image-width: 1;
     border-image-repeat: stretch;
+  }
+}
+
+@media (max-width: 700px) {
+  .people-card__scene.has-frame--rainbow::after {
+    inset: -7.4% -21.6% -6.4% -21.7%;
+    border-width: 0;
+    background-image: var(--people-frame-mobile, var(--people-frame));
   }
 }
 
