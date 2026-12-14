@@ -84,11 +84,13 @@ function getPurchaseConfirmMessage(item = {}) {
   const itemName = String(item?.name || '이 품목').trim();
   const price = Math.max(0, Number(item?.price || 0));
 
+  const last = itemName.at(-1);
+  const particle = /[가-힣]/.test(last) && (last.charCodeAt(0) - 0xac00) % 28 === 0 ? '를' : '을';
   if (price === 0) {
-    return `${itemName}을 무료로 받을까?`;
+    return `${itemName}${particle} 무료로 받을까?`;
   }
 
-  return `${itemName}을 ${price.toLocaleString('ko-KR')}피클로 구매할까?`;
+  return `${itemName}${particle} ${price.toLocaleString('ko-KR')}피클로 구매할까?`;
 }
 
 function escapeAttribute(value = '') {

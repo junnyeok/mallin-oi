@@ -61,3 +61,11 @@ test('BF-04 SQL editor copy matches migration, including the debit and ownership
   assert.match(sql, /usi.item_id in \('BF-01', 'BF-02', 'BF-03', 'BF-04'\)/);
   assert.match(sql, /insert into public.pickle_ledger/);
 });
+
+test('구매 확인창이 상품명 받침에 맞게 조사를 표시한다', async () => {
+  const source = await readFile('assets/js/modules/store.js', 'utf8');
+  const code = source.slice(source.indexOf('function getPurchaseConfirmMessage('), source.indexOf('function escapeAttribute('));
+  const confirm = vm.runInNewContext(code + ';getPurchaseConfirmMessage');
+  assert.equal(confirm(catalog.getStoreItemById('BF-04')), '크리스마스가 왔오이를 627피클로 구매할까?');
+  assert.equal(confirm(catalog.getStoreItemById('BG-08')), '말오닷 헬스장을 608피클로 구매할까?');
+});
