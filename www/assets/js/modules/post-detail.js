@@ -4,7 +4,7 @@ import { getDisplayViews, incrementPostView } from './post-views.js';
 import { supabase } from './supabase-client.js';
 import { getCurrentUser, publicProfileHref } from './auth-store.js';
 import { getSavedArticles, removeArticle, saveArticle, savedArticlesChanged } from './saved-articles.js';
-import { withVideoFirstFrame } from './video-first-frame.js';
+import { withVideoFirstFrame } from './video-first-frame.js?v=20261215-01';
 import { getReactionPostSecret, rememberReactionPostSecret } from './post-reaction-access.js';
 
 const DEFAULT_PROFILE_IMAGE = './images/logo-home.png';

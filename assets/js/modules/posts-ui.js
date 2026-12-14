@@ -2,7 +2,7 @@ import { formatMMDD, loadLatestPosts, loadCareerMonthlyBest, loadPosts } from '.
 import { getDisplayViews } from './post-views.js';
 import { updatePostListCommentCounts } from './post-list-counts.js';
 import { renderPostListStats } from './post-stats.js';
-import { withVideoFirstFrame } from './video-first-frame.js';
+import { withVideoFirstFrame } from './video-first-frame.js?v=20261215-01';
 
 let careerBestCarouselCleanup = null;
 

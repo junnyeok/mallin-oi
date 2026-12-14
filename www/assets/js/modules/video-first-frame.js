@@ -1,4 +1,4 @@
 export function withVideoFirstFrame(url) {
-  // A start time just inside the first frame makes WebKit decode it while paused.
-  return url && !url.includes('#') ? `${url}#t=0.001` : url;
+  // Seek past the short leading edit in phone videos so WebKit can draw the opening image while paused.
+  return url && !url.includes('#') ? `${url}#t=0.033` : url;
 }
