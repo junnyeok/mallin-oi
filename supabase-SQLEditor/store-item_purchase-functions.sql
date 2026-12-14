@@ -527,6 +527,11 @@ begin
     v_name := '오이소년 이모티콘팩';
     v_category := 'emoticon';
 
+  elsif p_item_id = 'emo-cristmas-01' then
+    v_price := 698;
+    v_name := '크리스마스가 왔오이 이모티콘팩';
+    v_category := 'emoticon';
+
   elsif p_item_id = 'emo-sportsday-01' then
     v_price := 521;
     v_name := '말오닷 운동회 이모티콘팩';
@@ -626,6 +631,10 @@ begin
       v_can_bypass_store_balance := false;
     end if;
 
+    if p_item_id = 'emo-cristmas-01' then
+      v_can_bypass_store_balance := false;
+    end if;
+
     if p_item_id = 'emo-sportsday-01' then
       v_can_bypass_store_balance := false;
     end if;
@@ -703,6 +712,10 @@ begin
       end if;
 
       if p_item_id = 'character-eggplant-01' then
+        v_is_auto_topup_admin := false;
+      end if;
+
+      if p_item_id = 'emo-cristmas-01' then
         v_is_auto_topup_admin := false;
       end if;
 
@@ -1769,6 +1782,23 @@ begin
       (v_user_id, 'emo_cucumbergirl_01', 'cucumbergirl-10', '오이소녀 이모티콘 10', './images/emoticons/emo_cucumbergirl_10.png', 1010)
     on conflict (user_id, emoticon_code) do nothing;
 
+  elsif p_item_id = 'emo-cristmas-01' then
+    insert into public.user_emoticons (
+      user_id, item_id, emoticon_code, emoticon_label, image_path, display_order, is_equipped
+    )
+    values
+      (v_user_id, 'emo-cristmas-01', 'christmas-01', '기본오이 · 선물 도착!', './images/emoticons/christmas-pack/christmas-01-cucumber.png', 1401, true),
+      (v_user_id, 'emo-cristmas-01', 'christmas-02', '오이소녀 · 하트 뿅', './images/emoticons/christmas-pack/christmas-02-cucumber-girl.png', 1402, true),
+      (v_user_id, 'emo-cristmas-01', 'christmas-03', '테토당근 · 록 캐럴', './images/emoticons/christmas-pack/christmas-03-teto-carrot.png', 1403, true),
+      (v_user_id, 'emo-cristmas-01', 'christmas-04', '아보카도 · 따뜻한 한 잔', './images/emoticons/christmas-pack/christmas-04-avocado.png', 1404, true),
+      (v_user_id, 'emo-cristmas-01', 'christmas-05', '구운계란 · 힘내!', './images/emoticons/christmas-pack/christmas-05-grilled-egg.png', 1405, true),
+      (v_user_id, 'emo-cristmas-01', 'christmas-06', '오이소년 · 캐럴 한 소절', './images/emoticons/christmas-pack/christmas-06-cucumber-boy.png', 1406, true),
+      (v_user_id, 'emo-cristmas-01', 'christmas-07', '알감자 · 참 잘했어요', './images/emoticons/christmas-pack/christmas-07-egg-potato.png', 1407, true),
+      (v_user_id, 'emo-cristmas-01', 'christmas-08', '방울토마토리토 · 둠칫둠칫', './images/emoticons/christmas-pack/christmas-08-tomato.png', 1408, true),
+      (v_user_id, 'emo-cristmas-01', 'christmas-09', '브로콜리 알바생 · 야간 근무 중', './images/emoticons/christmas-pack/christmas-09-broccoli.png', 1409, true),
+      (v_user_id, 'emo-cristmas-01', 'christmas-10', '파프리카걸 · 응원할게!', './images/emoticons/christmas-pack/christmas-10-paprika-girl.png', 1410, true),
+      (v_user_id, 'emo-cristmas-01', 'christmas-11', '가지소년 · 이불 밖은 추워', './images/emoticons/christmas-pack/christmas-11-eggplant.png', 1411, true);
+
   elsif p_item_id = 'emo-sportsday-01' then
     insert into public.user_emoticons (
       user_id, item_id, emoticon_code, emoticon_label, image_path, display_order, is_equipped
@@ -1993,6 +2023,8 @@ begin
         then '오이소녀 이모티콘팩 구매가 완료됐어. 380피클이 차감됐고 바로 사용할 수 있어.'
       when p_item_id = 'emo-cucumberboy-01'
         then '오이소년 이모티콘팩 구매가 완료됐어. 391피클이 차감됐고 바로 사용할 수 있어.'
+      when p_item_id = 'emo-cristmas-01'
+        then '크리스마스가 왔오이 이모티콘팩 구매가 완료됐어. 698피클이 차감됐고 바로 사용할 수 있어.'
       when p_item_id = 'emo-sportsday-01'
         then '말오닷 운동회 이모티콘팩 구매가 완료됐어. 521피클이 차감됐고 바로 사용할 수 있어.'
       when p_item_id = 'emo-broccoli-girl-01'

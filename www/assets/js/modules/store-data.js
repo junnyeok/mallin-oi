@@ -580,6 +580,32 @@ export const SPORTS_DAY_EMOTICON_PACK = [
   };
 });
 
+export const CHRISTMAS_EMOTICON_PACK = [
+  ['cucumber', '기본오이 · 선물 도착!'],
+  ['cucumber-girl', '오이소녀 · 하트 뿅'],
+  ['teto-carrot', '테토당근 · 록 캐럴'],
+  ['avocado', '아보카도 · 따뜻한 한 잔'],
+  ['grilled-egg', '구운계란 · 힘내!'],
+  ['cucumber-boy', '오이소년 · 캐럴 한 소절'],
+  ['egg-potato', '알감자 · 참 잘했어요'],
+  ['tomato', '방울토마토리토 · 둠칫둠칫'],
+  ['broccoli', '브로콜리 알바생 · 야간 근무 중'],
+  ['paprika-girl', '파프리카걸 · 응원할게!'],
+  ['eggplant', '가지소년 · 이불 밖은 추워'],
+].map(([fileName, label], index) => {
+  const order = index + 1;
+  const paddedOrder = String(order).padStart(2, '0');
+
+  return {
+    code: `christmas-${paddedOrder}`,
+    label,
+    imagePath: withAssetVersion(
+      `./images/emoticons/christmas-pack/christmas-${paddedOrder}-${fileName}.png`,
+    ),
+    displayOrder: 1400 + order,
+  };
+});
+
 export const TETO_CARROT_CHARACTER_PREVIEW = [
   {
     code: 'char-teto-carrot-basic',
@@ -2682,6 +2708,22 @@ export const STORE_ITEMS = [
     isPurchasable: true,
   },
   {
+    id: 'emo-cristmas-01',
+    name: '크리스마스가 왔오이 이모티콘팩',
+    category: 'emoticon',
+    badge: '이모티콘',
+    icon: '🎄',
+    thumbImagePath: CHRISTMAS_EMOTICON_PACK[0].imagePath,
+    price: 698,
+    state: '판매 중',
+    description: '크리스마스 옷을 입은 말오닷 캐릭터들이야.',
+    detailDescription:
+      '선물을 들고 온 기본오이부터 담요를 두른 가지소년까지, 말오닷 친구들 11명의 크리스마스 이모티콘을 담았어. 구매하면 자동으로 장착돼서 게시글 본문, 댓글, 답글에서 바로 쓸 수 있어.',
+    previewImages: CHRISTMAS_EMOTICON_PACK,
+    releaseDate: '2026-12-15',
+    isPurchasable: true,
+  },
+  {
     id: christmasFrame.itemId,
     name: christmasFrame.name,
     category: 'profile',
@@ -2710,6 +2752,7 @@ export const STORE_ITEMS = [
 }));
 
 const FEATURED_STORE_ITEM_PRIORITY = [
+  'emo-cristmas-01',
   christmasFrame.itemId,
   'BG-08',
   'skin-broccoli-convenience-01',

@@ -72,17 +72,18 @@ test('the deployment command exports the actual store catalog to JSON', async (t
   });
 });
 
-test('the Christmas frame leads New items, followed by the gym background and convenience store skin', async () => {
+test('the Christmas pack leads New items, followed by the frame, gym background and convenience store skin', async () => {
   globalThis.window = { __SITE_VERSION__: 'test', location: new URL('https://mallin-oi.com/') };
   const catalog = await import('../assets/js/modules/store-data.js');
   const featured = catalog.getFeaturedStoreItems();
   assert.equal(featured.length, 15);
-  assert.deepEqual(featured.slice(0, 6).map(({ id }) => id), [
-    'BF-04', 'BG-08', 'skin-broccoli-convenience-01', 'bgm-eggplant-01', 'bgm-paprikegirl-01', 'skin-paprikagirl-01',
+  assert.deepEqual(featured.slice(0, 7).map(({ id }) => id), [
+    'emo-cristmas-01', 'BF-04', 'BG-08', 'skin-broccoli-convenience-01', 'bgm-eggplant-01', 'bgm-paprikegirl-01', 'skin-paprikagirl-01',
   ]);
-  const [frame, gym, skin] = featured;
-  assert.deepEqual(buildStoreReleaseCatalog([frame]).items, [
+  const [pack, frame, gym, skin] = featured;
+  assert.deepEqual(buildStoreReleaseCatalog([pack, frame]).items, [
     { id: 'BF-04', name: '크리스마스가 왔오이', price: 627 },
+    { id: 'emo-cristmas-01', name: '크리스마스가 왔오이 이모티콘팩', price: 698 },
   ]);
   assert.equal(skin.price, 558);
   const desktop = '/images/profile-background/mallodot-gym.png?v=test';

@@ -21,6 +21,7 @@ const {
   CUCUMBER_BOY_EMOTICON_PACK,
   BROCCOLI_GIRL_EMOTICON_PACK,
   SPORTS_DAY_EMOTICON_PACK = [],
+  CHRISTMAS_EMOTICON_PACK = [],
 } = await import(`./store-data.js?v=${MODULE_VERSION}`);
 
 const EMOTICON_MAP = new Map(
@@ -39,6 +40,7 @@ const EMOTICON_MAP = new Map(
     ...CUCUMBER_BOY_EMOTICON_PACK,
     ...BROCCOLI_GIRL_EMOTICON_PACK,
     ...SPORTS_DAY_EMOTICON_PACK,
+    ...CHRISTMAS_EMOTICON_PACK,
   ].map((item) => [item.code, item]),
 );
 
@@ -142,6 +144,13 @@ const PACK_META = [
     label: '말오닷 운동회',
     iconPath: SPORTS_DAY_EMOTICON_PACK[0]?.imagePath || '',
     prefix: 'sportsday-',
+  },
+  {
+    key: 'christmas',
+    itemId: 'emo-cristmas-01',
+    label: '크리스마스가 왔오이',
+    iconPath: CHRISTMAS_EMOTICON_PACK[0]?.imagePath || '',
+    prefix: 'christmas-',
   },
 ];
 
@@ -306,6 +315,10 @@ export function getEmoticonPackByItemId(itemId = '') {
 
   if (safeItemId === 'emo-sportsday-01') {
     return SPORTS_DAY_EMOTICON_PACK;
+  }
+
+  if (safeItemId === 'emo-cristmas-01') {
+    return CHRISTMAS_EMOTICON_PACK;
   }
 
   return [];
