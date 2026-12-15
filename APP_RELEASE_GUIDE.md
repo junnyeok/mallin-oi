@@ -72,6 +72,11 @@
     실제 iPhone에서 확인합니다. 심사 중이거나 TestFlight에만 있는 버전은
     공개 버전으로 판단하지 않습니다.
 
+새 빌드의 앱 번들에서 `UIApplicationSceneManifest`의 `Main` 스토리보드와
+`capacitor.config.json`의 `AppPlugin`, `AppLauncherPlugin` 등록을 확인합니다.
+최신 iOS·iPadOS에서 Release 구성으로 앱을 열어 홈 화면이 나타나는지 확인합니다.
+앱을 종료한 상태와 실행 중인 상태에서 개인·그룹 위젯 경로와 소셜 로그인 복귀를 각각 확인합니다.
+
 ## 출시 전 체크리스트
 
 - 앱 아이콘이 Android/iOS에서 정상 표시되는지 확인
