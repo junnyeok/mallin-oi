@@ -38,6 +38,7 @@ jobs:
           cp ./*.html .nojekyll CNAME site.webmanifest sw.js _site/
           # The database checks this catalog only after it is published with the store.
           node scripts/build-store-release-catalog.mjs _site/assets/store-release-catalog.json
+          node scripts/build-profile-appearance-catalog.mjs _site/assets/profile-appearance-catalog.json
           du -sh _site
           find _site -type f | wc -l
 

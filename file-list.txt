@@ -2156,3 +2156,8 @@
 ./supabase/migrations/20261215010000_christmas_emoticon_pack.sql
 ./tests/christmas-emoticon-pack.test.mjs
 ./tests/pjax-stylesheets.test.mjs
+./assets/js/modules/profile-appearance.js
+./www/assets/js/modules/profile-appearance.js
+./scripts/build-profile-appearance-catalog.mjs
+./tests/profile-appearance-catalog.test.mjs
+./tests/profile-appearance-client.test.mjs

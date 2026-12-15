@@ -10,6 +10,11 @@ import {
   initCalendarWidgetNavigation,
   scheduleCalendarWidgetRefresh,
 } from './calendar-native-widgets.js';
+import {
+  getCachedProfileCatalog,
+  loadProfileCatalog,
+  profileCharacterUrl,
+} from './profile-appearance.js';
 import { openCalendarProfile } from './calendar-profile-link.js';
 import { initRefreshControls } from './refresh-control.js';
 import { renderCalendarAppActions } from './app-calendar-mode.js';
@@ -141,10 +146,10 @@ function getNativeAssetFallback(path) {
   return '';
 }
 
-function setCharacterImage(image, imagePath) {
+function setCharacterImage(image, url) {
   const sources = new Set([
-    imagePath,
-    getNativeAssetFallback(imagePath),
+    url,
+    url && new URL(url).pathname,
     DEFAULT_CHARACTER_IMAGE,
     './images/logo-home.png',
   ].filter(Boolean));
@@ -160,40 +165,60 @@ function setCharacterImage(image, imagePath) {
 
 function createProfileArtwork(layer) {
   let pendingImage;
-  let itemId = '';
+  let currentKey = '';
 
-  return (item) => {
-    const nextItemId = item?.itemId || '';
-    if (itemId === nextItemId && (!nextItemId || pendingImage || !layer.hidden)) return;
-    itemId = nextItemId;
+  return (published, bundled) => {
+    const item = published || bundled;
+    const key = item ? JSON.stringify(item) : '';
+    if (key === currentKey && (!item || pendingImage || !layer.hidden)) return;
+    currentKey = key;
 
     if (pendingImage) {
       pendingImage.onload = null;
       pendingImage.onerror = null;
       pendingImage = null;
     }
-    layer.hidden = true;
-    layer.style.removeProperty('--calendar-profile-art');
-    delete layer.dataset.itemId;
+    // Keep the current artwork visible while a revision of the same file loads.
+    if (!item || item.itemId !== layer.dataset.itemId) {
+      layer.hidden = true;
+      layer.style.removeProperty('--calendar-profile-art');
+      layer.style.removeProperty('--calendar-frame-insets');
+      delete layer.dataset.itemId;
+      delete layer.dataset.card;
+    }
     if (!item) return;
 
-    const sources = [item.pcImagePath, item.mobileImagePath].filter(Boolean);
-    const candidates = new Set(sources.flatMap((path) =>
-      [path, getNativeAssetFallback(path)].filter(Boolean),
-    )).values();
-
+    const sources = new Set();
+    for (const entry of [published, bundled]) {
+      if (!entry) continue;
+      for (const path of [entry.cardImagePath, entry.pcImagePath, entry.mobileImagePath]) {
+        if (!path) continue;
+        sources.add(path);
+        if (entry === bundled) {
+          const fallback = getNativeAssetFallback(path);
+          if (fallback) sources.add(fallback);
+        }
+      }
+    }
+    const candidates = sources.values();
     const artwork = new Image();
     pendingImage = artwork;
+    let source;
     artwork.onload = () => {
       pendingImage = null;
       layer.style.setProperty('--calendar-profile-art', `url(${JSON.stringify(artwork.src)})`);
-      layer.dataset.itemId = itemId;
+      layer.dataset.itemId = item.itemId;
+      layer.dataset.card = String(source === published?.cardImagePath || source === bundled?.cardImagePath);
+      layer.style.setProperty('--calendar-frame-insets', item.cardInsets || '-5%');
       layer.hidden = false;
     };
     const loadNext = () => {
-      const { value } = candidates.next();
-      if (value) artwork.src = value;
-      else pendingImage = null;
+      source = candidates.next().value;
+      if (source) artwork.src = source;
+      else {
+        currentKey = '';
+        pendingImage = null;
+      }
     };
     artwork.onerror = loadNext;
     loadNext();
@@ -211,24 +236,43 @@ function initAppCalendarProfile() {
 
   const showBackground = createProfileArtwork(background);
   const showFrame = createProfileArtwork(frame);
-
   let userId = '';
   let profileRequest = 0;
   let imagePath = '';
-  let effectItemId = '';
-  let catalog;
-  let applyEffect;
+  let effectKey = '';
+  let store;
+  let replaceEffect;
 
-  function showCharacter(nextImagePath) {
-    if (nextImagePath === imagePath) return;
-    imagePath = nextImagePath;
-    setCharacterImage(image, imagePath);
+  function showCharacter(url) {
+    if (url === imagePath) return;
+    imagePath = url;
+    setCharacterImage(image, url);
+  }
+
+  function renderProfile(data, catalog) {
+    const imageUrl = profileCharacterUrl(data?.equipped_character_image_url, catalog);
+    showCharacter(imageUrl);
+    if (!store) return;
+    const effectId = data?.equipped_character_effect_item_id;
+    const backgroundId = data?.equipped_profile_background_item_id;
+    const frameId = data?.equipped_profile_frame_item_id;
+    const effect = catalog?.effects.find(item => item.itemId === effectId)
+      || store.getCharacterEffectRenderMeta(effectId, 'profile');
+    const key = effect ? JSON.stringify(effect) : '';
+    if (key !== effectKey) {
+      replaceEffect(wrap, effect);
+      effectKey = key;
+    }
+    showBackground(catalog?.backgrounds.find(item => item.itemId === backgroundId),
+      store.getProfileBackgroundByItemId(backgroundId));
+    showFrame(catalog?.frames.find(item => item.itemId === frameId),
+      store.getProfileFrameByItemId(frameId));
   }
 
   async function refreshProfile() {
     if (!userId) return;
     const request = ++profileRequest;
-
+    const refreshed = loadProfileCatalog();
     try {
       const { data, error } = await supabase
         .from('profiles')
@@ -238,28 +282,21 @@ function initAppCalendarProfile() {
       if (request !== profileRequest) return;
       if (error) throw error;
 
-      showCharacter(String(data?.equipped_character_image_url || '').trim() || DEFAULT_CHARACTER_IMAGE);
-      const nextEffectItemId = String(data?.equipped_character_effect_item_id || '').trim();
-      const backgroundItemId = data?.equipped_profile_background_item_id;
-      const frameItemId = data?.equipped_profile_frame_item_id;
-
-      if (!catalog) {
-        if (!nextEffectItemId && !backgroundItemId && !frameItemId) return;
+      if (!store && (data?.equipped_character_effect_item_id ||
+          data?.equipped_profile_background_item_id || data?.equipped_profile_frame_item_id)) {
         const [{ replaceCharacterEffect }, storeData] = await Promise.all([
           import('./character-effects.js'),
           import('./store-data.js'),
         ]);
         if (request !== profileRequest) return;
-        catalog = storeData;
-        applyEffect = (itemId) => replaceCharacterEffect(wrap, catalog.getCharacterEffectRenderMeta(itemId, 'profile'));
+        store = storeData;
+        replaceEffect = replaceCharacterEffect;
       }
 
-      if (nextEffectItemId !== effectItemId) {
-        applyEffect(nextEffectItemId);
-        effectItemId = nextEffectItemId;
-      }
-      showBackground(catalog.getProfileBackgroundByItemId(backgroundItemId));
-      showFrame(catalog.getProfileFrameByItemId(frameItemId));
+      const cached = getCachedProfileCatalog();
+      renderProfile(data, cached);
+      const latest = await refreshed;
+      if (request === profileRequest && latest && latest !== cached) renderProfile(data, latest);
     } catch (error) {
       if (request === profileRequest) console.warn('[app-calendar] profile appearance unavailable:', error);
     }
@@ -274,17 +311,17 @@ function initAppCalendarProfile() {
       profileRequest += 1;
       image.onerror = null;
       image.removeAttribute('src');
-      applyEffect?.('');
+      replaceEffect?.(wrap, null);
       imagePath = '';
-      effectItemId = '';
-      showBackground(null);
-      showFrame(null);
+      effectKey = '';
+      showBackground(null, null);
+      showFrame(null, null);
     }
 
     logo.hidden = Boolean(userId);
     button.hidden = !userId;
     if (userId) {
-      if (!imagePath) showCharacter(DEFAULT_CHARACTER_IMAGE);
+      if (!imagePath) setCharacterImage(image, '');
       void refreshProfile();
     }
   };
@@ -326,8 +363,19 @@ async function initAppCalendarAccount() {
     }
   }
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') void refreshAccount();
+  // Capacitor may deliver resume and visibilitychange together.
+  let refreshTimer;
+  function onReturn() {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      if (document.visibilityState !== 'hidden') void refreshAccount();
+    }, 80);
+  }
+  document.addEventListener('visibilitychange', onReturn);
+  document.addEventListener('resume', onReturn);
+  window.addEventListener('online', onReturn);
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) onReturn();
   });
 
   accountEl.setAttribute('aria-busy', 'true');

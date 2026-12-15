@@ -1,6 +1,6 @@
 // sw.js
 
-const SITE_VERSION = '20261215-08';
+const SITE_VERSION = '20261215-09';
 
 const STATIC_CACHE = `mallin-static-${SITE_VERSION}`;
 const HTML_CACHE = `mallin-html-${SITE_VERSION}`;
@@ -68,6 +68,7 @@ const APP_SHELL_FILES = [
   './assets/js/modules/saved-articles.js',
   './assets/js/modules/saved-articles-page.js',
   './assets/js/modules/calendar-native-widgets.js',
+  './assets/js/modules/profile-appearance.js',
   './assets/js/modules/calendar-widget-data.js',
   './assets/js/modules/calendar-groups.js',
   './assets/js/modules/calendar-entry-sheet.js',
@@ -260,6 +261,9 @@ self.addEventListener('fetch', (event) => {
       : networkFirstStatic(request));
     return;
   }
+
+  // The apps retain the last validated profile catalog. Do not cache every timestamp here.
+  if (url.pathname.endsWith('/assets/profile-appearance-catalog.json')) return;
 
   // Authentication availability must follow the current deployment, including rollback.
   if (url.pathname.endsWith('/assets/social-auth-config.json')) {

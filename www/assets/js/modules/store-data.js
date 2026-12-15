@@ -1310,6 +1310,7 @@ const christmasFrame = {
   pcImagePath: withAssetVersion('./images/profile-frame/christmas/christmas-pc.png'),
   mobileImagePath: withAssetVersion('./images/profile-frame/christmas/christmas-mobile.png'),
   cardImagePath: withAssetVersion('./images/profile-frame/christmas/christmas-card.png'),
+  cardInsets: '-9% -7% -6%',
 };
 
 export const PROFILE_FRAME_CATALOG = [

@@ -88,6 +88,14 @@
   border-image-slice: 110;
 }
 
+/* New card art uses the same transparent overlay and fit as the site member cards. */
+.app-calendar-launcher__profile-art--frame[data-card='true'],
+.app-calendar-launcher__profile-art--frame:not([data-item-id='BF-01'], [data-item-id='BF-02'], [data-item-id='BF-03']) {
+  inset: var(--calendar-frame-insets, -5%);
+  border: 0;
+  background: var(--calendar-profile-art) center / 100% 100% no-repeat;
+}
+
 .app-calendar-launcher__character {
   width: 108px;
   height: 108px;
