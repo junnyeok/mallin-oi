@@ -1693,6 +1693,7 @@
 ./tests/social-auth.test.mjs
 ./tests/social-independent-accounts-integration.mjs
 ./tests/social-provider-events-integration.mjs
+./tests/store-account-state.test.mjs
 ./tests/store-description-placement.test.mjs
 ./tests/store-list-state.test.mjs
 ./tests/store-showcase-swipe.test.mjs

@@ -48,11 +48,11 @@ async function ensureStoreDeps() {
 }
 
 async function loadStoreAccount() {
-  const [{ supabase }, { getCurrentUser, loginHref }] = await Promise.all([
+  const [{ supabase }, { getCurrentUser, getAuthStatus, loginHref }] = await Promise.all([
     import('./supabase-client.js'),
     import('./auth-store.js'),
   ]);
-  return { supabase, getCurrentUser, loginHref };
+  return { supabase, getCurrentUser, getAuthStatus, loginHref };
 }
 
 const HOME_STORE_MOBILE_BREAKPOINT = 768;
@@ -60,6 +60,9 @@ const HOME_STORE_DESKTOP_VISIBLE = 5;
 const HOME_STORE_MOBILE_VISIBLE = 1;
 const HOME_STORE_AUTOPLAY_MS = 5000;
 let homeStoreCleanup = null;
+let storeAccountCleanup = null;
+const STORE_ACCOUNT_TIMEOUT_MS = 12_000;
+const STORE_ACCOUNT_RETRY_MS = 1500;
 const MALLIN_SHINY_FRAME_ITEM_ID = 'BF-02';
 const STORE_MALLIN_SHINY_SPARKLE_COUNT = 4;
 let storeItemPreviewAudio = null;
@@ -730,57 +733,45 @@ function initHomeStoreSection() {
   }
 }
 
-async function loadMyPickles({ getCurrentUser, supabase }) {
-  const user = await getCurrentUser();
-  if (!user?.id) return null;
-
+async function loadMyPickles({ supabase }, userId, signal) {
   const { data, error } = await supabase
     .from('profiles')
     .select('pickles')
-    .eq('id', user.id)
+    .eq('id', userId)
+    .abortSignal(signal)
     .maybeSingle();
 
-  if (error) {
-    console.error('[store] loadMyPickles error:', error);
-    return null;
+  if (error) throw error;
+  const balance = Number(data?.pickles);
+  if (data?.pickles == null || !Number.isFinite(balance)) {
+    throw new Error('피클 잔액을 확인하지 못했어.');
   }
-
-  return Number(data?.pickles || 0);
+  return balance;
 }
 
-async function loadOwnedItemIds({ getCurrentUser, supabase }) {
-  const user = await getCurrentUser();
-  if (!user?.id) return new Set();
-
+async function loadOwnedItemIds({ supabase }, userId, signal) {
   const { data, error } = await supabase
     .from('user_store_items')
     .select('item_id')
-    .eq('user_id', user.id);
+    .eq('user_id', userId)
+    .abortSignal(signal);
 
-  if (error) {
-    console.error('[store] loadOwnedItemIds error:', error);
-    return new Set();
-  }
-
-  return new Set((data || []).map((row) => String(row.item_id || '').trim()));
+  if (error) throw error;
+  if (!Array.isArray(data)) throw new Error('보유 품목을 확인하지 못했어.');
+  return new Set(data.map((row) => String(row.item_id || '').trim()));
 }
 
-async function loadOwnedCharacterCodes({ getCurrentUser, supabase }) {
-  const user = await getCurrentUser();
-  if (!user?.id) return new Set();
-
+async function loadOwnedCharacterCodes({ supabase }, userId, signal) {
   const { data, error } = await supabase
     .from('user_characters')
     .select('character_code')
-    .eq('user_id', user.id);
+    .eq('user_id', userId)
+    .abortSignal(signal);
 
-  if (error) {
-    console.error('[store] loadOwnedCharacterCodes error:', error);
-    return new Set();
-  }
-
+  if (error) throw error;
+  if (!Array.isArray(data)) throw new Error('보유 캐릭터를 확인하지 못했어.');
   const ownedCharacterCodes = new Set(
-    (data || [])
+    data
       .map((row) => String(row?.character_code || '').trim())
       .filter(Boolean),
   );
@@ -790,14 +781,12 @@ async function loadOwnedCharacterCodes({ getCurrentUser, supabase }) {
   return ownedCharacterCodes;
 }
 
-async function loadMyEquippedCharacterImageUrl({ getCurrentUser, supabase }) {
-  const user = await getCurrentUser();
-  if (!user?.id) return './images/characters/cucumber.png';
-
+async function loadMyEquippedCharacterImageUrl({ supabase }, userId, signal) {
   const { data, error } = await supabase
     .from('profiles')
     .select('equipped_character_image_url')
-    .eq('id', user.id)
+    .eq('id', userId)
+    .abortSignal(signal)
     .maybeSingle();
 
   if (error) {
@@ -809,6 +798,139 @@ async function loadMyEquippedCharacterImageUrl({ getCurrentUser, supabase }) {
     String(data?.equipped_character_image_url || '').trim() ||
     './images/characters/cucumber.png'
   );
+}
+
+function bindStoreAccount(root, { render, loadDetails = () => ({}) }) {
+  storeAccountCleanup?.();
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
+  let account = null;
+  let subscription = null;
+  let observedUserId;
+  let activeRead = null;
+  let refreshTimer = null;
+  let retryUsed = false;
+  let status = 'checking';
+
+  function isMounted() {
+    return root.isConnected && !signal.aborted;
+  }
+
+  function show(next) {
+    status = next.status;
+    render(next);
+  }
+
+  function invalidateRead() {
+    const previous = activeRead;
+    activeRead = null;
+    previous?.abort();
+    if (isMounted()) show({ status: 'checking' });
+  }
+
+  function scheduleRefresh({ invalidate = false, delay = 0, resetRetry = true } = {}) {
+    if (!isMounted()) return;
+    if (invalidate) invalidateRead();
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => { void refresh({ resetRetry }); }, delay);
+  }
+
+  async function readSnapshot(readSignal) {
+    if (!account) {
+      const loaded = await loadStoreAccount();
+      if (readSignal.aborted) throw readSignal.reason;
+      account = loaded;
+      subscription = account.supabase.auth.onAuthStateChange((event, session) => {
+        const nextUserId = session?.user?.id || null;
+        const changed = nextUserId !== observedUserId &&
+          (observedUserId !== undefined || event === 'SIGNED_IN');
+        observedUserId = nextUserId;
+        // 인증 콜백에서는 인증 관련 비동기 요청을 직접 실행하지 않는다.
+        if (changed || ['SIGNED_OUT', 'MFA_CHALLENGE_VERIFIED', 'USER_UPDATED'].includes(event)) {
+          scheduleRefresh({ invalidate: true });
+        } else if (['SIGNED_IN', 'TOKEN_REFRESHED', 'INITIAL_SESSION'].includes(event) &&
+                   ['anonymous', 'unavailable'].includes(status)) {
+          scheduleRefresh();
+        }
+      }).data.subscription;
+    }
+    const user = await account.getCurrentUser();
+    if (readSignal.aborted) throw readSignal.reason;
+    if (!user?.id) {
+      if (account.getAuthStatus() !== 'anonymous' || observedUserId) {
+        throw new Error('로그인 상태 확인이 지연되고 있어.');
+      }
+      return { status: 'anonymous', account };
+    }
+
+    if (observedUserId === undefined) observedUserId = user.id;
+    if (observedUserId && observedUserId !== user.id) {
+      throw new Error('계정 변경을 확인하고 있어.');
+    }
+    const [balance, details] = await Promise.all([
+      loadMyPickles(account, user.id, readSignal),
+      Promise.resolve().then(() => loadDetails(account, user.id, readSignal)),
+    ]);
+    return { status: 'ready', account, user, balance, details };
+  }
+
+  async function refresh({ resetRetry = true } = {}) {
+    if (!isMounted()) return;
+    clearTimeout(refreshTimer);
+    if (resetRetry) retryUsed = false;
+    invalidateRead();
+    const read = new AbortController();
+    activeRead = read;
+    const isCurrent = () => isMounted() && activeRead === read;
+    const deadline = setTimeout(
+      () => read.abort(new Error('상점 계정 조회 시간이 초과됐어.')),
+      STORE_ACCOUNT_TIMEOUT_MS,
+    );
+    const aborted = new Promise((_, reject) => {
+      read.signal.addEventListener('abort', () => reject(read.signal.reason), { once: true });
+    });
+    try {
+      const snapshot = await Promise.race([readSnapshot(read.signal), aborted]);
+      if (isCurrent()) show(snapshot);
+    } catch (error) {
+      if (!isCurrent()) return;
+      // 같은 조회에 참여 중인 다른 요청도 중단한다.
+      read.abort();
+      console.warn('[store] account lookup deferred:', error?.message);
+      show({ status: 'unavailable' });
+      if (!retryUsed) {
+        retryUsed = true;
+        scheduleRefresh({ delay: STORE_ACCOUNT_RETRY_MS, resetRetry: false });
+      }
+    } finally {
+      clearTimeout(deadline);
+      if (activeRead === read) activeRead = null;
+    }
+  }
+
+  function retryIfNeeded() {
+    if (['anonymous', 'unavailable'].includes(status)) scheduleRefresh();
+  }
+
+  window.addEventListener('auth-changed', () => scheduleRefresh({ invalidate: true }), { signal });
+  window.addEventListener('pickle-balance-changed', () => scheduleRefresh({ invalidate: true }), { signal });
+  window.addEventListener('online', retryIfNeeded, { signal });
+  window.addEventListener('focus', retryIfNeeded, { signal });
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) scheduleRefresh({ invalidate: true });
+  }, { signal });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) retryIfNeeded();
+  }, { signal });
+  storeAccountCleanup = () => {
+    lifetime.abort();
+    clearTimeout(refreshTimer);
+    invalidateRead();
+    subscription?.unsubscribe();
+  };
+  window.addEventListener(BEFORE_PJAX_SWAP_EVENT, storeAccountCleanup, { signal });
+  void refresh();
+  return { refresh };
 }
 
 function bindStoreFilter(renderByCategory) {
@@ -1116,26 +1238,27 @@ async function initStorePage() {
     shouldScroll: false,
   });
 
-  const account = await loadStoreAccount();
-  const { loginHref } = account;
-  const myPickles = await loadMyPickles(account);
-
-  if (myPickles === null) {
-    if (balanceValueEl) balanceValueEl.textContent = '로그인 필요';
-    if (balanceHintEl) {
-      balanceHintEl.innerHTML = `로그인 후 피클 확인 가능 · <a href="${loginHref()}">로그인하러 가기</a>`;
-    }
-    return;
-  }
-
-  if (balanceValueEl) {
-    balanceValueEl.textContent = `${myPickles.toLocaleString('ko-KR')} 🥒`;
-  }
-
-  if (balanceHintEl) {
-    balanceHintEl.textContent =
-      '품목 페이지에서 품목 구매/지급을 진행할 수 있어.';
-  }
+  if (!balanceValueEl || !balanceHintEl) return;
+  const balance = bindStoreAccount(gridEl, {
+    render(state) {
+      if (state.status === 'ready') {
+        balanceValueEl.textContent = formatPrice(state.balance);
+        balanceHintEl.textContent = '품목 페이지에서 품목 구매/지급을 진행할 수 있어.';
+      } else if (state.status === 'anonymous') {
+        balanceValueEl.textContent = '로그인 필요';
+        balanceHintEl.innerHTML = `로그인 후 피클 확인 가능 · <a href="${escapeAttribute(state.account.loginHref())}">로그인하러 가기</a>`;
+      } else if (state.status === 'unavailable') {
+        balanceValueEl.textContent = '확인 지연';
+        balanceHintEl.innerHTML = '보유 피클을 확인하지 못했어. <button type="button" class="store-filter__btn" data-store-balance-retry>다시 확인</button>';
+      } else {
+        balanceValueEl.textContent = '확인 중...';
+        balanceHintEl.textContent = '보유 피클을 확인하고 있어.';
+      }
+    },
+  });
+  balanceHintEl.addEventListener('click', (event) => {
+    if (event.target.closest('[data-store-balance-retry]')) void balance.refresh();
+  });
 }
 
 function renderStoreItemPreview(item, options = {}) {
@@ -1315,63 +1438,13 @@ async function initStoreItemPage() {
     return;
   }
 
-  const account = await loadStoreAccount();
-  const { getCurrentUser, loginHref, supabase } = account;
+  const skinRequirement =
+    item.category === 'skin'
+      ? getSkinParentRequirementByStoreItemId(item.id)
+      : null;
 
-  async function renderDetail(message = '') {
-    const skinRequirement =
-      item.category === 'skin'
-        ? getSkinParentRequirementByStoreItemId(item.id)
-        : null;
-
-    const [user, myPickles, ownedIds, ownedCharacterCodes] = await Promise.all([
-      getCurrentUser(),
-      loadMyPickles(account),
-      loadOwnedItemIds(account),
-      skinRequirement ? loadOwnedCharacterCodes(account) : Promise.resolve(new Set()),
-    ]);
-
-    const isLoggedIn = !!user?.id;
-    const isOwned = ownedIds.has(item.id);
-    const hasRequiredCharacter =
-      !skinRequirement ||
-      ownedCharacterCodes.has(
-        String(skinRequirement.character_code || '').trim(),
-      );
-    const canPurchase = item.isPurchasable && !isOwned && hasRequiredCharacter;
-
-    const requiredCharacterMessage =
-      skinRequirement && !hasRequiredCharacter
-        ? `${skinRequirement.character_name}를 먼저 구매해야 이 스킨을 구매할 수 있어.`
-        : '';
-
-    let actionLabel = '준비중';
-    let actionDisabled = true;
-    let resolvedMessage = message;
-
-    if (!isLoggedIn) {
-      actionLabel = '로그인 후 이용';
-      actionDisabled = false;
-    } else if (isOwned) {
-      actionLabel = '지급 완료';
-      actionDisabled = true;
-    } else if (skinRequirement && !hasRequiredCharacter) {
-      actionLabel = `${skinRequirement.character_name} 필요`;
-      actionDisabled = true;
-      resolvedMessage = resolvedMessage || requiredCharacterMessage;
-    } else if (item.isPurchasable) {
-      actionLabel = item.price === 0 ? '무료 받기' : '구매하기';
-      actionDisabled = false;
-    }
-
-    destroyStoreItemBgmPreview();
-
-    const effectPreviewCharacterImage =
-      item.category === 'cha-effects'
-        ? await loadMyEquippedCharacterImageUrl(account)
-        : '';
-
-    root.innerHTML = `
+  destroyStoreItemBgmPreview();
+  root.innerHTML = `
       <div class="store-item-detail">
         <div class="store-item-detail__main">
           <div class="store-item-detail__meta">
@@ -1379,12 +1452,13 @@ async function initStoreItemPage() {
             <span class="store-card__state">${item.state}</span>
           </div>
 
-                    <h1 class="store-item-detail__title">${item.name}</h1>
+          <h1 class="store-item-detail__title">${item.name}</h1>
           <p class="store-item-detail__desc">${item.detailDescription}</p>
 
           <section class="store-item-preview">
             <h2 class="store-item-preview__title">구성 미리보기</h2>
-${renderStoreItemPreview(item, { effectPreviewCharacterImage })}          </section>
+            ${renderStoreItemPreview(item)}
+          </section>
         </div>
 
         <aside class="store-item-detail__side">
@@ -1392,69 +1466,132 @@ ${renderStoreItemPreview(item, { effectPreviewCharacterImage })}          </sect
             <p class="store-item-buybox__label">가격</p>
             <p class="store-item-buybox__price">${formatPrice(item.price)}</p>
             <p class="store-item-buybox__label">내 보유 피클</p>
-            <p class="store-item-buybox__balance">${formatPrice(myPickles)}</p>
+            <p class="store-item-buybox__balance" aria-live="polite">확인 중...</p>
             <button
               type="button"
               class="store-item-buybox__btn"
               id="storeItemBuyBtn"
-              ${actionDisabled ? 'disabled' : ''}
+              disabled
             >
-              ${actionLabel}
+              확인 중...
             </button>
-            <p class="store-item-buybox__msg" id="storeItemBuyMsg">${resolvedMessage}</p>            <a class="store-item-buybox__back" href="${storeListStateHref('./store.html', readStoreListState())}">← 상점으로 돌아가기</a>
+            <p class="store-item-buybox__msg" id="storeItemBuyMsg" aria-live="polite"></p>
+            <a class="store-item-buybox__back" href="${storeListStateHref('./store.html', readStoreListState())}">← 상점으로 돌아가기</a>
           </div>
         </aside>
       </div>
     `;
 
-    prepareCharacterEffects(root);
+  prepareCharacterEffects(root);
+  if (item.category === 'bgm') bindStoreItemBgmPreview(item);
 
-    if (item.category === 'bgm') {
-      bindStoreItemBgmPreview(item);
+  const buyBtn = root.querySelector('#storeItemBuyBtn');
+  const msgEl = root.querySelector('#storeItemBuyMsg');
+  const balanceEl = root.querySelector('.store-item-buybox__balance');
+  const effectImage = root.querySelector('.store-item-preview__effect-character');
+  let currentState = { status: 'checking' };
+  let canPurchase = false;
+  let purchasing = false;
+  let notice = null;
+
+  function renderAccountState(state) {
+    currentState = state;
+    canPurchase = false;
+    let actionLabel = '확인 중...';
+    let actionDisabled = true;
+    let message = '';
+    balanceEl.textContent = '확인 중...';
+
+    if (effectImage) {
+      const path = state.details?.effectPreviewCharacterImage || './images/characters/cucumber.png';
+      if (effectImage.getAttribute('src') !== path) effectImage.src = path;
+    }
+    if (state.status === 'anonymous') {
+      notice = null;
+      balanceEl.textContent = '로그인 필요';
+      actionLabel = '로그인 후 이용';
+      actionDisabled = false;
+    } else if (state.status === 'unavailable') {
+      balanceEl.textContent = '확인 지연';
+      actionLabel = '다시 확인';
+      actionDisabled = false;
+      message = '보유 피클과 품목을 확인하지 못했어.';
+    } else if (state.status === 'ready') {
+      if (notice?.userId !== state.user.id) notice = null;
+      balanceEl.textContent = formatPrice(state.balance);
+      message = notice?.text || '';
+      const isOwned = state.details.ownedIds.has(item.id);
+      const hasRequiredCharacter = !skinRequirement || state.details.ownedCharacterCodes.has(
+        String(skinRequirement.character_code || '').trim(),
+      );
+      actionLabel = '준비중';
+      if (isOwned) {
+        actionLabel = '지급 완료';
+      } else if (!hasRequiredCharacter) {
+        actionLabel = `${skinRequirement.character_name} 필요`;
+        message ||= `${skinRequirement.character_name}를 먼저 구매해야 이 스킨을 구매할 수 있어.`;
+      } else if (item.isPurchasable) {
+        actionLabel = item.price === 0 ? '무료 받기' : '구매하기';
+        actionDisabled = false;
+        canPurchase = true;
+      }
     }
 
-    const buyBtn = $('#storeItemBuyBtn');
-    const msgEl = $('#storeItemBuyMsg');
-
-    if (!buyBtn) return;
-
-    buyBtn.addEventListener('click', async () => {
-      if (!isLoggedIn) {
-        window.location.href = loginHref();
-        return;
-      }
-
-      if (!canPurchase) return;
-
-      if (!window.confirm(getPurchaseConfirmMessage(item))) return;
-
-      buyBtn.disabled = true;
-      if (msgEl) msgEl.textContent = '지급 처리 중...';
-
-      const { data, error } = await supabase.rpc('purchase_store_item', {
-        p_item_id: item.id,
-      });
-
-      if (error) {
-        console.error('[store] purchase_store_item failed:', error);
-        if (msgEl) msgEl.textContent = '지급 처리에 실패했어. 다시 시도해줘.';
-        buyBtn.disabled = false;
-        return;
-      }
-
-      const row = Array.isArray(data) ? data[0] : data;
-      const nextMessage =
-        String(row?.message || '').trim() || '지급이 완료됐어.';
-
-      await renderDetail(nextMessage);
-
-      if (item.category === 'bgm') {
-        window.dispatchEvent(new Event('bgm-selection-changed'));
-      }
-    });
+    buyBtn.textContent = actionLabel;
+    buyBtn.disabled = actionDisabled || purchasing;
+    msgEl.textContent = purchasing ? '지급 처리 중...' : message;
   }
 
-  await renderDetail('');
+  const binding = bindStoreAccount(root, {
+    render: renderAccountState,
+    async loadDetails(account, userId, signal) {
+      const [ownedIds, ownedCharacterCodes, effectPreviewCharacterImage] = await Promise.all([
+        loadOwnedItemIds(account, userId, signal),
+        skinRequirement ? loadOwnedCharacterCodes(account, userId, signal) : new Set(),
+        item.category === 'cha-effects' ? loadMyEquippedCharacterImageUrl(account, userId, signal) : '',
+      ]);
+      return { ownedIds, ownedCharacterCodes, effectPreviewCharacterImage };
+    },
+  });
+
+  buyBtn.addEventListener('click', async () => {
+    const snapshot = currentState;
+    if (purchasing) return;
+    if (snapshot.status === 'unavailable') {
+      void binding.refresh();
+      return;
+    }
+    if (snapshot.status === 'anonymous') {
+      window.location.href = snapshot.account.loginHref();
+      return;
+    }
+    if (!canPurchase || snapshot.status !== 'ready' ||
+        !window.confirm(getPurchaseConfirmMessage(item))) return;
+
+    purchasing = true;
+    renderAccountState(snapshot);
+    try {
+      // 구매하는 순간에도 동일한 인증 계정이어야 한다.
+      const user = await snapshot.account.getCurrentUser();
+      if (!root.isConnected || currentState !== snapshot || user?.id !== snapshot.user.id) return;
+      const { data, error } = await snapshot.account.supabase.rpc('purchase_store_item', {
+        p_item_id: item.id,
+      });
+      if (error) throw error;
+
+      const row = Array.isArray(data) ? data[0] : data;
+      notice = { userId: user.id, text: String(row?.message || '').trim() || '지급이 완료됐어.' };
+      window.dispatchEvent(new Event('pickle-balance-changed'));
+      if (item.category === 'bgm') window.dispatchEvent(new Event('bgm-selection-changed'));
+    } catch (error) {
+      console.error('[store] purchase_store_item failed:', error);
+      notice = { userId: snapshot.user.id, text: '지급 처리에 실패했어. 다시 시도해줘.' };
+    } finally {
+      purchasing = false;
+      // 응답이 유실되었을 때도 중복 구매 전에 잔액과 소유권을 확인한다.
+      if (root.isConnected) void binding.refresh();
+    }
+  });
 }
 
 export async function initStore() {
