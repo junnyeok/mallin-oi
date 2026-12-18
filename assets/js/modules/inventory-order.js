@@ -49,6 +49,9 @@ export async function saveItemOrder(userId, type, visibleIds) {
 
 let orderInteractionBusy = false;
 let statusTimer;
+const HOLD_DELAY_MS = 300;
+const HOLD_TOLERANCE_PX = 10;
+
 function announceOrder(message) {
   let status = document.querySelector('.item-order-status');
   if (!status) {
@@ -70,8 +73,8 @@ export function appendItemOrderButton(card, options) {
   card.dataset.orderItemId = options.itemId;
   const item = options.items.find(item => item.id === options.itemId);
   button.setAttribute('aria-label', `${item?.label || ''} 순서 변경`);
-  button.setAttribute('aria-description', '누른 채 원하는 자리로 끌어줘. 키보드는 방향키로 이동할 수 있어.');
-  button.title = '누른 채 끌어서 순서 변경';
+  button.setAttribute('aria-description', '길게 눌러 카드가 들리면 원하는 자리로 끌어 놓아줘. 키보드는 방향키로 이동할 수 있어.');
+  button.title = '길게 눌러 끌어서 순서 변경';
   button.onclick = event => { event.preventDefault(); event.stopPropagation(); };
   button.oncontextmenu = event => event.preventDefault();
   const getCards = () => Array.from(card.parentElement?.children || []).filter(el => el.dataset.orderItemId);
@@ -123,6 +126,7 @@ export function appendItemOrderButton(card, options) {
     const startY = event.clientY;
     let x = startX;
     let y = startY;
+    let hasMoved = false;
     let ghost = null;
     let target = null;
     let frame = 0;
@@ -137,17 +141,12 @@ export function appendItemOrderButton(card, options) {
     button.setPointerCapture(pointerId);
 
     function updateTarget() {
+      const hit = document.elementFromPoint(x, y)?.closest('[data-order-item-id]');
+      const next = hit && hit !== card && hit.parentElement === parent ? hit : null;
+      if (target === next) return;
       target?.classList.remove('item-order-drop-target');
-      target = null;
-      for (const candidate of cards) {
-        if (candidate === card) continue;
-        const rect = candidate.getBoundingClientRect();
-        if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
-          target = candidate;
-          target.classList.add('item-order-drop-target');
-          break;
-        }
-      }
+      target = next;
+      target?.classList.add('item-order-drop-target');
     }
     function tick() {
       if (finished || !ghost) return;
@@ -156,15 +155,16 @@ export function appendItemOrderButton(card, options) {
       const top = Math.max(0, rect?.top || 0);
       const bottom = Math.min(window.innerHeight, rect?.bottom || window.innerHeight);
       const step = y < top + 44 ? -8 : y > bottom - 44 ? 8 : 0;
-      if (step) {
+      if (hasMoved && step) {
         if (scroller) scroller.scrollTop += step;
         else window.scrollBy(0, step);
+        updateTarget();
       }
-      updateTarget();
       frame = requestAnimationFrame(tick);
     }
     function begin() {
-      if (ghost || finished) return;
+      if (finished) return;
+      if (!button.isConnected) { finish(false); return; }
       const rect = card.getBoundingClientRect();
       ghost = card.cloneNode(true);
       ghost.removeAttribute('id');
@@ -182,17 +182,22 @@ export function appendItemOrderButton(card, options) {
       frame = requestAnimationFrame(tick);
     }
     function moveGhost() {
-      if (ghost) ghost.style.transform = `translate(${x - startX}px, ${y - startY}px)`;
+      ghost.style.setProperty('--item-order-x', `${x - startX}px`);
+      ghost.style.setProperty('--item-order-y', `${y - startY}px`);
     }
-    const hold = setTimeout(begin, 180);
+    const hold = setTimeout(begin, HOLD_DELAY_MS);
     function move(e) {
       if (e.pointerId !== pointerId) return;
       e.preventDefault();
       x = e.clientX;
       y = e.clientY;
-      if (Math.hypot(x - startX, y - startY) >= 5) begin();
+      hasMoved ||= Math.hypot(x - startX, y - startY) > HOLD_TOLERANCE_PX;
+      if (!ghost) {
+        if (hasMoved) finish(false);
+        return;
+      }
       moveGhost();
-      if (ghost) updateTarget();
+      if (hasMoved) updateTarget();
     }
     function finish(save) {
       if (finished) return;
@@ -203,8 +208,10 @@ export function appendItemOrderButton(card, options) {
       ghost?.remove();
       target?.classList.remove('item-order-drop-target');
       card.classList.remove('item-order-dragging');
-      hiddenCards.forEach(el => el.classList.add('inventory-item-hidden'));
-      if (more) more.hidden = moreWasHidden;
+      if (ghost) {
+        hiddenCards.forEach(el => el.classList.add('inventory-item-hidden'));
+        if (more) more.hidden = moreWasHidden;
+      }
       button.removeAttribute('aria-pressed');
       button.removeEventListener('pointermove', move);
       button.removeEventListener('pointerup', up);
@@ -216,7 +223,18 @@ export function appendItemOrderButton(card, options) {
       orderInteractionBusy = false;
       if (save && targetId) void commit(targetId);
     }
-    function up(e) { if (e.pointerId === pointerId) finish(true); }
+    function up(e) {
+      if (e.pointerId !== pointerId) return;
+      if (!ghost || !button.isConnected) { finish(false); return; }
+      x = e.clientX;
+      y = e.clientY;
+      if (!hasMoved && Math.hypot(x - startX, y - startY) <= HOLD_TOLERANCE_PX) {
+        finish(false);
+        return;
+      }
+      updateTarget();
+      finish(true);
+    }
     function cancel() { finish(false); }
     function escape(e) { if (e.key === 'Escape') { e.preventDefault(); finish(false); } }
     button.addEventListener('pointermove', move);

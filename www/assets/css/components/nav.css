@@ -680,6 +680,13 @@ body[data-page='post'] .logo #siteLogoImg {
 }
 
 /* Shared item order controls: inventory cards and the BGM popup. */
+[data-order-item-id],
+.item-order-button {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .item-order-button {
   display: inline-grid;
   place-items: center;
@@ -695,8 +702,6 @@ body[data-page='post'] .logo #siteLogoImg {
   font-size: 15px;
   cursor: grab;
   touch-action: none;
-  user-select: none;
-  -webkit-touch-callout: none;
 }
 .item-order-button:active { cursor: grabbing; }
 .item-order-button:focus-visible {
@@ -705,14 +710,30 @@ body[data-page='post'] .logo #siteLogoImg {
 }
 .item-order-dragging { opacity: 0.3; }
 .item-order-drop-target { outline: 3px dashed var(--color-primary); outline-offset: -3px; }
-.item-order-ghost {
+.item-order-ghost[data-order-item-id] {
   position: fixed;
   z-index: 10000;
   pointer-events: none;
-  opacity: 0.85;
   margin: 0;
   box-sizing: border-box;
-  box-shadow: var(--shadow-card);
+  translate: var(--item-order-x, 0px) calc(var(--item-order-y, 0px) - 5px);
+  scale: 1.035;
+  box-shadow: 0 12px 24px rgb(0 0 0 / 22%);
+  transition: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .item-order-ghost[data-order-item-id] {
+    animation: item-order-lift 140ms ease-out;
+  }
+}
+
+@keyframes item-order-lift {
+  from {
+    translate: var(--item-order-x, 0px) var(--item-order-y, 0px);
+    scale: 1;
+    box-shadow: var(--shadow-card);
+  }
 }
 .item-order-status {
   position: fixed;

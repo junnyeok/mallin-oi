@@ -355,11 +355,13 @@
 
 #featuredStoreSection .store-showcase__viewport {
   overflow: hidden;
+  overflow: clip;
   min-width: 0;
   touch-action: pan-y pinch-zoom;
 }
 
 #featuredStoreSection .store-showcase__track {
+  position: relative;
   display: flex;
   gap: 16px;
   transition: transform 0.45s ease;
@@ -435,6 +437,7 @@
 }
 
 #featuredStoreSection .store-showcase__nav {
+  justify-self: center;
   width: 37px;
   height: 37px;
   border: 1px solid #97ba47;

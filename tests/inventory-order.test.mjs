@@ -54,7 +54,8 @@ test('다른 계정의 순서를 저장할 수 없고 캐시가 섞이지 않는
 function dragFixture() {
  class Element extends EventTarget {
   constructor() {
-   super(); this.dataset={}; this.style={}; this.children=[]; this.attributes={}; this.isConnected=true;
+   super(); this.dataset={}; this.children=[]; this.attributes={}; this.isConnected=true;
+   this.style = { setProperty(name, value) { this[name] = value; } };
    const classes=new Set(); this.classList={add:(...v)=>v.forEach(x=>classes.add(x)),remove:(...v)=>v.forEach(x=>classes.delete(x)),contains:x=>classes.has(x)};
   }
   append(el) { this.children.push(el); el.parentElement=this; }
@@ -62,6 +63,7 @@ function dragFixture() {
   removeAttribute(k) { delete this.attributes[k]; }
   querySelectorAll() { return []; }
   querySelector() { return null; }
+  closest(selector) { return selector === '[data-order-item-id]' && this.dataset.orderItemId ? this : null; }
   cloneNode() { return new Element(); }
   remove() { this.isConnected=false; }
   getBoundingClientRect() { return this.rect || {left:0,top:100,right:100,bottom:200,width:100,height:100}; }
@@ -78,6 +80,10 @@ function dragFixture() {
  const parent=new Element(); body.append(parent);
  const a=new Element(),b=new Element(); b.rect={left:110,top:100,right:210,bottom:200,width:100,height:100};
  parent.append(a);parent.append(b);b.dataset.orderItemId='b';
+ document.elementFromPoint = (x, y) => parent.children.find(el => {
+  const {left, right, top, bottom} = el.getBoundingClientRect();
+  return x >= left && x <= right && y >= top && y <= bottom;
+ });
  let saved=0;
  appendItemOrderButton(a,{userId:'u1',type:'bgm',itemId:'a',items:[{id:'a',label:'A'},{id:'b',label:'B'}],onSaved:()=>saved++});
  const button=a.children[0];
@@ -85,26 +91,45 @@ function dragFixture() {
   const e=new Event(type,{cancelable:true});
   Object.assign(e,{pointerId:1,isPrimary:true,button:0,clientX:x,clientY:140});return e;
  }
- return {a,b,parent,button,event,saved:()=>saved};
+ return {a,b,body,parent,button,event,saved:()=>saved};
 }
-test('짧은 탭과 드래그 취소는 저장·장착 변경을 하지 않는다',()=>{
+test('짧게 탭하거나 길게 누르기 전에 빠르게 움직이면 카드를 들지 않는다', t => {
+ t.mock.timers.enable({ apis: ['setTimeout'] });
  const f=dragFixture(),count=updates.length;
  f.button.onpointerdown(f.event('pointerdown'));
  f.button.dispatchEvent(f.event('pointerup'));
- assert.equal(updates.length,count);
  f.button.onpointerdown(f.event('pointerdown'));
  f.button.dispatchEvent(f.event('pointermove',150));
+ t.mock.timers.tick(300);
+ assert.ok(!f.a.classList.contains('item-order-dragging'));
+ assert.equal(f.button.capture, null);
+ assert.equal(updates.length,count);
+});
+test('길게 누르면 카드가 들리고 손가락을 따라가며 취소하면 원래대로 돌아온다', t => {
+ t.mock.timers.enable({ apis: ['setTimeout'] });
+ const f=dragFixture(),count=updates.length;
+ f.button.onpointerdown(f.event('pointerdown'));
+ t.mock.timers.tick(299);
+ assert.ok(!f.a.classList.contains('item-order-dragging'));
+ f.button.dispatchEvent(f.event('pointermove',25));
+ t.mock.timers.tick(1);
  assert.ok(f.a.classList.contains('item-order-dragging'));
+ const ghost = f.body.children.find(el => el.classList.contains('item-order-ghost'));
+ f.button.dispatchEvent(f.event('pointermove',150));
+ assert.equal(ghost.style['--item-order-x'], '130px');
+ assert.equal(ghost.style['--item-order-y'], '0px');
  assert.ok(f.b.classList.contains('item-order-drop-target'));
  f.button.dispatchEvent(f.event('pointercancel'));
  assert.equal(updates.length,count);
+ assert.ok(!ghost.isConnected);
  assert.ok(!f.a.classList.contains('item-order-dragging'));
  assert.ok(!f.b.classList.contains('item-order-drop-target'));
 });
-test('버튼을 누른 채 다른 카드로 이동하고 놓으면 새 순서를 한 번 저장한다',async()=>{
+test('길게 누른 뒤 다른 카드 위에서 놓으면 새 순서를 한 번 저장한다', async t => {
+ t.mock.timers.enable({ apis: ['setTimeout'] });
  const f=dragFixture(),count=updates.length;
  f.button.onpointerdown(f.event('pointerdown'));
- f.button.dispatchEvent(f.event('pointermove',150));
+ t.mock.timers.tick(300);
  f.button.dispatchEvent(f.event('pointerup',150));
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(updates.length,count+1);
@@ -113,9 +138,23 @@ test('버튼을 누른 채 다른 카드로 이동하고 놓으면 새 순서를
  assert.ok(!f.a.classList.contains('item-order-dragging'));
  assert.equal(f.button.capture,null);
 });
-test('드롭 저장 실패는 목록을 재배치하지 않고 다시 드래그할 수 있다',async()=>{
+test('다른 카드 위를 지났어도 빈 공간에서 손을 떼면 저장하지 않는다', async t => {
+ t.mock.timers.enable({ apis: ['setTimeout'] });
+ const f = dragFixture(), count = updates.length;
+ f.button.onpointerdown(f.event('pointerdown'));
+ t.mock.timers.tick(300);
+ f.button.dispatchEvent(f.event('pointermove', 150));
+ assert.ok(f.b.classList.contains('item-order-drop-target'));
+ f.button.dispatchEvent(f.event('pointerup', 300));
+ await new Promise(resolve => setImmediate(resolve));
+ assert.equal(updates.length, count);
+ assert.ok(!f.b.classList.contains('item-order-drop-target'));
+});
+test('드롭 저장 실패는 목록을 재배치하지 않고 다시 드래그할 수 있다', async t => {
+ t.mock.timers.enable({ apis: ['setTimeout'] });
  const f=dragFixture();fail=true;
  f.button.onpointerdown(f.event('pointerdown'));
+ t.mock.timers.tick(300);
  f.button.dispatchEvent(f.event('pointermove',150));
  f.button.dispatchEvent(f.event('pointerup',150));
  await new Promise(resolve=>setImmediate(resolve));

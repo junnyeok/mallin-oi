@@ -14,6 +14,7 @@ function createHarness({ width = 390, count = 15, reduced = false } = {}) {
     style = {};
     textContent = '';
     disabled = false;
+    scrollLeft = 0;
     captures = new Set();
     listeners = [];
     classes = new Set();
@@ -45,21 +46,35 @@ function createHarness({ width = 390, count = 15, reduced = false } = {}) {
   );
   const track = elements.storeFeaturedGrid;
   const viewport = elements.storeFeaturedViewport;
-  Object.defineProperty(viewport, 'clientWidth', { get: () => window.innerWidth <= 768 ? 260 : 1000 });
+  let widthOverride;
+  let strideOverride;
+  Object.defineProperty(viewport, 'clientWidth', {
+    get: () => widthOverride ?? (window.innerWidth <= 768 ? 260 : 1000),
+  });
+  let renderedOffset = null;
+  const offset = () => Number(track.style.transform?.match(/translate3d\(([-\d.]+)/)?.[1]) || 0;
+  // 첫 렌더링에서 offsetParent가 body인 경우도 재현한다.
+  track.getBoundingClientRect = () => ({ left: 8 - viewport.scrollLeft + (renderedOffset ?? offset()) });
   const cards = Array.from({ length: count }, (_, index) => ({
-    get offsetLeft() {
-      return index * (window.innerWidth <= 768 ? 272 : 203.2);
+    getBoundingClientRect() {
+      const stride = strideOverride ?? (window.innerWidth <= 768 ? 272 : 203.2);
+      return { left: track.getBoundingClientRect().left + index * stride };
     },
+    get offsetLeft() { return 8 + index * 272; },
   }));
   track.querySelectorAll = () => cards;
-  let renderedOffset = null;
-  const offset = () => Number(track.style.transform.match(/translate3d\(([-\d.]+)/)?.[1]) || 0;
   window.getComputedStyle = () => ({ transform: `matrix(1, 0, 0, 1, ${renderedOffset ?? offset()}, 0)` });
   let timerId = 0;
   const timers = new Map();
   window.setInterval = (callback) => { timers.set(++timerId, callback); return timerId; };
+  const observers = new Set();
+  class ResizeObserver {
+    constructor(callback) { this.callback = callback; observers.add(this); }
+    observe() {}
+    disconnect() { observers.delete(this); }
+  }
   const context = vm.createContext({
-    window, document, AbortController, Date,
+    window, document, AbortController, Date, ResizeObserver,
     clearInterval: (id) => timers.delete(id),
     HOME_STORE_MOBILE_BREAKPOINT: 768,
     HOME_STORE_MOBILE_VISIBLE: 1,
@@ -95,11 +110,53 @@ function createHarness({ width = 390, count = 15, reduced = false } = {}) {
     touches: [{ identifier: 0, clientX: x, clientY: y }], ...props,
   });
   init();
-  return { window, document, media, elements, track, viewport, timers, offset, pointer, touchMove, click, fire, init,
+  return { window, document, media, elements, track, viewport, timers, offset, pointer, touchMove, click, fire, init, observers, cards,
     status: () => elements.storeFeaturedStatus.textContent,
     setRenderedOffset: (value) => { renderedOffset = value; },
+    resizeLayout(width, stride) {
+      widthOverride = width;
+      strideOverride = stride;
+      observers.forEach(observer => observer.callback());
+    },
   };
 }
+
+test('첫 화면은 문서 좌표와 무관하게 정확히 정렬하고 네이티브 가로 스크롤을 제거한다', () => {
+  const h = createHarness();
+  assert.equal(h.offset(), 0);
+  assert.equal(h.status(), '1 / 15');
+  h.viewport.scrollLeft = 8;
+  h.fire(h.viewport, 'scroll');
+  assert.equal(h.viewport.scrollLeft, 0);
+  h.viewport.scrollLeft = 8;
+  h.fire(h.window, 'pageshow');
+  assert.equal(h.viewport.scrollLeft, 0);
+  assert.equal(h.offset(), 0);
+});
+
+test('첫 진입 중 늦게 적용된 스타일로 카드 폭이 달라져도 현재 상품 위치를 다시 맞춘다', () => {
+  const h = createHarness();
+  h.resizeLayout(260, 0);
+  h.click('next');
+  assert.equal(h.offset(), 0);
+  h.resizeLayout(270.5, 282.5);
+  assert.equal(h.offset(), -282.5);
+  assert.equal(h.status(), '2 / 15');
+  h.fire(h.window, 'mallin:before-pjax-swap');
+  assert.equal(h.observers.size, 0);
+});
+
+test('키보드로 다른 품목에 초점을 맞추면 해당 카드로 이동하고 자동 넘김을 멈춘다', () => {
+  const h = createHarness();
+  const link = { closest: () => h.cards[2] };
+  h.viewport.contains = target => target === link;
+  h.fire(h.viewport, 'focusin', { originTarget: link });
+  assert.equal(h.status(), '3 / 15');
+  assert.equal(h.offset(), -544);
+  assert.equal(h.timers.size, 0);
+  h.fire(h.viewport, 'focusout', { relatedTarget: null });
+  assert.equal(h.timers.size, 1);
+});
 
 test('손을 떼기 전 이동량을 즉시 반영하고 놓으면 다음 카드로 정착한다', () => {
   const h = createHarness();

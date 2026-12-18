@@ -421,10 +421,12 @@ function initHomeStoreSection() {
   }
 
   let visibleCount = getVisibleCount();
-  let viewportWidth = viewportEl.clientWidth;
+  let viewportWidth = viewportEl.getBoundingClientRect().width;
+  let cardStride = getCardOffset(1) - getCardOffset(0);
   let currentStep = 0;
   let autoTimer = null;
   let gesture = null;
+  let hasCardFocus = false;
   let suppressClickUntil = 0;
   const controller = new AbortController();
   const { signal } = controller;
@@ -448,6 +450,12 @@ function initHomeStoreSection() {
     return step * visibleCount;
   }
 
+  function getCardOffset(index) {
+    const card = cardEls[index] || cardEls[0];
+    // 카드의 좌표를 트랙 기준으로 계산해야 초기 스타일 로딩과 소수점 너비에 영향을 받지 않는다.
+    return card.getBoundingClientRect().left - trackEl.getBoundingClientRect().left;
+  }
+
   function updateStatus() {
     const stepCount = getStepCount();
     statusEl.textContent = `${currentStep + 1} / ${stepCount}`;
@@ -460,12 +468,10 @@ function initHomeStoreSection() {
   }
 
   function updateSlider({ animate = true } = {}) {
-    const startIndex = getStartIndex();
-    const targetCard = cardEls[startIndex] || cardEls[0];
-
     trackEl.classList.remove('is-dragging');
     trackEl.classList.toggle('is-instant', !animate || reducedMotion.matches);
-    trackEl.style.transform = `translate3d(-${targetCard.offsetLeft}px, 0, 0)`;
+    viewportEl.scrollLeft = 0;
+    trackEl.style.transform = `translate3d(${-getCardOffset(getStartIndex())}px, 0, 0)`;
 
     updateStatus();
     updateButtons();
@@ -474,7 +480,7 @@ function initHomeStoreSection() {
   function startAutoPlay() {
     clearInterval(autoTimer);
 
-    if (getStepCount() <= 1 || gesture || document.hidden || reducedMotion.matches ||
+    if (getStepCount() <= 1 || gesture || hasCardFocus || document.hidden || reducedMotion.matches ||
         (preloadFeaturedImages && document.documentElement.dataset.homeLaunch)) return;
 
     autoTimer = window.setInterval(() => {
@@ -495,12 +501,16 @@ function initHomeStoreSection() {
     if (resetTimer) startAutoPlay();
   }
 
-  function handleResize() {
+  function handleResize({ force = false } = {}) {
     const nextVisibleCount = getVisibleCount();
-    const nextViewportWidth = viewportEl.clientWidth;
+    const nextViewportWidth = viewportEl.getBoundingClientRect().width;
+    const nextCardStride = getCardOffset(1) - getCardOffset(0);
     // 모바일 주소 표시줄 등 높이만 달라지는 resize는 드래그를 취소하지 않는다.
-    if (nextVisibleCount === visibleCount && nextViewportWidth === viewportWidth) return;
+    if (!force && nextVisibleCount === visibleCount &&
+        Math.abs(nextViewportWidth - viewportWidth) < 0.1 &&
+        Math.abs(nextCardStride - cardStride) < 0.1) return;
     viewportWidth = nextViewportWidth;
+    cardStride = nextCardStride;
     finishGesture({ cancelled: true, animate: false, resetTimer: false });
     const previousVisibleCount = visibleCount;
     const previousStartIndex = getStartIndex();
@@ -521,7 +531,7 @@ function initHomeStoreSection() {
   function getRenderedOffset() {
     const transform = window.getComputedStyle(trackEl).transform;
     const matrix = transform.match(/^matrix(3d)?\(([^)]+)\)$/);
-    if (!matrix) return -(cardEls[getStartIndex()] || cardEls[0]).offsetLeft;
+    if (!matrix) return -getCardOffset(getStartIndex());
     const values = matrix[2].split(',').map(Number);
     return values[matrix[1] ? 12 : 4];
   }
@@ -594,8 +604,8 @@ function initHomeStoreSection() {
     gesture.deltaX = deltaX;
     const distance = Math.max(-viewportEl.clientWidth, Math.min(viewportEl.clientWidth, deltaX));
     let offset = gesture.offset + distance;
-    const minOffset = -cardEls[cardEls.length - 1].offsetLeft;
-    const maxOffset = -cardEls[0].offsetLeft;
+    const minOffset = -getCardOffset(cardEls.length - 1);
+    const maxOffset = -getCardOffset(0);
     // 양 끝에서는 저항을 줘 빈 영역이 과도하게 드러나지 않도록 한다.
     if (offset > maxOffset) offset = maxOffset + (offset - maxOffset) * 0.25;
     if (offset < minOffset) offset = minOffset + (offset - minOffset) * 0.25;
@@ -627,6 +637,24 @@ function initHomeStoreSection() {
   prevBtn.addEventListener('click', () => goToStep(currentStep - 1), { signal });
   nextBtn.addEventListener('click', () => goToStep(currentStep + 1), { signal });
 
+  // 구형 브라우저의 overflow:hidden에서도 네이티브 가로 스크롤이 위치를 밀지 않도록 한다.
+  viewportEl.addEventListener('scroll', () => {
+    if (viewportEl.scrollLeft !== 0) viewportEl.scrollLeft = 0;
+  }, { passive: true, signal });
+  viewportEl.addEventListener('focusin', (event) => {
+    const card = event.target.closest('.store-card');
+    const index = cardEls.indexOf(card);
+    if (index < 0) return;
+    hasCardFocus = true;
+    stopAutoPlay();
+    const step = Math.floor(index / visibleCount);
+    if (step !== currentStep) goToStep(step, { animate: false });
+  }, { signal });
+  viewportEl.addEventListener('focusout', (event) => {
+    if (viewportEl.contains(event.relatedTarget)) return;
+    hasCardFocus = false;
+    startAutoPlay();
+  }, { signal });
   viewportEl.addEventListener('mouseenter', stopAutoPlay, { signal });
   viewportEl.addEventListener('mouseleave', startAutoPlay, { signal });
   viewportEl.addEventListener('pointerdown', handlePointerDown, { passive: true, signal });
@@ -655,7 +683,7 @@ function initHomeStoreSection() {
   }, { capture: true, signal });
 
   if (preloadFeaturedImages) {
-    document.addEventListener('mallin:home-launch-end', startAutoPlay, { once: true, signal });
+    document.addEventListener('mallin:home-launch-end', () => handleResize({ force: true }), { once: true, signal });
   }
   document.addEventListener('visibilitychange', () => {
     finishGesture({ cancelled: true, animate: false, resetTimer: false });
@@ -663,15 +691,21 @@ function initHomeStoreSection() {
       stopAutoPlay();
       return;
     }
-    startAutoPlay();
+    handleResize({ force: true });
   }, { signal });
 
   window.addEventListener('resize', handleResize, { signal });
+  // PJAX 스타일이나 부모 레이아웃이 바뀌어 window.resize 없이 폭이 달라지는 경우도 처리한다.
+  const resizeObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(() => handleResize())
+    : null;
+  resizeObserver?.observe(viewportEl);
+  resizeObserver?.observe(cardEls[0]);
   window.addEventListener('pagehide', () => {
     finishGesture({ cancelled: true, animate: false, resetTimer: false });
     stopAutoPlay();
   }, { signal });
-  window.addEventListener('pageshow', startAutoPlay, { signal });
+  window.addEventListener('pageshow', () => handleResize({ force: true }), { signal });
   reducedMotion.addEventListener('change', () => {
     updateSlider({ animate: false });
     startAutoPlay();
@@ -680,6 +714,7 @@ function initHomeStoreSection() {
   homeStoreCleanup = () => {
     finishGesture({ cancelled: true, animate: false, resetTimer: false });
     stopAutoPlay();
+    resizeObserver?.disconnect();
     controller.abort();
   };
   window.addEventListener(BEFORE_PJAX_SWAP_EVENT, homeStoreCleanup, { signal });
