@@ -17,7 +17,7 @@ const migrationPath = 'supabase/migrations/20261012010000_paprikagirl_character.
 
 test('파프리카걸의 지정 문구·622피클·미리보기가 정확하다', () => {
   const item = catalog.getStoreItemById(itemId);
-  assert.ok(catalog.getFeaturedStoreItems().some(item => item.id === itemId));
+  assert.ok(catalog.getFeaturedStoreItems(catalog.STORE_ITEMS.length).some(item => item.id === itemId));
   assert.equal(item.name, '파프리카걸');
   assert.equal(item.category, 'character');
   assert.equal(item.badge, '캐릭터');

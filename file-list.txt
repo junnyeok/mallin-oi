@@ -2162,3 +2162,8 @@
 ./scripts/build-profile-appearance-catalog.mjs
 ./tests/profile-appearance-catalog.test.mjs
 ./tests/profile-appearance-client.test.mjs
+./assets/mp3/크리스마스가왔오이.mp3
+./images/BGM/크리스마스가왔오이.png
+./supabase-SQLEditor/20261220-christmas-bgm.sql
+./supabase/migrations/20261220000000_christmas_bgm.sql
+./tests/christmas-bgm-sql.test.mjs

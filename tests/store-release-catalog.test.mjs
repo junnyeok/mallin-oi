@@ -72,15 +72,15 @@ test('the deployment command exports the actual store catalog to JSON', async (t
   });
 });
 
-test('the Christmas pack leads New items, followed by the frame, gym background and convenience store skin', async () => {
+test('the Christmas BGM leads New items, followed by the Christmas pack and other recent products', async () => {
   globalThis.window = { __SITE_VERSION__: 'test', location: new URL('https://mallin-oi.com/') };
   const catalog = await import('../assets/js/modules/store-data.js');
   const featured = catalog.getFeaturedStoreItems();
   assert.equal(featured.length, 15);
-  assert.deepEqual(featured.slice(0, 7).map(({ id }) => id), [
-    'emo-cristmas-01', 'BF-04', 'BG-08', 'skin-broccoli-convenience-01', 'bgm-eggplant-01', 'bgm-paprikegirl-01', 'skin-paprikagirl-01',
+  assert.deepEqual(featured.slice(0, 8).map(({ id }) => id), [
+    'bgm-cristmas-01', 'emo-cristmas-01', 'BF-04', 'BG-08', 'skin-broccoli-convenience-01', 'bgm-eggplant-01', 'bgm-paprikegirl-01', 'skin-paprikagirl-01',
   ]);
-  const [pack, frame, gym, skin] = featured;
+  const [, pack, frame, gym, skin] = featured;
   assert.deepEqual(buildStoreReleaseCatalog([pack, frame]).items, [
     { id: 'BF-04', name: '크리스마스가 왔오이', price: 627 },
     { id: 'emo-cristmas-01', name: '크리스마스가 왔오이 이모티콘팩', price: 698 },
@@ -126,14 +126,16 @@ test('Paprika Girl cheerleader precedes older featured skins and uses the parent
     { id: item.id, name: '치어리더 파프리카걸', price: 544 });
 });
 
-test('the two featured BGM tracks lead other BGM and share the same media in the shop and inventory', async () => {
+test('the December 2 featured BGM tracks lead earlier BGM and share the same media in the shop and inventory', async () => {
   globalThis.window = { __SITE_VERSION__: 'test', location: new URL('https://mallin-oi.com/') };
   const catalog = await import('../assets/js/modules/store-data.js');
   const specs = [
     { id: 'bgm-eggplant-01', name: 'Where the Streetlights Quit', price: 532, description: '가지소년의 첫번째 곡이야.' },
     { id: 'bgm-paprikegirl-01', name: "Shop's Closed", price: 578, description: '파프리카걸의 취미생활은 치어리딩이야.' },
   ];
-  const featuredBgm = catalog.getFeaturedStoreItems().filter(({ category }) => category === 'bgm');
+  const featuredBgm = catalog.getFeaturedStoreItems().filter(
+    ({ category, releaseDate }) => category === 'bgm' && releaseDate <= '2026-12-02',
+  );
   assert.deepEqual(featuredBgm.slice(0, 2).map(({ id }) => id), specs.map(({ id }) => id));
   const released = buildStoreReleaseCatalog(catalog.STORE_ITEMS).items;
   for (const { id, name, price, description } of specs) {
@@ -156,6 +158,45 @@ test('the two featured BGM tracks lead other BGM and share the same media in the
       assert.ok((await readFile('.' + actual)).length > 0);
     }
   }
+});
+
+test('Christmas BGM preserves the requested product data and uses identical audio and cover in the shop and inventory', async () => {
+  globalThis.window = { __SITE_VERSION__: 'test', location: new URL('https://mallin-oi.com/') };
+  const catalog = await import('../assets/js/modules/store-data.js');
+  const id = 'bgm-cristmas-01';
+  const item = catalog.getStoreItemById(id);
+  const track = catalog.BGM_CATALOG.find(entry => entry.storeItemId === id);
+  assert.equal(catalog.getFeaturedStoreItems()[0].id, id);
+  assert.deepEqual(buildStoreReleaseCatalog(catalog.STORE_ITEMS).items.find(entry => entry.id === id), {
+    id, name: '크리스마스가 왔오이', price: 629,
+  });
+  assert.equal(item.category, 'bgm');
+  assert.equal(item.badge, 'BGM');
+  assert.equal(item.icon, '🎄🎵');
+  assert.equal(item.state, '판매 중');
+  assert.equal(item.description, '크리스마스가 왔오이~.');
+  assert.equal(item.detailDescription, '구매하면 내프로필의 인벤토리에 추가되고, 장착 후 상단 BGM 버튼 팝업에서 재생할 수 있어.');
+  assert.equal(item.isPurchasable, true);
+  assert.equal(item.previewImages.length, 1);
+  assert.equal(track.id, 'mallin-oi-cristmas-01');
+  assert.equal(track.title, item.name);
+  assert.equal(track.coverPath, item.thumbImagePath);
+  assert.equal(track.coverPath, item.previewImages[0].imagePath);
+  assert.equal(track.audioPath, item.previewAudioPath);
+  assert.equal(track.isDefault, false);
+  const files = [
+    [track.audioPath, '/assets/mp3/크리스마스가왔오이.mp3'],
+    [track.coverPath, '/images/BGM/크리스마스가왔오이.png'],
+  ];
+  for (const [asset, expected] of files) {
+    const actual = decodeURIComponent(new URL(asset, 'https://mallin-oi.com/').pathname);
+    assert.equal(actual, expected);
+    assert.ok((await readFile('.' + actual)).length > 0);
+  }
+  assert.equal(
+    await readFile('assets/js/modules/store-data.js', 'utf8'),
+    await readFile('www/assets/js/modules/store-data.js', 'utf8'),
+  );
 });
 
 test('the festival BGM leads previously released tracks and shares its preview media with the inventory track', async () => {

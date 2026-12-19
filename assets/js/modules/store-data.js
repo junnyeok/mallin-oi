@@ -189,6 +189,18 @@ const SHOP_CLOSED_BGM_PREVIEW = [
   },
 ];
 
+const CHRISTMAS_BGM_ITEM_ID = 'bgm-cristmas-01';
+const CHRISTMAS_BGM_TITLE = '크리스마스가 왔오이';
+const CHRISTMAS_BGM_AUDIO = withAssetVersion('./assets/mp3/크리스마스가왔오이.mp3');
+const CHRISTMAS_BGM_PREVIEW = [
+  {
+    code: 'bgm-cristmas-01-lp',
+    label: `${CHRISTMAS_BGM_TITLE} LP`,
+    imagePath: withAssetVersion('./images/BGM/크리스마스가왔오이.png'),
+    displayOrder: 1,
+  },
+];
+
 export const BGM_CATALOG = [
   {
     id: 'mallin-oi-welcome',
@@ -391,6 +403,16 @@ export const BGM_CATALOG = [
     coverPath: SHOP_CLOSED_BGM_PREVIEW[0].imagePath,
     isDefault: false,
     displayOrder: 20,
+  },
+  {
+    id: 'mallin-oi-cristmas-01',
+    storeItemId: CHRISTMAS_BGM_ITEM_ID,
+    title: CHRISTMAS_BGM_TITLE,
+    artist: '말린오이닷컴',
+    audioPath: CHRISTMAS_BGM_AUDIO,
+    coverPath: CHRISTMAS_BGM_PREVIEW[0].imagePath,
+    isDefault: false,
+    displayOrder: 21,
   },
 ];
 
@@ -2725,6 +2747,23 @@ export const STORE_ITEMS = [
     isPurchasable: true,
   },
   {
+    id: CHRISTMAS_BGM_ITEM_ID,
+    name: CHRISTMAS_BGM_TITLE,
+    category: 'bgm',
+    badge: 'BGM',
+    icon: '🎄🎵',
+    thumbImagePath: CHRISTMAS_BGM_PREVIEW[0].imagePath,
+    previewAudioPath: CHRISTMAS_BGM_AUDIO,
+    price: 629,
+    state: '판매 중',
+    description: '크리스마스가 왔오이~.',
+    detailDescription:
+      '구매하면 내프로필의 인벤토리에 추가되고, 장착 후 상단 BGM 버튼 팝업에서 재생할 수 있어.',
+    previewImages: CHRISTMAS_BGM_PREVIEW,
+    releaseDate: '2026-12-20',
+    isPurchasable: true,
+  },
+  {
     id: christmasFrame.itemId,
     name: christmasFrame.name,
     category: 'profile',
@@ -2753,6 +2792,7 @@ export const STORE_ITEMS = [
 }));
 
 const FEATURED_STORE_ITEM_PRIORITY = [
+  CHRISTMAS_BGM_ITEM_ID,
   'emo-cristmas-01',
   christmasFrame.itemId,
   'BG-08',
