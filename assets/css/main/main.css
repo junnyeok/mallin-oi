@@ -267,6 +267,14 @@
   display: none;
 }
 
+.career-best-card__media[data-preview-state='loading'] .career-best-card__media-el {
+  opacity: 0;
+}
+
+.career-best-card__media[data-preview-state='ready'] .career-best-card__media-fallback {
+  visibility: hidden;
+}
+
 .career-best-card__media-fallback {
   display: grid;
   gap: var(--space-6);

@@ -13,6 +13,8 @@ const CAREER_BEST_AUTOPLAY_MS = 10000;
 const CAREER_BEST_MOBILE_MEDIA = '(max-width: 640px)';
 const REDUCED_MOTION_MEDIA = '(prefers-reduced-motion: reduce)';
 const CAREER_BEST_SWIPE_MIN_PX = 45;
+const CAREER_BEST_PRELOAD_MARGIN = '900px 0px';
+const CAREER_BEST_FRAME_MAX_SIZE = 768;
 
 const kstMonthFormatter = new Intl.DateTimeFormat('en-US', {
   timeZone: KST_TIME_ZONE,
@@ -288,8 +290,9 @@ function renderCareerBestMedia(post) {
         ? '🎬'
         : '📝';
   const previewKind = preview.isVideo ? 'video-thumbnail' : preview.kind;
+  const previewState = preview.kind === 'none' ? 'empty' : 'loading';
   const fallbackText =
-    preview.kind === 'none' ? '미디어 없는 이력' : '미리보기를 표시할 수 없어';
+    preview.kind === 'none' ? '미디어 없는 이력' : '미리보기를 불러오는 중이야.';
 
   let mediaHtml = '';
 
@@ -321,10 +324,10 @@ function renderCareerBestMedia(post) {
   }
 
   return `
-    <div class="career-best-card__media" data-preview-kind="${previewKind}">
+    <div class="career-best-card__media" data-preview-kind="${previewKind}" data-preview-state="${previewState}">
       <div class="career-best-card__media-fallback" aria-hidden="true">
         <span class="career-best-card__media-icon">${fallbackIcon}</span>
-        <span>${fallbackText}</span>
+        <span data-career-best-media-message>${fallbackText}</span>
       </div>
       ${mediaHtml}
     </div>
@@ -384,36 +387,98 @@ function renderCareerBestCard(post, index) {
   `;
 }
 
+function releaseCareerBestVideo(video) {
+  if (!video.hasAttribute('src')) return;
+  video.removeAttribute('src');
+  video.load();
+}
+
+function captureCareerBestVideoFrame(video) {
+  const { videoWidth, videoHeight } = video;
+  if (!videoWidth || !videoHeight) return false;
+
+  const scale = Math.min(1, CAREER_BEST_FRAME_MAX_SIZE / Math.max(videoWidth, videoHeight));
+  const canvas = video.ownerDocument.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(videoWidth * scale));
+  canvas.height = Math.max(1, Math.round(videoHeight * scale));
+  canvas.className = video.className;
+  canvas.setAttribute('aria-hidden', 'true');
+
+  try {
+    const context = canvas.getContext('2d');
+    if (!context) return false;
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+  } catch {
+    return false;
+  }
+
+  // 현재 페이지 안에서만 첫 프레임을 보관한다. 원본 영상은 클릭 후 재생할 수 있다.
+  video.replaceWith(canvas);
+  return true;
+}
+
 function bindCareerBestMedia(listEl, signal) {
   listEl.querySelectorAll('[data-career-best-media]').forEach((media) => {
-    media.addEventListener(
-      'error',
-      () => {
-        media.hidden = true;
-      },
-      { once: true, signal },
-    );
+    const container = media.closest('[data-preview-state]');
+    const message = container.querySelector('[data-career-best-media-message]');
+    const showReady = () => {
+      container.dataset.previewState = 'ready';
+    };
+    const showError = () => {
+      container.dataset.previewState = 'error';
+      message.textContent = '미리보기를 표시할 수 없어.';
+      media.hidden = true;
+    };
+
+    media.addEventListener('error', showError, { once: true, signal });
+
+    if (media.tagName === 'VIDEO') {
+      const updateVideoState = () => {
+        if (container.dataset.previewState !== 'loading' || media.readyState < 2 || media.seeking) return;
+        const captured = captureCareerBestVideoFrame(media);
+        showReady();
+        if (captured) {
+          media.removeEventListener('error', showError);
+          releaseCareerBestVideo(media);
+        }
+      };
+      ['loadeddata', 'seeked', 'canplay'].forEach((event) => {
+        media.addEventListener(event, updateVideoState, { signal });
+      });
+      updateVideoState();
+    } else {
+      media.addEventListener('load', showReady, { once: true, signal });
+      if (media.complete) {
+        if (media.naturalWidth > 0) showReady();
+        else showError();
+      }
+    }
   });
 
   const videos = listEl.querySelectorAll('[data-career-best-video-src]');
   if (!videos.length) return;
+  signal.addEventListener('abort', () => videos.forEach(releaseCareerBestVideo), { once: true });
+
+  const preloadVideos = () => {
+    videos.forEach((video) => {
+      if (!video.hasAttribute('src')) video.src = video.dataset.careerBestVideoSrc;
+    });
+  };
 
   if (typeof IntersectionObserver === 'undefined') {
-    videos.forEach((video) => {
-      video.src = video.dataset.careerBestVideoSrc;
-    });
+    preloadVideos();
     return;
   }
 
+  // 순위 영역에 접근할 때 현재 카드와 이후 카드의 첫 프레임을 함께 준비한다.
+  // 첫 프레임이 준비되면 영상 로드를 해제해 불필요한 다운로드를 줄인다.
   const observer = new IntersectionObserver((entries) => {
-    for (const { target, isIntersecting } of entries) {
-      if (!isIntersecting) continue;
-      observer.unobserve(target);
-      target.src = target.dataset.careerBestVideoSrc;
-    }
-  });
+    if (signal.aborted || !entries.some((entry) => entry.isIntersecting)) return;
+    observer.disconnect();
+    preloadVideos();
+  }, { rootMargin: CAREER_BEST_PRELOAD_MARGIN });
   signal.addEventListener('abort', () => observer.disconnect(), { once: true });
-  videos.forEach((video) => observer.observe(video));
+  observer.observe(listEl);
 }
 
 function cleanupCareerBestCarousel() {
