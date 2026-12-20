@@ -22,7 +22,8 @@ function write(storage, key, value) {
 }
 
 function getBridge(browser) {
-  return browser.webkit?.messageHandlers?.mallinoiSite;
+  const bridge = browser.webkit?.messageHandlers?.mallinoiSite;
+  return typeof bridge?.postMessage === 'function' ? bridge : null;
 }
 
 export function prepareAndroidPush(browser = window) {
@@ -50,7 +51,7 @@ export function prepareAndroidPush(browser = window) {
 
 export function nativePushIsRelevant(browser = window) {
   return browser.location.origin === ORIGIN && (
-    typeof getBridge(browser)?.postMessage === 'function' ||
+    Boolean(getBridge(browser)) ||
     ANDROID_PAIR_FRAGMENT.test(browser.location.hash) ||
     Boolean(read(browser.sessionStorage, PAIR_KEY))
   );
@@ -78,12 +79,20 @@ export async function disconnectNativePush(supabase, browser = window) {
   if (browser.location.origin !== ORIGIN) return;
   write(browser.sessionStorage, PAIR_KEY, null);
   const binding = getBinding(browser);
-  if (!binding) return;
-  write(browser.localStorage, BINDING_KEY, null);
-  const { error } = await supabase.rpc('unregister_mallinoi_push_device', {
-    p_installation_id: binding.installationId,
-  });
-  if (error) throw error;
+  const bridge = getBridge(browser);
+  const disconnectAndroid = bridge?.platform === 'android'
+    ? Promise.resolve().then(() => bridge.postMessage({ action: 'androidPushDisconnect' })).catch(() => {})
+    : null;
+  try {
+    if (!binding) return;
+    write(browser.localStorage, BINDING_KEY, null);
+    const { error } = await supabase.rpc('unregister_mallinoi_push_device', {
+      p_installation_id: binding.installationId,
+    });
+    if (error) throw error;
+  } finally {
+    await disconnectAndroid;
+  }
 }
 
 function renderAndroidConnection(browser, href, onOpen, onDismiss) {
@@ -113,11 +122,17 @@ function renderAndroidConnection(browser, href, onOpen, onDismiss) {
 export function initNativePush({ supabase, getCurrentSession }, browser = window) {
   if (browser.location.origin !== ORIGIN) return;
   prepareAndroidPush(browser);
-  const bridge = getBridge(browser);
-  if (!bridge && !getPendingPair(browser)) return;
+  const native = getBridge(browser);
+  // Android can request a fresh pairing code, but only the two-phase Android
+  // confirmation may bind it to the current authenticated session.
+  const androidBridge = native?.platform === 'android' ? native : null;
+  const bridge = androidBridge ? null : native;
+  if (!native && !getPendingPair(browser)) return;
 
   let lastUserId = '';
   let attempted = '';
+  let androidAttemptedUser = '';
+  let androidForceNewPair = false;
   let generation = 0;
   let forcePending = false;
   let working = false;
@@ -142,8 +157,13 @@ export function initNativePush({ supabase, getCurrentSession }, browser = window
       const userId = session?.user?.id || '';
       if (requestGeneration !== generation) return;
       if (lastUserId !== userId) {
+        if (lastUserId) {
+          clearPair();
+          androidForceNewPair = true;
+        }
         lastUserId = userId;
         attempted = '';
+        androidAttemptedUser = '';
         removeBanner();
       }
       if (!userId) return;
@@ -168,16 +188,42 @@ export function initNativePush({ supabase, getCurrentSession }, browser = window
         return;
       }
 
-      const pair = getPendingPair(browser);
-      if (!pair || banner || (attempted === pair.pairCode && !force)) return;
+      let pair = getPendingPair(browser);
+      let forcedPairRequest = false;
+      let checkedInstallation = null;
+      if (banner && !pair) removeBanner();
+      if (banner) return;
+      if (androidBridge && !pair) {
+        if (androidAttemptedUser === userId && !force) return;
+        androidAttemptedUser = userId;
+        // A previous confirmed binding may still be valid; no new native pairing
+        // or permission request is needed unless the server rejects that binding.
+        const binding = getBinding(browser);
+        if (binding?.userId === userId) {
+          const { data: linked, error } = await supabase.rpc('is_mallinoi_push_device_linked', {
+            p_installation_id: binding.installationId,
+          });
+          if (requestGeneration !== generation || error || linked === true) return;
+          checkedInstallation = binding.installationId;
+        }
+        forcedPairRequest = androidForceNewPair;
+        const state = await androidBridge.postMessage({ action: 'androidPushState', forceNewPair: forcedPairRequest });
+        if (requestGeneration !== generation || !UUID.test(state?.pairCode) || !UUID.test(state?.installationId)) return;
+        pair = { pairCode: state.pairCode, installationId: state.installationId, expiresAt: Date.now() + 5 * 60_000 };
+        write(browser.sessionStorage, PAIR_KEY, pair);
+        androidAttemptedUser = '';
+        androidForceNewPair = false;
+      }
+      if (!pair || (attempted === pair.pairCode && !force)) return;
       attempted = pair.pairCode;
-      const { data: linked, error: linkError } = await supabase.rpc('is_mallinoi_push_device_linked', {
-        p_installation_id: pair.installationId,
-      });
+      const { data: linked, error: linkError } = checkedInstallation === pair.installationId
+        ? { data: false }
+        : await supabase.rpc('is_mallinoi_push_device_linked', { p_installation_id: pair.installationId });
       if (requestGeneration !== generation || linkError) return;
       if (linked === true) {
         write(browser.localStorage, BINDING_KEY, { userId, installationId: pair.installationId });
         clearPair();
+        androidAttemptedUser = userId;
         return;
       }
       if (pair.opened) {
@@ -188,11 +234,32 @@ export function initNativePush({ supabase, getCurrentSession }, browser = window
       const { data, error } = await supabase.rpc('stage_android_mallinoi_push_pairing', {
         p_pair_code: pair.pairCode,
       });
-      if (requestGeneration !== generation || error || data?.installation_id !== pair.installationId) return;
+      if (requestGeneration !== generation) return;
+      if (error) {
+        // A launch fragment may have expired or belonged to another signed-in
+        // browser session. Recover once via the native app, rather than retrying
+        // the unusable code or ever using the iOS claim RPC.
+        if (androidBridge && !forcedPairRequest && ['PUSH_PAIRING_UNAVAILABLE', 'PUSH_PAIRING_ALREADY_STAGED'].includes(error.message)) {
+          clearPair();
+          attempted = '';
+          androidAttemptedUser = '';
+          androidForceNewPair = true;
+          schedule();
+        }
+        return;
+      }
+      if (data?.installation_id !== pair.installationId) return;
       const href = androidPairHref(pair.pairCode, data.claim_proof);
       if (!href) return;
 
-      banner = renderAndroidConnection(browser, href, () => {
+      banner = renderAndroidConnection(browser, href, event => {
+        if (androidBridge && pair.expiresAt <= Date.now()) {
+          event.preventDefault();
+          clearPair();
+          removeBanner();
+          schedule();
+          return;
+        }
         // Persist only the attempt. A server check on return confirms the native handoff.
         write(browser.sessionStorage, PAIR_KEY, { ...pair, opened: true });
         attempted = '';
@@ -202,6 +269,7 @@ export function initNativePush({ supabase, getCurrentSession }, browser = window
         browser.setTimeout(() => schedule(), 5_500);
       }, () => {
         clearPair();
+        androidAttemptedUser = userId;
         removeBanner();
       });
     } catch {
@@ -224,10 +292,14 @@ export function initNativePush({ supabase, getCurrentSession }, browser = window
   supabase.auth.onAuthStateChange((event, session) => {
     if (event === 'SIGNED_OUT' || (lastUserId && session?.user?.id !== lastUserId)) {
       generation += 1;
+      clearPair();
+      attempted = '';
+      androidAttemptedUser = '';
+      androidForceNewPair = true;
       removeBanner();
     }
     if (event === 'SIGNED_OUT') {
-      clearPair();
+      lastUserId = '';
       return;
     }
     if (['SIGNED_IN', 'INITIAL_SESSION', 'MFA_CHALLENGE_VERIFIED'].includes(event)) {
@@ -238,13 +310,27 @@ export function initNativePush({ supabase, getCurrentSession }, browser = window
     browser.document.addEventListener('mallin:push-state-changed', () => schedule(true));
   } else {
     browser.document.addEventListener('visibilitychange', () => {
-      if (browser.document.visibilityState === 'visible' && getPendingPair(browser)?.opened) {
+      if (browser.document.visibilityState !== 'visible') return;
+      const pair = getPendingPair(browser);
+      if (pair?.opened) {
         schedule();
         // The tab can become visible before Android's network request completes.
         browser.setTimeout(() => schedule(), 1_500);
+      } else if (androidBridge && !pair) {
+        schedule();
       }
     });
   }
+  if (androidBridge) browser.document.addEventListener('mallin:push-state-changed', event => {
+    if (event.detail?.enabled === false) {
+      generation += 1;
+      clearPair();
+      removeBanner();
+      androidAttemptedUser = lastUserId;
+      return;
+    }
+    schedule(true);
+  });
   browser.addEventListener?.('online', () => schedule(true));
   schedule();
 }

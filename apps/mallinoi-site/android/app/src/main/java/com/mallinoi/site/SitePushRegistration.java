@@ -44,6 +44,35 @@ final class SitePushRegistration {
     SitePushRegistration(Context context) {
         this.context = context.getApplicationContext();
         state = this.context.getSharedPreferences("mallinoi_push", Context.MODE_PRIVATE);
+        prepareWebViewInstallation();
+    }
+
+    private void prepareWebViewInstallation() {
+        synchronized (SitePushRegistration.class) {
+            if (state.getBoolean("webview_installation", false)) return;
+            // Chrome and the new WebView have separate login sessions. Never keep receiving
+            // the previous browser's account notifications while a new account signs in.
+            state.edit().putBoolean("webview_installation", true)
+                .putBoolean("legacy_binding_pending", state.getBoolean("bound", false))
+                .putBoolean("bound", false).remove("token").remove("paused_on_server")
+                .remove("pair_code").remove("pair_created").remove("pending_token").commit();
+        }
+    }
+
+    private void disableLegacyBinding() {
+        if (!state.getBoolean("legacy_binding_pending", false)) return;
+        Installation install = readInstallation(false);
+        if (install == null) {
+            state.edit().remove("legacy_binding_pending").apply();
+            return;
+        }
+        try {
+            if (rpc("disable_mallinoi_push_installation", credentialPayload(install))) {
+                state.edit().remove("legacy_binding_pending").apply();
+            }
+        } catch (JSONException unexpected) {
+            // The legacy binding remains locally suppressed until a new pairing succeeds.
+        }
     }
 
     boolean requestFirstPermission(Activity activity) {
@@ -64,6 +93,7 @@ final class SitePushRegistration {
     }
 
     void syncPermission() {
+        if (state.getBoolean("legacy_binding_pending", false)) requests.execute(this::disableLegacyBinding);
         if (!hasFirebase()) return;
         ensureChannel(context);
         boolean allowed = canShowNotifications(context);
@@ -78,7 +108,15 @@ final class SitePushRegistration {
         }
     }
 
+    boolean hasBinding() {
+        return state.getBoolean("bound", false);
+    }
+
     void prepareBrowserUri(Uri destination, Consumer<Uri> callback) {
+        prepareBrowserUri(destination, false, callback);
+    }
+
+    void prepareBrowserUri(Uri destination, boolean forceNewPair, Consumer<Uri> callback) {
         if (!hasFirebase() || !canShowNotifications(context) || destination.getFragment() != null) {
             callback.accept(destination);
             return;
@@ -95,6 +133,7 @@ final class SitePushRegistration {
                 return;
             }
             requests.execute(() -> {
+                if (forceNewPair) clearPendingPair();
                 Uri paired = pairingUri(destination, task.getResult());
                 main.post(() -> {
                     main.removeCallbacks(fallback);
@@ -104,8 +143,22 @@ final class SitePushRegistration {
         });
     }
 
+    private void clearPendingPair() {
+        state.edit().remove("pair_code").remove("pair_created").remove("pending_token").apply();
+    }
+
+    void disconnectWebViewBinding() {
+        boolean needsDisable = hasBinding() || state.getBoolean("legacy_binding_pending", false)
+            || state.getString("pair_code", null) != null;
+        state.edit().putBoolean("bound", false).putBoolean("legacy_binding_pending", needsDisable)
+            .remove("token").remove("paused_on_server").remove("pair_code").remove("pair_created")
+            .remove("pending_token").apply();
+        if (needsDisable) requests.execute(this::disableLegacyBinding);
+    }
+
     private Uri pairingUri(Uri destination, String token) {
         if (!canShowNotifications(context)) return destination;
+        disableLegacyBinding();
         Installation install = readInstallation(true);
         if (install == null) return destination;
         String code = freshPairCode();
@@ -168,9 +221,11 @@ final class SitePushRegistration {
         try {
             JSONObject request = credentialPayload(install).put("p_pair_code", code).put("p_claim_proof", proof);
             if (!rpc("complete_android_mallinoi_push_pairing", request)) return;
+            if (!code.equals(freshPairCode())) return;
             state.edit().putBoolean("bound", true).putBoolean("paused_on_server", false)
                 .putString("token", state.getString("pending_token", ""))
-                .remove("pair_code").remove("pair_created").remove("pending_token").commit();
+                .remove("legacy_binding_pending").remove("pair_code").remove("pair_created")
+                .remove("pending_token").commit();
         } catch (JSONException unexpected) {
             // JSONObject accepts all validated string values.
         }

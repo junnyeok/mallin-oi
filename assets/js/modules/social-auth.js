@@ -84,8 +84,11 @@ export async function startSocialLogin(provider, purpose = 'login') {
   const siteApp = typeof siteBridge?.postMessage === 'function';
   const verifier = randomVerifier();
   const callback = new URL(resolveSitePath('account/social-callback.html'), window.location.href);
+  // Android's Auth Tab returns directly to its caller. Older browsers use the existing
+  // trusted HTTPS callback page and its explicit link back to this app.
+  const androidWebReturn = siteApp && siteBridge.platform === 'android' && siteBridge.socialReturnUri === callback.href;
   const result = await socialApi('start', { provider, purpose, challenge: await hash(verifier),
-    returnUri: native || siteApp ? 'mallinoi://auth/callback' : callback.href });
+    returnUri: (native || siteApp) && !androidWebReturn ? 'mallinoi://auth/callback' : callback.href });
   const allowedHosts = { google: 'accounts.google.com', kakao: 'kauth.kakao.com', apple: 'appleid.apple.com' };
   const destination = new URL(result.url);
   if (destination.protocol !== 'https:' || destination.hostname !== allowedHosts[provider]) throw new Error('AUTH_FAILED');

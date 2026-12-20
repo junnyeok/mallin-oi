@@ -21,9 +21,24 @@ function profile() {
     privacy: $('socialPrivacy').checked, marketing: $('socialMarketing').checked };
 }
 async function callbackPage() {
-  const request = new URLSearchParams(location.hash.slice(1)).get('request');
+  const callback = new URLSearchParams(location.hash.slice(1));
+  const request = callback.get('request');
   const pending = pendingRequest();
-  if (!pending || pending.request !== request) throw new Error('REQUEST_MISMATCH');
+  if (!pending || pending.request !== request) {
+    // An older Android browser may be returning from an app's OAuth attempt. No
+    // verifier or authentication token leaves the app; this carries only the request ID.
+    const appReturn = $('socialSiteAppReturn');
+    const android = /Android/.test(globalThis.navigator?.userAgent || '');
+    const bridge = globalThis.window?.webkit?.messageHandlers?.mallinoiSite;
+    if (!bridge && android && location.origin === 'https://mallin-oi.com' &&
+        callback.size === 1 && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(request || '') && appReturn) {
+      appReturn.href = `intent://auth-callback?request=${request}#Intent;scheme=mallinoisite;package=com.mallinoi.site;end`;
+      appReturn.hidden = false;
+      status('로그인을 시작한 브라우저에서 다시 시도하거나, 앱에서 시작했다면 말린오이닷컴 앱으로 돌아가 주세요.');
+      return;
+    }
+    throw new Error('REQUEST_MISMATCH');
+  }
   const payload = { request, verifier: pending.verifier };
   const info = await socialApi('inspect', payload);
   if (info.accountMode !== 'separate') throw new Error('ACCOUNT_MIGRATION_REQUIRED');

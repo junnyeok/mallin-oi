@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 
 const page = (await readFile(new URL('../assets/js/modules/social-auth-page.js',import.meta.url),'utf8'))
   .replace(/^import[\s\S]*?from ['"][^'"]+['"];\n/gm,'');
-async function render({ purpose='login', decision='ready', provider='google', fail, savedRequest='request-1', native=false, pageType='social-callback', accountProvider=null }={}) {
+async function render({ purpose='login', decision='ready', provider='google', fail, savedRequest='request-1', native=false, pageType='social-callback', accountProvider=null, androidBrowser=false, callbackRequest='request-1', origin='https://example.test' }={}) {
   const elements = new Map();
   const calls=[],accepted=[];
   const get=id => {
@@ -16,9 +16,11 @@ async function render({ purpose='login', decision='ready', provider='google', fa
   };
   const context={ URLSearchParams,
     document:{body:{dataset:{page:pageType}},getElementById:get,querySelectorAll:()=>[]},
-    location:{hash:'#request=request-1',href:native?'capacitor://localhost/account/social-callback.html?app=calendar':'https://example.test/account/social-callback.html'},
+    location:{hash:'#request='+callbackRequest,origin,href:native?'capacitor://localhost/account/social-callback.html?app=calendar':origin+'/account/social-callback.html'},
+    navigator:{userAgent:androidBrowser?'Android':''},
+    window:{},
     SOCIAL_PROVIDERS:[['google','Google'],['kakao','카카오'],['apple','Apple']],
-    pendingRequest:()=>({request:savedRequest,verifier:'private-verifier',purpose}),
+    pendingRequest:()=>savedRequest===null?null:{request:savedRequest,verifier:'private-verifier',purpose},
     socialApi:async(action,body)=>{
       calls.push({action,body}); if(action===fail) throw new Error('EXPIRED_REQUEST');
       return action==='inspect'?{purpose,decision,provider,emailRequired:false,accountMode:'separate'}:action==='list'?{provider:accountProvider,email:'member@example.test'}:{session:{user:{id:'separate-user'}}};
@@ -86,7 +88,7 @@ const auth = (await readFile(new URL('../assets/js/modules/social-auth.js', impo
   .replace(/^import[\s\S]*?from ['"][^'"]+['"];\n/gm, '')
   .replace(/^export /gm, '');
 
-function startFixture({ siteApp = true, calendarApp = false, complete = request => request } = {}) {
+function startFixture({ siteApp = true, calendarApp = false, androidReturnUri = null, complete = request => request } = {}) {
   const request = '11111111-1111-4111-8111-111111111111';
   const providerUrl = 'https://accounts.google.com/o/oauth2/v2/auth';
   const storage = new Map();
@@ -98,7 +100,9 @@ function startFixture({ siteApp = true, calendarApp = false, complete = request 
   const window = { location };
   if (calendarApp) window.Capacitor = { isNativePlatform: () => true,
     Plugins: { AppLauncher: { openUrl: async ({ url }) => { launchUrls.push(url); return { completed: true }; } } } };
-  if (siteApp) window.webkit = { messageHandlers: { mallinoiSite: { postMessage: async message => {
+  if (siteApp) window.webkit = { messageHandlers: { mallinoiSite: {
+    ...(androidReturnUri && { platform: 'android', socialReturnUri: androidReturnUri }),
+    postMessage: async message => {
     assert.equal(message.action, 'authenticate');
     assert.equal(message.url, providerUrl);
     assert.equal(message.request, request);
@@ -154,4 +158,34 @@ test('the ordinary website and Capacitor calendar keep their login transports', 
   assert.equal(calendar.requests[0].returnUri, 'mallinoi://auth/callback');
   assert.deepEqual(calendar.launchUrls, [calendar.providerUrl]);
   assert.deepEqual(calendar.navigations, []);
+});
+
+
+test('Android WebView uses Auth Tab when supported and the exact HTTPS callback otherwise', async () => {
+  for (const uri of ['mallinoi://auth/callback', 'https://mallin-oi.com/account/social-callback.html']) {
+    const flow = startFixture({ androidReturnUri: uri });
+    await flow.start('google');
+    assert.equal(flow.requests[0].returnUri, uri);
+    assert.deepEqual(flow.navigations, [`https://mallin-oi.com/account/social-callback.html#request=${flow.request}`]);
+  }
+});
+
+test('older Android browser can hand the exact request back to the native site app without exposing a verifier', async () => {
+  const request = '11111111-1111-4111-8111-111111111111';
+  const options = { androidBrowser: true, callbackRequest: request, origin: 'https://mallin-oi.com', savedRequest: null };
+  const fallback = await render(options);
+  const link = fallback.get('socialSiteAppReturn');
+  assert.equal(link.hidden, false);
+  assert.equal(link.href, `intent://auth-callback?request=${request}#Intent;scheme=mallinoisite;package=com.mallinoi.site;end`);
+  assert.deepEqual(fallback.calls, []);
+  const staleBrowser = await render({ ...options, savedRequest: 'different' });
+  assert.equal(staleBrowser.get('socialSiteAppReturn').href, link.href);
+  assert.deepEqual(staleBrowser.calls, []);
+  for (const overrides of [{ callbackRequest: 'invalid' },
+    { androidBrowser: false }, { origin: 'https://other.test' }]) {
+    const denied = await render({ ...options, ...overrides });
+    assert.equal(denied.get('socialSiteAppReturn').href, undefined);
+    assert.equal(denied.get('socialStatus').textContent, 'REQUEST_MISMATCH');
+    assert.deepEqual(denied.calls, []);
+  }
 });

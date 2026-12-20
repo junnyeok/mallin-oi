@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/site_web_root"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/site_paper">
+
+    <FrameLayout android:id="@+id/site_web_content"
+        android:layout_width="match_parent" android:layout_height="match_parent" />
+
+    <LinearLayout android:id="@+id/site_web_loading"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:gravity="center"
+        android:background="@color/site_paper" android:padding="24dp">
+
+        <ImageView android:layout_width="82dp" android:layout_height="104dp"
+            android:src="@drawable/site_mark" android:scaleType="fitCenter"
+            android:importantForAccessibility="no" />
+
+        <ProgressBar android:id="@+id/site_web_progress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="180dp" android:layout_height="6dp"
+            android:layout_marginTop="20dp" android:max="100" android:progress="10"
+            android:progressTint="@color/site_progress" android:progressBackgroundTint="#DFEABF"
+            android:contentDescription="@string/home_launch_progress" />
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/site_web_error"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:gravity="center"
+        android:padding="24dp" android:background="@color/site_paper"
+        android:visibility="gone">
+
+        <ImageView android:layout_width="82dp" android:layout_height="104dp"
+            android:src="@drawable/site_mark" android:scaleType="fitCenter"
+            android:importantForAccessibility="no" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:gravity="center"
+            android:text="@string/site_connection_error" android:textColor="@color/site_ink"
+            android:accessibilityLiveRegion="polite" />
+        <Button android:id="@+id/site_web_retry"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:layout_marginTop="16dp"
+            android:text="@string/site_retry" android:backgroundTint="@color/site_green"
+            android:textColor="@color/site_ink" />
+        <Button android:id="@+id/site_web_offline"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:text="@string/offline_articles"
+            android:textColor="@color/site_ink" />
+    </LinearLayout>
+</FrameLayout>

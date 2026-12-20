@@ -616,7 +616,8 @@ export function getDisplayName(user) {
 export async function signOutUser() {
   if (window.location.origin === 'https://mallin-oi.com') {
     try {
-      if (localStorage.getItem('mallin:native-push-binding:v1')) {
+      if (window.webkit?.messageHandlers?.mallinoiSite?.platform === 'android' ||
+          localStorage.getItem('mallin:native-push-binding:v1')) {
         const disconnect = import('./native-push.js')
           .then(push => push.disconnectNativePush(supabase));
         await Promise.race([disconnect, new Promise(resolve => window.setTimeout(resolve, 1_000))]);

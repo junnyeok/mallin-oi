@@ -22,7 +22,8 @@ public final class SiteMessagingService extends FirebaseMessagingService {
     @Override
     public void onMessageReceived(RemoteMessage message) {
         SiteApplication app = (SiteApplication) getApplication();
-        if (app.isInUse() || !SitePushRegistration.canShowNotifications(this)) return;
+        if (app.isInUse() || !SitePushRegistration.canShowNotifications(this)
+            || !new SitePushRegistration(this).hasBinding()) return;
         Map<String, String> data = message.getData();
         String group = data.get("group_id");
         String title = data.get("title");

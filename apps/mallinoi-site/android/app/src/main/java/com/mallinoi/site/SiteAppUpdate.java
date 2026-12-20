@@ -41,7 +41,7 @@ final class SiteAppUpdate {
     private AppUpdateManager updateManager;
     private Runnable lookupTimeout;
     private Runnable launcherChanged;
-    private boolean tabVisible;
+    private boolean siteVisible;
     private long nextCheckAt;
     private int availableVersion;
     private int openedVersion;
@@ -96,7 +96,7 @@ final class SiteAppUpdate {
         nextCheckAt = SystemClock.elapsedRealtime() + interval;
         if (unavailable) clearNotification();
         if (launcherChanged != null) launcherChanged.run();
-        notifyIfTabVisible();
+        notifyIfSiteVisible();
     }
 
     boolean isChecking() {
@@ -121,18 +121,18 @@ final class SiteAppUpdate {
         if (launcherChanged == changed) launcherChanged = null;
     }
 
-    void onTabShown() {
-        tabVisible = true;
+    void onSiteShown() {
+        siteVisible = true;
         check();
-        notifyIfTabVisible();
+        notifyIfSiteVisible();
     }
 
-    void onTabHidden() {
-        tabVisible = false;
+    void onSiteHidden() {
+        siteVisible = false;
     }
 
-    private void notifyIfTabVisible() {
-        if (!tabVisible || launcherChanged != null) return;
+    private void notifyIfSiteVisible() {
+        if (!siteVisible || launcherChanged != null) return;
         int version = offeredVersion();
         if (version <= 0 || version == preferences.getInt("notified_version", 0)) return;
 
