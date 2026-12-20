@@ -404,6 +404,35 @@ body[data-page='post'] .logo #siteLogoImg {
   BGM
 ========================= */
 
+/* Derive every playback state from the current page, including after PJAX theme changes. */
+body {
+  --bgm-ink: var(--color-text);
+  --bgm-hover: var(--color-primary-sub);
+  --bgm-pressed: var(--color-primary-sub);
+  --bgm-pressed-border: var(--color-primary);
+  --bgm-selected-bg: var(--color-primary-sub);
+  --bgm-rail-empty: var(--color-surface-muted);
+  --bgm-rail-border: var(--color-primary);
+  --bgm-rail-highlight: var(--color-primary);
+  --bgm-halo: var(--color-primary-sub);
+  --bgm-shadow: rgb(0 0 0 / 8%);
+}
+
+@supports (color: color-mix(in srgb, black, white)) {
+  body {
+    --bgm-ink: color-mix(in srgb, var(--color-primary) 35%, var(--color-text));
+    --bgm-hover: color-mix(in srgb, var(--color-primary-sub) 82%, var(--color-surface));
+    --bgm-pressed: color-mix(in srgb, var(--color-primary-sub) 83%, var(--color-text));
+    --bgm-pressed-border: color-mix(in srgb, var(--color-primary) 74%, var(--color-text));
+    --bgm-selected-bg: color-mix(in srgb, var(--color-primary) 13%, var(--color-surface));
+    --bgm-rail-empty: color-mix(in srgb, var(--color-primary) 15%, var(--color-surface));
+    --bgm-rail-border: color-mix(in srgb, var(--color-primary) 58%, var(--color-surface));
+    --bgm-rail-highlight: color-mix(in srgb, var(--color-primary) 75%, var(--color-surface));
+    --bgm-halo: color-mix(in srgb, var(--color-primary) 35%, transparent);
+    --bgm-shadow: color-mix(in srgb, var(--color-primary) 18%, transparent);
+  }
+}
+
 .bgm-menu {
   position: absolute;
   top: 14px;
@@ -491,7 +520,7 @@ body[data-page='post'] .logo #siteLogoImg {
 
 .bgm-panel__toggle {
   border: 1px solid var(--color-border);
-  background: #fff;
+  background: var(--color-surface);
   color: var(--color-text);
   border-radius: 999px;
   padding: 6px 10px;
@@ -516,7 +545,7 @@ body[data-page='post'] .logo #siteLogoImg {
   padding: 10px 14px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-btn);
-  background: #fff;
+  background: var(--color-surface);
   color: var(--color-text);
   font-size: 13px;
   font-weight: 800;
@@ -529,10 +558,11 @@ body[data-page='post'] .logo #siteLogoImg {
     border-color 0.18s ease;
 }
 
-.bgm-panel__quick-link:hover {
+.bgm-panel__quick-link:hover,
+.bgm-panel__quick-link:active {
   transform: translateY(-1px);
-  border-color: #8bc34a;
-  background: #f8fff0;
+  border-color: var(--color-primary);
+  background: var(--bgm-selected-bg);
 }
 
 .bgm-panel__quick-link {
@@ -567,7 +597,7 @@ body[data-page='post'] .logo #siteLogoImg {
   color: var(--color-text-sub);
   font-size: 13px;
   text-align: center;
-  background: #fff;
+  background: var(--color-surface);
 }
 
 .bgm-item {
@@ -579,7 +609,7 @@ body[data-page='post'] .logo #siteLogoImg {
   padding: 12px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-btn);
-  background: #fff;
+  background: var(--color-surface);
   transition:
     transform 0.18s ease,
     border-color 0.18s ease,
@@ -591,8 +621,8 @@ body[data-page='post'] .logo #siteLogoImg {
 }
 
 .bgm-item.is-active {
-  border-color: #8bc34a;
-  background: #f8fff0;
+  border-color: var(--color-primary);
+  background: var(--bgm-selected-bg);
 }
 
 .bgm-item__cover {
@@ -665,7 +695,7 @@ body[data-page='post'] .logo #siteLogoImg {
 
 .bgm-item__action {
   border: 1px solid var(--color-border);
-  background: #fff;
+  background: var(--color-surface);
   color: var(--color-text);
   border-radius: 999px;
   padding: 8px 12px;
@@ -755,8 +785,10 @@ body[data-page='post'] .logo #siteLogoImg {
 }
 .bgm-item__controls .item-order-button { margin-left: auto; }
 
-.bgm-item__action:hover {
-  background: #f8f8f8;
+.bgm-item__controls .item-order-button:hover,
+.bgm-item__controls .item-order-button:active {
+  background: var(--bgm-hover);
+  color: var(--bgm-ink);
 }
 
 @media (max-width: 700px) {
@@ -872,40 +904,31 @@ body[data-page='post'] .logo #siteLogoImg {
   border: 1px solid var(--color-primary);
   border-radius: 50%;
   background: var(--color-primary-sub);
-  color: #426317;
+  color: var(--bgm-ink);
+  -webkit-tap-highlight-color: var(--bgm-halo);
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .bgm-panel__toggle.bgm-player-control { width: 36px; height: 36px; }
 .bgm-control-icon { display: block; width: 18px; height: 18px; fill: currentColor; }
-.bgm-player-control:not(:disabled):hover { background: #e4f2c1; border-color: #86ae35; }
-.bgm-player-control:focus-visible { outline: 2px solid #608d20; outline-offset: 2px; }
+.bgm-player-control:not(:disabled):hover {
+  background: var(--bgm-hover);
+  border-color: var(--color-primary);
+}
+.bgm-player-control:focus-visible {
+  outline: 2px solid var(--bgm-pressed-border);
+  outline-offset: 2px;
+}
 .bgm-player-control:disabled { opacity: 0.4; cursor: default; }
 .bgm-item__controls { gap: var(--space-6); }
 .bgm-panel__title { white-space: nowrap; }
-.bgm-panel__toggle[aria-pressed='true'] { background: #d9edaa; border-color: #729c2d; }
 
-/* Match the active playback mode and the other transport controls to the page theme. */
-body:is(.theme-study, .theme-work, .theme-event, .theme-career) .bgm-player-control {
-  color: var(--color-text);
-  color: color-mix(in srgb, var(--color-primary) 25%, var(--color-text));
-}
-
-body:is(.theme-study, .theme-work, .theme-event, .theme-career) .bgm-player-control:not(:disabled):hover {
-  background: var(--color-primary-sub);
-  background: color-mix(in srgb, var(--color-primary-sub) 82%, var(--color-surface));
-  border-color: var(--color-primary);
-}
-
-body:is(.theme-study, .theme-work, .theme-event, .theme-career) .bgm-player-control:focus-visible {
-  outline-color: var(--color-primary);
-}
-
-body:is(.theme-study, .theme-work, .theme-event, .theme-career) .bgm-panel__toggle.bgm-player-control[aria-pressed='true'] {
-  background: var(--color-primary-sub);
-  background: color-mix(in srgb, var(--color-primary-sub) 88%, var(--color-text));
-  border-color: var(--color-primary);
-  border-color: color-mix(in srgb, var(--color-primary) 70%, var(--color-text));
+/* A selected track or mode stays themed even if mobile Safari keeps :hover after a tap. */
+.bgm-panel__toggle.bgm-player-control[aria-pressed='true'],
+.bgm-item.is-active .bgm-item__action.bgm-player-control,
+.bgm-player-control:not(:disabled):active {
+  background: var(--bgm-pressed);
+  border-color: var(--bgm-pressed-border);
 }
 
 .bgm-item__seek {
@@ -915,7 +938,7 @@ body:is(.theme-study, .theme-work, .theme-event, .theme-career) .bgm-panel__togg
   min-width: 40px;
 }
 /* Keep the native range for touch/keyboard input; draw the rail separately so
-   browser-native blue controls cannot replace the site's green design. */
+   browser-native controls cannot replace the current page theme. */
 .bgm-item__progress {
   position: relative;
   z-index: 1;
@@ -934,10 +957,10 @@ body:is(.theme-study, .theme-work, .theme-event, .theme-career) .bgm-panel__togg
   right: 8px;
   left: 8px;
   height: 8px;
-  border: 1px solid #c8dc9b;
+  border: 1px solid var(--bgm-rail-border);
   border-radius: 999px;
-  background: linear-gradient(to right, #8fba3e 0%, #b8d86b var(--bgm-progress), #f1f7df var(--bgm-progress));
-  box-shadow: inset 0 1px 2px #638c2014;
+  background: linear-gradient(to right, var(--color-primary) 0%, var(--bgm-rail-highlight) var(--bgm-progress), var(--bgm-rail-empty) var(--bgm-progress));
+  box-shadow: inset 0 1px 2px var(--bgm-shadow);
   pointer-events: none;
 }
 .bgm-item__thumb {
@@ -946,10 +969,10 @@ body:is(.theme-study, .theme-work, .theme-event, .theme-career) .bgm-panel__togg
   left: var(--bgm-progress);
   width: 16px;
   height: 16px;
-  border: 2px solid #fff;
+  border: 2px solid var(--color-surface);
   border-radius: 65% 35% 60% 40%;
-  background: linear-gradient(135deg, #cde986 0%, #81b42f 70%);
-  box-shadow: 0 0 0 1px #7ea837, 0 2px 4px #42631726;
+  background: linear-gradient(135deg, var(--bgm-rail-highlight) 0%, var(--color-primary) 70%);
+  box-shadow: 0 0 0 1px var(--bgm-pressed-border), 0 2px 4px var(--bgm-shadow);
   transform: translate(-50%, -50%) rotate(-12deg);
 }
 .bgm-item__thumb::after {
@@ -960,15 +983,15 @@ body:is(.theme-study, .theme-work, .theme-event, .theme-career) .bgm-panel__togg
   left: 5px;
   width: 1px;
   border-radius: 1px;
-  background: #5e8c25;
+  background: var(--bgm-ink);
   transform: rotate(35deg);
 }
 .bgm-item__progress:focus-visible + .bgm-item__rail {
-  outline: 2px solid #608d20;
+  outline: 2px solid var(--bgm-pressed-border);
   outline-offset: 5px;
 }
 .bgm-item__progress:active + .bgm-item__rail .bgm-item__thumb {
-  box-shadow: 0 0 0 4px #b8d86b66, 0 0 0 1px #7ea837;
+  box-shadow: 0 0 0 4px var(--bgm-halo), 0 0 0 1px var(--bgm-pressed-border);
 }
 .bgm-item__time {
   display: block;
@@ -1008,7 +1031,7 @@ body:is(.theme-study, .theme-work, .theme-event, .theme-career) .bgm-panel__togg
   padding: 22px 20px 18px;
   border: 2px solid var(--color-border);
   border-radius: 20px;
-  background: linear-gradient(180deg, #fffef8 0%, #f6ffe8 100%);
+  background: linear-gradient(180deg, var(--color-surface) 0%, var(--bgm-selected-bg) 100%);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.18);
   text-align: center;
 }
