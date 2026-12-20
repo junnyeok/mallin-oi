@@ -5,6 +5,8 @@ import { supabase } from './supabase-client.js';
 import { getAuthStatus, getCurrentUser, publicProfileHref, requireLogin } from './auth-store.js';
 import { isPostBookmarked, removePostBookmark, savePostBookmark, postBookmarksChanged } from './post-bookmarks.js';
 import { withVideoFirstFrame } from './video-first-frame.js?v=20261215-01';
+import { isVideoPosterDataUrl } from './video-upload-poster.js';
+import { bindPostVideoPreviews } from './post-video-preview.js';
 import { getReactionPostSecret, rememberReactionPostSecret } from './post-reaction-access.js';
 
 const DEFAULT_PROFILE_IMAGE = './images/logo-home.png';
@@ -526,7 +528,9 @@ function sanitizeNode(node) {
 
   if (tag === 'video') {
     const src = node.getAttribute('src') || '';
-    if (isSafeUrl(src)) clean.setAttribute('src', withVideoFirstFrame(src.trim()));
+    if (isSafeUrl(src)) clean.dataset.postVideoSrc = withVideoFirstFrame(src.trim());
+    const poster = node.getAttribute('poster') || '';
+    if (isVideoPosterDataUrl(poster)) clean.dataset.postVideoPoster = poster;
     clean.setAttribute('controls', '');
     clean.setAttribute('playsinline', '');
     clean.setAttribute('preload', 'metadata');
@@ -537,7 +541,8 @@ function sanitizeNode(node) {
     const src = node.getAttribute('src') || '';
     if (isSafeUrl(src)) {
       const isVideoSource = node.parentElement?.localName === 'video';
-      clean.setAttribute('src', isVideoSource ? withVideoFirstFrame(src.trim()) : src);
+      if (isVideoSource) clean.dataset.postVideoSrc = withVideoFirstFrame(src.trim());
+      else clean.setAttribute('src', src);
     }
     const type = node.getAttribute('type') || '';
     if (type) clean.setAttribute('type', type);
@@ -759,7 +764,7 @@ function renderAttachments(items = []) {
         return `
           <figure class="post-attach post-attach--video">
             <video
-              src="${escapeAttr(withVideoFirstFrame(url))}"
+              data-post-video-src="${escapeAttr(withVideoFirstFrame(url))}"
               controls
               playsinline
               preload="metadata"
@@ -884,7 +889,10 @@ function setSecretMessage(text, isError = false) {
   msg.style.color = isError ? '#d93025' : 'var(--color-text-sub)';
 }
 
+let postVideoListeners;
+
 function renderLockedState() {
+  postVideoListeners?.abort();
   const bodyEl = $('postBody');
   const attachWrap = $('postAttachments');
 
@@ -900,13 +908,31 @@ function renderLockedState() {
 }
 
 function renderUnlockedState(post) {
+  postVideoListeners?.abort();
+  const listeners = new AbortController();
+  postVideoListeners = listeners;
+  window.addEventListener('mallin:before-pjax-swap', () => listeners.abort(), {
+    once: true,
+    signal: listeners.signal,
+  });
   const bodyEl = $('postBody');
   const attachWrap = $('postAttachments');
+  let storedPreviewsRequest;
+  const getStoredPoster = post.isPrivate ? undefined : async (videoUrl) => {
+    storedPreviewsRequest ||= supabase.rpc('get_post_video_previews', { p_post_id: post.id })
+      .then(({ data, error }) => {
+        if (error) throw error;
+        return new Map((data || []).map((row) => [row.video_url, row.poster_data_url]));
+      });
+    const previews = await storedPreviewsRequest;
+    return previews.get(videoUrl) || '';
+  };
 
   showSecretBox(false);
 
   if (bodyEl) {
     bodyEl.innerHTML = renderBodyText(post.body || '');
+    bindPostVideoPreviews(bodyEl, listeners.signal, getStoredPoster);
   }
 
   if (attachWrap) {
@@ -916,6 +942,7 @@ function renderUnlockedState(post) {
     );
 
     attachWrap.innerHTML = renderAttachments(restAttachments);
+    bindPostVideoPreviews(attachWrap, listeners.signal, getStoredPoster);
   }
 }
 

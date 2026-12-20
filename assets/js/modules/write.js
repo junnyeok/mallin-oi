@@ -10,6 +10,7 @@ import {
 import { attachWriteEmoticonAnchor } from './write-emoticon-anchor.js';
 import { bindInlineEmoticonDeletion, placeCaretAfterEmoticon, stripEmoticonCaretMarkers } from './editor-emoticon.js';
 import { playPickleBurst } from './pickle-burst.js';
+import { captureVideoPoster, isVideoPosterDataUrl } from './video-upload-poster.js';
 
 const ALLOWED_CATEGORIES = new Set(['study', 'work', 'event', 'career']);
 const STORAGE_BUCKET = 'post-assets';
@@ -1132,7 +1133,7 @@ function setToolbarColorSwatch(color) {
   swatch.style.background = color || '#222222';
 }
 
-function buildPersistedBodyHtml(clone, mediaItems) {
+function buildPersistedBodyHtml(clone, mediaItems, videoPosters = new Map()) {
   const mediaMap = new Map(
     (Array.isArray(mediaItems) ? mediaItems : []).map((item) => [
       String(item.id),
@@ -1164,7 +1165,11 @@ function buildPersistedBodyHtml(clone, mediaItems) {
 
     if (type === 'video') {
       const video = node.querySelector('video');
-      if (video) video.setAttribute('src', url);
+      if (video) {
+        video.setAttribute('src', url);
+        const poster = videoPosters.get(mediaId);
+        if (isVideoPosterDataUrl(poster)) video.setAttribute('poster', poster);
+      }
       return;
     }
 
@@ -2172,6 +2177,8 @@ function pushAttachment(file, type) {
     removable: true,
   };
 
+  if (type === 'video') item.posterPromise = captureVideoPoster(file);
+
   attachmentState.push(item);
   renderAttachmentList();
   insertAttachmentIntoEditor(item);
@@ -3051,7 +3058,12 @@ export async function initWrite() {
         note,
         uploadedStoragePaths,
       );
-      const finalBody = buildPersistedBodyHtml(bodySnapshot, mediaItems);
+      // The local video preview is prepared while the user edits and the file uploads.
+      // Keep the image inside the post's protected body, never its public attachment metadata.
+      const videoPosters = new Map(await Promise.all(items
+        .filter((item) => item.posterPromise)
+        .map(async (item) => [String(item.id), await item.posterPromise])));
+      const finalBody = buildPersistedBodyHtml(bodySnapshot, mediaItems, videoPosters);
 
       if (!finalBody) {
         if (note) note.textContent = '본문 내용을 다시 확인해줘.';
