@@ -7,9 +7,9 @@
   "platforms": {
     "android": {
       "packageId": "com.mallinoi.calendar",
-      "latestVersion": "1.0.53",
+      "latestVersion": "1.0.56",
       "minimumVersion": "1.0.7",
-      "latestBuild": 58,
+      "latestBuild": 60,
       "minimumBuild": 12,
       "forceUpdate": false,
       "storeDeepLink": "market://details?id=com.mallinoi.calendar",
@@ -19,14 +19,14 @@
       "bundleId": "com.mallinoi.calendar",
       "appStoreId": "6774468038",
       "storeCountry": "kr",
-      "latestVersion": "1.0.54",
+      "latestVersion": "1.0.56",
       "minimumVersion": "1.0.7",
-      "latestBuild": 62,
+      "latestBuild": 65,
       "minimumBuild": 14,
       "forceUpdate": false,
       "storeDeepLink": "itms-apps://itunes.apple.com/app/id6774468038",
       "storeUrl": "https://apps.apple.com/kr/app/id6774468038"
     }
   },
-  "updatedAt": "2026-12-15T04:02:48+09:00"
+  "updatedAt": "2026-12-20T17:02:38+09:00"
 }
