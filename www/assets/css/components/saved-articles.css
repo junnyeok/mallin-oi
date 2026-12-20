@@ -87,3 +87,22 @@
 .saved-articles__status:not(:empty) {
   margin-top: var(--space-8);
 }
+
+.saved-articles__legacy {
+  margin-top: var(--space-12);
+  font-size: var(--text-small);
+}
+
+.saved-articles__legacy a {
+  color: var(--color-text-sub);
+  text-decoration: underline;
+}
+
+#savedArticlesLogin {
+  margin-top: var(--space-8);
+}
+
+.saved-articles__remove:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}

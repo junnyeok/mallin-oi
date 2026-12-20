@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>저장된 글 | 말린오이닷컴</title>
+    <title>저장된 게시글 | 말린오이닷컴</title>
 
     <!-- 공통 css -->
     <link
@@ -55,15 +55,19 @@
         <section class="home-section" id="savedArticlesPage" aria-labelledby="savedArticlesHeading">
           <div class="container">
             <div class="home-section__head">
-              <h1 class="home-section__title" id="savedArticlesHeading" tabindex="-1">저장된 글</h1>
+              <h1 class="home-section__title" id="savedArticlesHeading" tabindex="-1">저장된 게시글</h1>
               <a class="home-section__more" href="./posts-all.html">전체 게시글 <span aria-hidden="true">→</span></a>
             </div>
 
             <div class="saved-articles">
               <ul class="saved-articles__list" hidden></ul>
-              <p class="saved-articles__empty" id="savedArticlesEmpty" hidden>저장한 글이 없어요.</p>
+              <p class="saved-articles__empty" id="savedArticlesEmpty" hidden>저장한 게시글이 없어. 게시글의 저장 버튼을 눌러 모아봐.</p>
             </div>
             <p class="saved-articles__status" id="savedArticlesStatus" role="status"></p>
+            <button type="button" class="saved-articles__remove" id="savedArticlesLogin" hidden>로그인</button>
+            <p class="saved-articles__legacy" id="legacySavedArticles" hidden>
+              <a href="./saved-articles.html?offline=1">이 기기에 이전에 저장했던 글 보기</a>
+            </p>
           </div>
         </section>
       </main>

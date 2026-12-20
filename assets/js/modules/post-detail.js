@@ -2,8 +2,8 @@ import { loadPostById } from './posts-repo.js';
 import { mountCommunityActions } from './community-safety.js';
 import { getDisplayViews, incrementPostView } from './post-views.js';
 import { supabase } from './supabase-client.js';
-import { getCurrentUser, publicProfileHref } from './auth-store.js';
-import { getSavedArticles, removeArticle, saveArticle, savedArticlesChanged } from './saved-articles.js';
+import { getAuthStatus, getCurrentUser, publicProfileHref, requireLogin } from './auth-store.js';
+import { isPostBookmarked, removePostBookmark, savePostBookmark, postBookmarksChanged } from './post-bookmarks.js';
 import { withVideoFirstFrame } from './video-first-frame.js?v=20261215-01';
 import { getReactionPostSecret, rememberReactionPostSecret } from './post-reaction-access.js';
 
@@ -989,7 +989,7 @@ function applyPost(post, secretPassword = null) {
   }
 
   renderPostDateTime(post);
-  syncOfflineSaveButton(post);
+  syncBookmarkButton(post);
   renderTags(post.tags);
   updateReactionMemberLinks(post, secretPassword);
 
@@ -1116,76 +1116,102 @@ function bindShareButton(button, post) {
 
 let postSaveListeners;
 
-function syncOfflineSaveButton(post) {
+function syncBookmarkButton(post) {
   postSaveListeners?.abort();
   const button = $('postOfflineSaveBtn');
   if (!button) return;
 
   button.hidden = post.isPrivate;
   button.onclick = null;
+  button.removeAttribute('aria-haspopup');
   if (post.isPrivate) return;
 
-  const bridge = window.webkit?.messageHandlers?.mallinoiSite;
-  const usesNativeLibrary = typeof bridge?.postMessage === 'function';
-  const isSaved = () => getSavedArticles().some((article) => article.id === String(post.id));
   const listeners = new AbortController();
   postSaveListeners = listeners;
+  let userId = null;
+  let saved = false;
+  let ready = false;
+  let busy = false;
   let latestCheck = 0;
+  const isActive = () => !listeners.signal.aborted && button.isConnected;
 
-  const syncPressedState = async () => {
-    const check = ++latestCheck;
-    let saved;
-    try {
-      saved = usesNativeLibrary
-        ? (await bridge.postMessage({ action: 'isOfflineArticleSaved' })) === true
-        : isSaved();
-    } catch {
-      // Older app builds do not expose the status of their native library.
-      return;
-    }
-    if (listeners.signal.aborted || check !== latestCheck || !button.isConnected) return;
+  function render() {
+    button.disabled = !ready || busy;
     button.setAttribute('aria-pressed', String(saved));
+    button.setAttribute('aria-label', saved ? '게시글 저장 취소' : '게시글 저장');
     button.classList.toggle('is-active', saved);
-  };
+  }
 
-  document.addEventListener(savedArticlesChanged, syncPressedState, { signal: listeners.signal });
+  async function syncPressedState() {
+    const check = ++latestCheck;
+    ready = false;
+    render();
+    try {
+      const user = await getCurrentUser();
+      const nextUserId = user?.id || null;
+      const nextSaved = nextUserId ? await isPostBookmarked(nextUserId, post.id) : false;
+      if (!isActive() || check !== latestCheck) return;
+      userId = nextUserId;
+      saved = nextSaved;
+      ready = true;
+    } catch (error) {
+      if (!isActive() || check !== latestCheck) return;
+      console.warn('[post-detail] bookmark status failed:', error);
+      // Let a later tap retry the status query rather than guessing whether it is saved.
+      ready = true;
+      userId = null;
+      saved = false;
+    } finally {
+      if (isActive() && check === latestCheck) render();
+    }
+  }
+
+  window.addEventListener('auth-changed', syncPressedState, { signal: listeners.signal });
+  document.addEventListener(postBookmarksChanged, (event) => {
+    if (!busy && event.detail?.userId === userId) void syncPressedState();
+  }, { signal: listeners.signal });
   window.addEventListener('mallin:before-pjax-swap', () => listeners.abort(), {
     once: true,
     signal: listeners.signal,
   });
-  void syncPressedState();
 
-  if (usesNativeLibrary) {
-    button.setAttribute('aria-haspopup', 'dialog');
-    button.onclick = async () => {
-      button.disabled = true;
-      try {
-        if (await bridge.postMessage({ action: 'saveOfflineArticle' })) return;
-      } catch (error) {
-        console.warn('[post-detail] offline save sheet failed:', error);
-      } finally {
-        button.disabled = false;
-      }
-      showShareToast('오프라인 저장 화면을 열지 못했어. 다시 시도해줘.');
-    };
-    return;
-  }
-
-  button.onclick = () => {
+  button.onclick = async () => {
+    if (busy || !ready) return;
+    busy = true;
+    render();
     try {
-      if (isSaved()) {
-        if (removeArticle(post.id)) showShareToast('글 저장을 취소했어.');
-      } else {
-        saveArticle({ id: post.id, title: post.title, body: post.body });
-        showShareToast('글이 저장됐어.');
+      const user = await getCurrentUser();
+      if (!isActive()) return;
+      if (!user) {
+        if (getAuthStatus() === 'anonymous') await requireLogin();
+        else showShareToast('로그인 정보를 확인하고 있어. 다시 시도해줘.');
+        return;
       }
+      if (user.id !== userId) {
+        userId = user.id;
+        saved = await isPostBookmarked(userId, post.id);
+      }
+      if (!isActive()) return;
+      const previous = saved;
+      saved = !previous;
+      render();
+      try {
+        if (saved) await savePostBookmark(user.id, post.id);
+        else await removePostBookmark(user.id, post.id);
+      } catch (error) {
+        saved = previous;
+        throw error;
+      }
+      if (isActive()) showShareToast(saved ? '게시글을 저장했어.' : '게시글 저장을 취소했어.');
     } catch (error) {
-      console.warn('[post-detail] saved article update failed:', error);
-      showShareToast('글 저장 상태를 바꾸지 못했어. 다시 시도해줘.');
+      console.warn('[post-detail] bookmark update failed:', error);
+      if (isActive()) showShareToast('저장 상태를 바꾸지 못했어. 다시 시도해줘.');
     } finally {
-      void syncPressedState();
+      busy = false;
+      if (isActive()) void syncPressedState();
     }
   };
+  void syncPressedState();
 }
 
 export async function initPostDetail({ isNavigationCurrent = () => true } = {}) {

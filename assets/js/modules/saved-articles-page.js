@@ -1,4 +1,4 @@
-import { getSavedArticles, removeArticle, savedArticlesChanged } from './saved-articles.js';
+import { getSavedArticles as getLegacyArticles, removeArticle as removeLegacyArticle, savedArticlesChanged } from './saved-articles.js';
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -16,10 +16,17 @@ export function initSavedArticlesPage() {
   const list = page.querySelector('ul');
   const empty = page.querySelector('#savedArticlesEmpty');
   const status = page.querySelector('#savedArticlesStatus');
+  const login = page.querySelector('#savedArticlesLogin');
+  const legacy = page.querySelector('#legacySavedArticles');
+  const listeners = new AbortController();
+  const active = () => !listeners.signal.aborted && page.isConnected;
 
-  function render() {
-    const articles = getSavedArticles();
-    const offline = !navigator.onLine || new URLSearchParams(location.search).has('offline');
+  window.addEventListener('mallin:before-pjax-swap', () => listeners.abort(), {
+    once: true,
+    signal: listeners.signal,
+  });
+
+  function render(articles, removeArticle, { showSnapshot = false } = {}) {
     empty.hidden = articles.length > 0;
     list.hidden = articles.length === 0;
     list.replaceChildren();
@@ -27,8 +34,8 @@ export function initSavedArticlesPage() {
     for (const article of articles) {
       const item = element('li', 'saved-articles__item');
       const row = element('div', 'saved-articles__row');
-      const link = element('a', 'saved-articles__link');
-      link.href = article.url;
+      const link = element(article.url ? 'a' : 'div', 'saved-articles__link');
+      if (article.url) link.href = article.url;
       link.append(
         element('span', 'saved-articles__title', article.title),
         element('span', 'saved-articles__date', new Date(article.savedAt).toLocaleDateString('ko-KR')),
@@ -37,36 +44,104 @@ export function initSavedArticlesPage() {
       const remove = element('button', 'saved-articles__remove', '저장 취소');
       remove.type = 'button';
       remove.setAttribute('aria-label', article.title + ' 저장 취소');
-      remove.addEventListener('click', () => {
+      remove.addEventListener('click', async () => {
+        remove.disabled = true;
         try {
-          if (!removeArticle(article.id)) return;
-          status.textContent = '글 저장을 취소했어.';
-          heading.focus();
+          await removeArticle(article.id);
+          if (!active()) return;
+          status.textContent = '게시글 저장을 취소했어.';
+          heading.focus({ preventScroll: true });
         } catch {
-          status.textContent = '저장을 취소하지 못했어. 다시 시도해줘.';
+          if (active()) status.textContent = '저장을 취소하지 못했어. 다시 시도해줘.';
+        } finally {
+          remove.disabled = false;
         }
       });
 
       row.append(link, remove);
       item.append(row);
-      if (offline && article.body) {
+      if (showSnapshot && article.body) {
         const snapshot = element('details', 'saved-articles__snapshot');
-        snapshot.append(element('summary', '', '저장한 본문'), element('p', '', article.body));
+        snapshot.append(element('summary', '', '기기에 저장한 본문'), element('p', '', article.body));
         item.append(snapshot);
       }
       list.append(item);
     }
   }
 
-  const listeners = new AbortController();
-  document.addEventListener(savedArticlesChanged, render, { signal: listeners.signal });
-  window.addEventListener('online', render, { signal: listeners.signal });
-  window.addEventListener('offline', render, { signal: listeners.signal });
-  window.addEventListener('mallin:before-pjax-swap', () => listeners.abort(), {
-    once: true,
-    signal: listeners.signal,
+  // The old device-only downloads remain available through the explicit offline route.
+  if (new URLSearchParams(location.search).has('offline')) {
+    heading.textContent = '이전에 오프라인에 저장한 글';
+    document.title = `${heading.textContent} | 말린오이닷컴`;
+    const renderLegacy = () => render(getLegacyArticles(), removeLegacyArticle, { showSnapshot: true });
+    document.addEventListener(savedArticlesChanged, renderLegacy, { signal: listeners.signal });
+    renderLegacy();
+    return;
+  }
+
+  if (legacy) legacy.hidden = !getLegacyArticles().length;
+  status.textContent = '저장한 게시글을 불러오는 중이야.';
+
+  void Promise.all([
+    import('./auth-store.js'),
+    import('./post-bookmarks.js'),
+  ]).then(([auth, bookmarks]) => {
+    if (!active()) return;
+    let generation = 0;
+    let userId = null;
+
+    login?.addEventListener('click', () => void auth.requireLogin(), { signal: listeners.signal });
+
+    async function refresh({ clear = false } = {}) {
+      const current = ++generation;
+      if (clear) {
+        userId = null;
+        list.replaceChildren();
+        list.hidden = true;
+        empty.hidden = true;
+        if (login) login.hidden = true;
+        status.textContent = '저장한 게시글을 불러오는 중이야.';
+      }
+      const isCurrent = () => active() && generation === current;
+      try {
+        const user = await auth.getCurrentUser();
+        if (!isCurrent()) return;
+        if (!user) {
+          userId = null;
+          list.replaceChildren();
+          list.hidden = true;
+          empty.hidden = true;
+          const anonymous = auth.getAuthStatus() === 'anonymous';
+          if (login) login.hidden = !anonymous;
+          status.textContent = anonymous
+            ? '로그인하면 저장한 게시글을 확인할 수 있어.'
+            : '로그인 정보를 확인하지 못했어. 잠시 후 다시 시도해줘.';
+          return;
+        }
+        userId = user.id;
+        if (login) login.hidden = true;
+        const articles = await bookmarks.loadPostBookmarks(user.id);
+        if (!isCurrent()) return;
+        render(articles, (id) => bookmarks.removePostBookmark(user.id, id));
+        status.textContent = '';
+      } catch (error) {
+        if (!isCurrent()) return;
+        console.warn('[saved-articles] bookmark list failed:', error);
+        status.textContent = '저장한 게시글을 불러오지 못했어. 다시 시도해줘.';
+      }
+    }
+
+    window.addEventListener('auth-changed', () => void refresh({ clear: true }), { signal: listeners.signal });
+    window.addEventListener('online', () => void refresh({ clear: true }), { signal: listeners.signal });
+    document.addEventListener(bookmarks.postBookmarksChanged, (event) => {
+      if (event.detail?.userId === userId) void refresh();
+    }, { signal: listeners.signal });
+    void refresh({ clear: true });
+  }).catch((error) => {
+    if (!active()) return;
+    console.warn('[saved-articles] bookmark initialization failed:', error);
+    status.textContent = '저장한 게시글을 불러오지 못했어. 인터넷 연결 후 다시 시도해줘.';
   });
-  render();
 }
 
 initSavedArticlesPage();
