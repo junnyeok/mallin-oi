@@ -1959,7 +1959,7 @@
   }
 }
 
-/* First-frame feedback overlays the video without intercepting native playback controls. */
+/* First-frame feedback remains visible until the native player can start playback. */
 .post-video-preview {
   position: relative;
   width: fit-content;
@@ -1975,6 +1975,71 @@
 .post-video-preview[data-preview-state="loading"] video,
 .post-video-preview[data-preview-state="error"] video {
   background: var(--color-surface-muted);
+}
+
+.post-video-preview[data-poster-visible="true"] video {
+  visibility: hidden;
+}
+
+.post-video-preview__poster {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: #fff;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.post-video-preview__poster[hidden] {
+  display: none;
+}
+
+.post-video-preview__poster:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.post-video-preview .post-video-preview__poster .post-video-preview__poster-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.post-video-preview__play-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 42%);
+  pointer-events: none;
+}
+
+.post-video-preview__play-icon::before {
+  content: '';
+  display: block;
+  margin-left: 4px;
+  border-top: 11px solid transparent;
+  border-bottom: 11px solid transparent;
+  border-left: 18px solid #fff;
 }
 
 .post-video-preview__status {

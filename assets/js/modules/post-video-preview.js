@@ -20,7 +20,7 @@ export function publicVideoSourceUrl(source) {
 function preparePosterImage(source) {
   return new Promise((resolve, reject) => {
     const image = new Image();
-    image.onload = resolve;
+    image.onload = () => resolve(image);
     image.onerror = reject;
     image.src = source;
   });
@@ -42,8 +42,16 @@ function bindVideo(video, signal, getStoredPoster) {
   retry.textContent = '다시 시도';
   retry.hidden = true;
   status.append(message, retry);
+  const posterButton = document.createElement('button');
+  posterButton.type = 'button';
+  posterButton.className = 'post-video-preview__poster';
+  posterButton.setAttribute('aria-label', '영상 재생');
+  posterButton.hidden = true;
+  const playIcon = document.createElement('span');
+  playIcon.className = 'post-video-preview__play-icon';
+  playIcon.setAttribute('aria-hidden', 'true');
   video.replaceWith(wrapper);
-  wrapper.append(video, status);
+  wrapper.append(video, posterButton, status);
 
   const sourceElements = [...video.querySelectorAll('source[data-post-video-src]')];
   const source = video.dataset.postVideoSrc || sourceElements[0]?.dataset.postVideoSrc || '';
@@ -52,6 +60,8 @@ function bindVideo(video, signal, getStoredPoster) {
   const hasPoster = Boolean(inlinePoster || storedSource);
   let posterAttempt = 0;
   let mediaReady = false;
+  let playbackStarted = false;
+  const videoTabIndex = video.getAttribute('tabindex');
   const active = () => !signal.aborted && wrapper.isConnected;
 
   function setState(state, text = LOADING_MESSAGE) {
@@ -69,8 +79,31 @@ function bindVideo(video, signal, getStoredPoster) {
     setState('ready');
   }
 
+  function showPoster(image) {
+    image.className = 'post-video-preview__poster-image';
+    image.alt = '';
+    image.draggable = false;
+    posterButton.replaceChildren(image, playIcon);
+    posterButton.disabled = false;
+    posterButton.hidden = false;
+    wrapper.dataset.posterVisible = 'true';
+    video.tabIndex = -1;
+  }
+
+  function hidePoster() {
+    const hadFocus = document.activeElement === posterButton;
+    posterButton.hidden = true;
+    delete wrapper.dataset.posterVisible;
+    if (videoTabIndex === null) video.removeAttribute('tabindex');
+    else video.setAttribute('tabindex', videoTabIndex);
+    if (hadFocus && !video.error) video.focus({ preventScroll: true });
+  }
+
   function showError() {
+    posterAttempt += 1;
     mediaReady = false;
+    playbackStarted = false;
+    hidePoster();
     setState('error', ERROR_MESSAGE);
   }
 
@@ -79,13 +112,15 @@ function bindVideo(video, signal, getStoredPoster) {
     if (!hasPoster) return;
     try {
       const poster = inlinePoster || await getStoredPoster(storedSource);
-      if (!active() || attempt !== posterAttempt || mediaReady) return;
+      if (!active() || attempt !== posterAttempt || playbackStarted || video.error) return;
       if (!isVideoPosterDataUrl(poster)) throw new Error('Poster unavailable');
-      // An embedded JPEG can be drawn independently of the video's range requests.
+      // Keep the decoded JPEG visible independently of the native media layer.
+      // WebKit can defer drawing its own poster even after the JPEG has loaded.
       video.poster = poster;
-      await preparePosterImage(poster);
-      if (!active() || attempt !== posterAttempt || mediaReady) return;
-      if (!video.error) setState('ready');
+      const image = await preparePosterImage(poster);
+      if (!active() || attempt !== posterAttempt || playbackStarted || video.error) return;
+      showPoster(image);
+      setState('ready');
     } catch {
       // A missing or invalid thumbnail must never prevent the actual video loading.
       if (active() && attempt === posterAttempt && !mediaReady && !video.error) {
@@ -95,16 +130,37 @@ function bindVideo(video, signal, getStoredPoster) {
     }
   }
 
-  ['loadeddata', 'seeked', 'canplay', 'playing'].forEach((event) => {
+  ['loadeddata', 'seeked', 'canplay'].forEach((event) => {
     video.addEventListener(event, updateVideoState, { signal });
   });
+  video.addEventListener('play', () => { playbackStarted = true; }, { signal });
+  video.addEventListener('playing', () => {
+    playbackStarted = true;
+    hidePoster();
+    updateVideoState();
+  }, { signal });
   video.addEventListener('error', showError, { signal });
+  posterButton.addEventListener('click', async () => {
+    posterButton.disabled = true;
+    playbackStarted = true;
+    try {
+      // Reveal the native player on the user's play gesture while the poster
+      // remains over it until a frame is playing.
+      wrapper.dataset.posterVisible = 'starting';
+      await video.play();
+    } catch {
+      if (!active() || video.error) return;
+      hidePoster();
+      if (!mediaReady) setState('loading');
+    }
+  }, { signal });
   retry.addEventListener('click', () => {
     setState('loading');
     mediaReady = false;
+    playbackStarted = false;
     video.preload = inlinePoster ? 'metadata' : 'auto';
-    void preparePoster();
     video.load();
+    void preparePoster();
   }, { signal });
   signal.addEventListener('abort', () => {
     video.pause();
