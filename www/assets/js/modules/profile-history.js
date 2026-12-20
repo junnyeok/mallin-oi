@@ -553,10 +553,13 @@ function bindSelectionEvents(containerEl, selectedKeys, updateSelectionUi) {
     });
 }
 
-export async function initProfileHistory() {
+export async function initProfileHistory({ isNavigationCurrent = () => true } = {}) {
   if (document.body?.dataset?.page !== 'profile-history') return;
+  const pageRoot = document.querySelector('main');
+  const isCurrent = () => pageRoot?.isConnected && isNavigationCurrent();
 
   const currentUser = await getCurrentUser();
+  if (!isCurrent()) return;
 
   if (!currentUser) {
     window.location.href = loginHref();
@@ -681,6 +684,7 @@ export async function initProfileHistory() {
   }
 
   function renderAll() {
+    if (!isCurrent()) return;
     const {
       selectedDate,
       keyword,
@@ -792,18 +796,21 @@ export async function initProfileHistory() {
       selectedKeys.clear();
       resetAllPages();
       await reloadHistory();
+      if (!isCurrent()) return;
       renderAll();
       alert('선택한 항목을 삭제했어.');
     } catch (error) {
       console.error('[profile-history] delete failed:', error);
-      alert('삭제 중 오류가 발생했어. 잠시 후 다시 시도해줘.');
+      if (isCurrent()) alert('삭제 중 오류가 발생했어. 잠시 후 다시 시도해줘.');
     }
   }
 
   try {
     await reloadHistory();
+    if (!isCurrent()) return;
     renderAll();
   } catch (error) {
+    if (!isCurrent()) return;
     console.error('[profile-history] load failed:', error);
 
     if (resultEl) {

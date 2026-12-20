@@ -1,10 +1,13 @@
 // assets/js/modules/refresh-control.js
 
+import { fetchLatestSiteVersion } from './site-version.js';
+
 const INDICATOR_ID = 'pullRefreshIndicator';
 const STYLE_ID = 'refreshControlStylesheet';
 const REFRESH_PARAM = '_updated';
 const PULL_THRESHOLD = 76;
 const PULL_MAX = 104;
+const VERSION_CHECK_TIMEOUT_MS = 3000;
 
 let clickBound = false;
 let touchBound = false;
@@ -47,16 +50,74 @@ function getRefreshToken(currentValue = '') {
   return `${date}-${String(Date.now()).slice(-6)}`;
 }
 
-export function getRefreshUrl() {
+export function getRefreshUrl(latestVersion = '') {
   const url = new URL(window.location.href);
   const currentValue = url.searchParams.get(REFRESH_PARAM) || '';
 
-  url.searchParams.set(REFRESH_PARAM, getRefreshToken(currentValue));
+  url.searchParams.set(REFRESH_PARAM, latestVersion || getRefreshToken(currentValue));
   return url.toString();
 }
 
-export function refreshCurrentPage() {
-  window.location.assign(getRefreshUrl());
+async function checkRefreshVersion() {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), VERSION_CHECK_TIMEOUT_MS);
+  try {
+    return await fetchLatestSiteVersion(controller.signal);
+  } catch {
+    return '';
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+export async function refreshCurrentPage({ fromPull = false } = {}) {
+  if (refreshing) return;
+  refreshing = true;
+  if (fromPull) {
+    document.documentElement.classList.add('is-pull-refreshing');
+    setIndicatorState('refreshing', PULL_THRESHOLD);
+  }
+
+  let failed = false;
+  try {
+    const navigate = window.__mallinNavigate;
+    const pageUrl = window.location.href;
+    // The calendar app and account forms have their own document initialization.
+    if (typeof navigate !== 'function' || window.location.pathname.includes('/account/') ||
+        document.body?.dataset.page === 'write') {
+      window.location.assign(getRefreshUrl());
+      return;
+    }
+
+    const latestVersion = await checkRefreshVersion();
+    if (window.location.href !== pageUrl) return;
+    const currentVersion = String(window.__SITE_VERSION__ || '').trim();
+    if (latestVersion && currentVersion && latestVersion !== currentVersion) {
+      // A new site release needs to load its new scripts; ordinary refreshes keep the audio alive.
+      window.location.assign(getRefreshUrl(latestVersion));
+      return;
+    }
+
+    const result = await navigate(pageUrl, {
+      replace: true,
+      scrollToTop: false,
+      preserveHash: true,
+      softRefresh: true,
+    });
+    failed = result === false;
+  } catch (error) {
+    console.warn('[refresh-control] refresh failed:', error);
+    failed = true;
+  } finally {
+    refreshing = false;
+    resetPull();
+    if (failed) {
+      setIndicatorState('error', PULL_THRESHOLD);
+      window.setTimeout(() => {
+        if (!refreshing && !pulling) setIndicatorState('idle', 0);
+      }, 1600);
+    }
+  }
 }
 
 function ensureIndicator() {
@@ -89,7 +150,9 @@ function setIndicatorState(state, distance = 0) {
 
   if (!text) return;
 
-  if (state === 'refreshing') {
+  if (state === 'error') {
+    text.textContent = '새로고침하지 못했어. 다시 시도해줘.';
+  } else if (state === 'refreshing') {
     text.textContent = '새로고침 중';
   } else if (state === 'ready') {
     text.textContent = '놓으면 새로고침';
@@ -242,14 +305,8 @@ function handleTouchEnd() {
     return;
   }
 
-  refreshing = true;
   pulling = false;
-  document.documentElement.classList.add('is-pull-refreshing');
-  setIndicatorState('refreshing', PULL_THRESHOLD);
-
-  window.setTimeout(() => {
-    refreshCurrentPage();
-  }, 120);
+  void refreshCurrentPage({ fromPull: true });
 }
 
 function handleTouchCancel() {
@@ -265,7 +322,7 @@ function bindRefreshButtons() {
     if (!button) return;
 
     event.preventDefault();
-    refreshCurrentPage();
+    void refreshCurrentPage();
   });
 }
 

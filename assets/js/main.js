@@ -207,7 +207,7 @@ async function initPageModules({ homeStoreStarted = false, isNavigationCurrent =
         { isNavigationCurrent },
       );
     case 'profile-history':
-      return init('./modules/profile-history.js', 'initProfileHistory');
+      return init('./modules/profile-history.js', 'initProfileHistory', undefined, { isNavigationCurrent });
     case 'store':
     case 'store-item':
       return init('./modules/store.js', 'initStore');
@@ -254,7 +254,7 @@ async function initWebsiteFeatures(layoutReady, authStore) {
     const { initPjaxRouter } = await loadModule('./modules/pjax-router.js');
     initPjaxRouter({
       mainSelector: 'main',
-      onAfterSwap: async ({ main, isCurrent }) => {
+      onAfterSwap: async ({ main, isCurrent, softRefresh }) => {
         const isNavigationCurrent = () => main.isConnected && isCurrent();
         if (refreshAssets) {
           const version = await versionReady;
@@ -269,6 +269,10 @@ async function initWebsiteFeatures(layoutReady, authStore) {
         await layout?.refreshLayoutState();
         if (!isNavigationCurrent()) return;
         void runSafe('header authentication', authStore.updateAuthUI);
+        if (softRefresh) {
+          void initFeature('./modules/site-stats.js', 'refreshSiteStats');
+          void initFeature('./modules/notifications.js', 'refreshNotifications');
+        }
         const pageReady = loginReady ?? initPageModules(options);
         void initFeature('./modules/refresh-control.js', 'initRefreshControls');
         void initFeature('./modules/service-menu.js', 'initServiceMenu');

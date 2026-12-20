@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import vm from 'node:vm';
+
+const refreshSource = (await readFile('assets/js/modules/refresh-control.js', 'utf8'))
+  .replace(/^import[^\n]+\n/m, '')
+  .replace(/^export /gm, '');
+const pickleSource = (await readFile('assets/js/modules/pickle-status.js', 'utf8')).replace(/^export /gm, '');
+
+function refreshHarness({ latest = async () => 'current', page = 'profile-history', router = true, navigate = async () => true } = {}) {
+  const navigations = [];
+  const assignments = [];
+  const timers = new Map();
+  let timerId = 0;
+  const location = new URL(`https://mallin-oi.com/${page}.html?tab=pickle#history`);
+  location.assign = href => assignments.push(href);
+  const textNode = { textContent: '' };
+  const attributes = new Map();
+  const classes = new Set();
+  const indicator = {
+    classList: { toggle() {} },
+    style: { setProperty() {} },
+    querySelector: () => textNode,
+    setAttribute: (name, value) => attributes.set(name, value),
+  };
+  const window = {
+    location, __SITE_VERSION__: 'current',
+    __mallinNavigate: router ? async (href, options) => {
+      navigations.push({ href, ...options });
+      return navigate();
+    } : undefined,
+    setTimeout: callback => { timers.set(++timerId, callback); return timerId; },
+    clearTimeout: id => timers.delete(id),
+  };
+  const document = {
+    body: { dataset: { page } },
+    documentElement: { classList: {
+      add: name => classes.add(name),
+      remove: name => classes.delete(name),
+    } },
+    getElementById: () => indicator,
+  };
+  const context = vm.createContext({ window, document, URL, AbortController, Date, console, fetchLatestSiteVersion: latest });
+  vm.runInContext(refreshSource, context);
+  return { refresh: context.refreshCurrentPage, navigations, assignments, attributes, textNode, classes, location };
+}
+
+test('피클 팝업의 내역 링크가 팝업을 닫고 PJAX로 전파된다', () => {
+  const handlers = {};
+  const windowHandlers = {};
+  const panel = { hidden: false, addEventListener: (name, fn) => { handlers[name] = fn; } };
+  const button = { setAttribute: (name, value) => { button[name] = value; } };
+  const elements = { picklePanel: panel, pickleBtn: button, pickleMenu: {} };
+  const context = vm.createContext({
+    document: { getElementById: id => elements[id], addEventListener() {} },
+    window: { addEventListener: (name, fn) => { windowHandlers[name] = fn; } },
+  });
+  vm.runInContext(pickleSource, context);
+  context.bindGlobalPanelEvents();
+  let stopped = false;
+  handlers.click({ target: { closest: selector => selector === 'a[href]' ? {} : null }, stopPropagation: () => { stopped = true; } });
+  assert.equal(stopped, false);
+  assert.equal(panel.hidden, true);
+  assert.equal(button['aria-expanded'], 'false');
+  panel.hidden = false;
+  windowHandlers['mallin:before-pjax-swap']();
+  assert.equal(panel.hidden, true);
+});
+
+test('사이트 일반 새로고침과 당겨서 새로고침은 BGM을 가진 같은 문서에서 본문만 갱신한다', async () => {
+  const h = refreshHarness();
+  await h.refresh();
+  await h.refresh({ fromPull: true });
+  assert.deepEqual(h.navigations, Array(2).fill({
+    href: h.location.href, replace: true, scrollToTop: false, preserveHash: true, softRefresh: true,
+  }));
+  assert.deepEqual(h.assignments, []);
+  assert.equal(h.attributes.get('aria-hidden'), 'true');
+  assert.equal(h.classes.has('is-pull-refreshing'), false);
+});
+
+test('실제 새 사이트 버전이 출시되면 기존 버전 갱신 경로를 사용한다', async () => {
+  const h = refreshHarness({ latest: async () => 'new-version' });
+  await h.refresh();
+  assert.deepEqual(h.navigations, []);
+  assert.equal(h.assignments.length, 1);
+  const url = new URL(h.assignments[0]);
+  assert.equal(url.searchParams.get('_updated'), 'new-version');
+  assert.equal(url.searchParams.get('tab'), 'pickle');
+  assert.equal(url.hash, '#history');
+});
+
+test('라우터가 없는 앱은 기존 새로고침 동작을 유지한다', async () => {
+  const h = refreshHarness({ router: false });
+  await h.refresh();
+  assert.equal(h.navigations.length, 0);
+  assert.equal(h.assignments.length, 1);
+  assert.equal(new URL(h.assignments[0]).searchParams.get('_updated'), 'current');
+});
+
+test('일시적인 새로고침 실패에도 문서 재로드 없이 다시 시도할 수 있다', async () => {
+  let succeeds = false;
+  const h = refreshHarness({ latest: async () => { throw new Error('offline'); }, navigate: async () => succeeds });
+  await h.refresh({ fromPull: true });
+  assert.equal(h.textNode.textContent, '새로고침하지 못했어. 다시 시도해줘.');
+  assert.equal(h.classes.has('is-pull-refreshing'), false);
+  succeeds = true;
+  await h.refresh();
+  assert.equal(h.navigations.length, 2);
+  assert.deepEqual(h.assignments, []);
+  assert.equal(h.attributes.get('aria-hidden'), 'true');
+});
+
+test('피클 내역 초기화 중에 뒤로 이동하면 늦은 로그인 응답이 새 페이지를 바꾸지 않는다', async () => {
+  const source = await readFile('assets/js/modules/profile-history.js', 'utf8');
+  const init = source.slice(source.indexOf('export async function initProfileHistory(')).replace(/^export /m, '');
+  let resolveUser;
+  let navigations = 0;
+  const root = { isConnected: true };
+  const context = vm.createContext({
+    document: { body: { dataset: { page: 'profile-history' } }, querySelector: () => root },
+    getCurrentUser: () => new Promise(resolve => { resolveUser = resolve; }),
+    loginHref: () => '/login.html',
+    window: { location: { set href(_) { navigations++; } } },
+  });
+  vm.runInContext(init, context);
+  const pending = context.initProfileHistory();
+  root.isConnected = false;
+  resolveUser(null);
+  await pending;
+  assert.equal(navigations, 0);
+});

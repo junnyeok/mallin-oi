@@ -152,8 +152,10 @@ function bindGlobalPanelEvents() {
   });
 
   panel?.addEventListener('click', (event) => {
-    event.stopPropagation();
+    if (event.target.closest?.('a[href]')) closePicklePanel();
   });
+
+  window.addEventListener('mallin:before-pjax-swap', closePicklePanel);
 
   document.addEventListener('click', (event) => {
     if (!panel || panel.hidden) return;

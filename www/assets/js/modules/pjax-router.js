@@ -3,7 +3,7 @@
 const DEFAULT_MAIN_SELECTOR = 'main';
 const LOADING_CLASS = 'is-pjax-loading';
 // These initializers can redirect after a request even when their old page is gone.
-const HISTORY_RELOAD_DURING_INIT = new Set(['write', 'profile-history', 'calendar-groups']);
+const HISTORY_RELOAD_DURING_INIT = new Set(['write', 'calendar-groups']);
 
 function isModifiedEvent(event) {
   return (
@@ -262,6 +262,7 @@ export async function initPjaxRouter({
       replace = false,
       scrollToTop = true,
       preserveHash = false,
+      softRefresh = false,
     } = options;
 
     const nextUrl = new URL(rawUrl, window.location.href);
@@ -278,6 +279,7 @@ export async function initPjaxRouter({
     if (!window.dispatchEvent(beforeNavigateEvent)) return;
 
     if (!isPjaxAllowedUrl(nextUrl)) {
+      if (softRefresh) return false;
       window.location.href = nextUrl.toString();
       return;
     }
@@ -303,6 +305,7 @@ export async function initPjaxRouter({
       const nextMain = getNextMain(nextDoc, mainSelector);
 
       if (!currentMain || !nextMain) {
+        if (softRefresh) throw new Error('Refresh content unavailable');
         window.location.href = nextUrl.toString();
         return;
       }
@@ -348,10 +351,13 @@ export async function initPjaxRouter({
         doc: nextDoc,
         main: nextMain,
         isCurrent,
+        softRefresh,
       });
+      return true;
     } catch (error) {
       if (!isCurrent()) return;
       console.error('[pjax] navigation failed:', error);
+      if (softRefresh) return false;
       window.location.href = nextUrl.toString();
     } finally {
       if (isCurrent()) {

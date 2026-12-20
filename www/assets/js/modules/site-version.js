@@ -90,6 +90,13 @@ export function withAssetVersion(path = '') {
 }
 
 const versionManifest = new URL('../../version.json?check', import.meta.url);
+
+export async function fetchLatestSiteVersion(signal) {
+  const response = await fetch(versionManifest, { cache: 'no-store', signal });
+  if (!response.ok) return '';
+  const { siteVersion } = await response.json();
+  return typeof siteVersion === 'string' ? siteVersion.trim() : '';
+}
 const updateInterval = 60_000;
 let updatesInitialized = false;
 
@@ -151,11 +158,8 @@ export function initSiteAutoUpdates() {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
     try {
-      const response = await fetch(versionManifest, { cache: 'no-store', signal: controller.signal });
-      if (!response.ok) return;
-      const { siteVersion } = await response.json();
-      if (typeof siteVersion !== 'string' || !siteVersion.trim()) return;
-      const latest = siteVersion.trim();
+      const latest = await fetchLatestSiteVersion(controller.signal);
+      if (!latest) return;
       if (latest === SITE_VERSION || document.hidden || hasPendingEdits() || hasEditedFields()) return;
 
       const url = new URL(window.location.href);
