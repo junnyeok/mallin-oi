@@ -11,6 +11,7 @@ import { attachWriteEmoticonAnchor } from './write-emoticon-anchor.js';
 import { bindInlineEmoticonDeletion, placeCaretAfterEmoticon, stripEmoticonCaretMarkers } from './editor-emoticon.js';
 import { playPickleBurst } from './pickle-burst.js';
 import { captureVideoPoster, isVideoPosterDataUrl } from './video-upload-poster.js';
+import { bindWriteMediaLifecycle, cloneWriteEditorContent, getWriteEditorHtml } from './write-media-lifecycle.js';
 
 const ALLOWED_CATEGORIES = new Set(['study', 'work', 'event', 'career']);
 const STORAGE_BUCKET = 'post-assets';
@@ -84,7 +85,7 @@ function createWriteLeaveGuard(form) {
         }
         return element.value;
       }),
-      editor: editor?.innerHTML || '',
+      editor: getWriteEditorHtml(editor),
       attachments: attachmentState.map((item) => [
         item.id,
         item.type,
@@ -1271,7 +1272,7 @@ function syncBodyFromEditor(options = {}) {
   }
 
   const isEmpty = updateEditorEmptyState(editor);
-  const html = isEmpty ? '' : stripEmoticonCaretMarkers(editor.innerHTML).trim();
+  const html = isEmpty ? '' : stripEmoticonCaretMarkers(getWriteEditorHtml(editor)).trim();
 
   bodyField.value = html;
   return bodyField.value;
@@ -2923,6 +2924,7 @@ export async function initWrite() {
   const editPostId = getEditPostId();
   const editor = getBodyEditor();
   const leaveGuard = createWriteLeaveGuard(form);
+  bindWriteMediaLifecycle(editor);
 
   attachmentState = [];
   removedStoragePaths = new Set();
@@ -3034,7 +3036,7 @@ export async function initWrite() {
     const uploadedStoragePaths = [];
     const items = [...attachmentState];
     const removedPaths = [...removedStoragePaths];
-    const bodySnapshot = editor.cloneNode(true);
+    const bodySnapshot = cloneWriteEditorContent(editor);
     if (isPrivateEl) isPrivateEl.disabled = true;
 
     if (note) {

@@ -54,6 +54,7 @@ function createHarness({ guarded = false, answer = true } = {}) {
     window, document, URL,
     $: selector => selector === '#bodyEditor' ? editor : null,
     attachmentState: [], removedStoragePaths: new Set(),
+    getWriteEditorHtml: element => element?.innerHTML || '',
     WRITE_LEAVE_MESSAGE: '글이 삭제됩니다. 이동하시겠습니까?', WRITE_HISTORY_GUARD_KEY: '__mallinWriteGuard',
     MutationObserver: class { constructor(fn) { observer = fn; } observe() {} disconnect() {} },
     setTimeout: fn => tasks.push(fn),
