@@ -51,7 +51,7 @@ test('모바일 키보드로 보이는 영역이 이동하면 선택창 전체�
 test('본문 하단 커서에서 선택창을 열어도 높이가 유지된다', () => {
  for (const caretBottom of [554, 900]) {
   const result = getPickerGeometry({editorTop:80,editorBottom:560,caretTop:530,caretBottom,viewportTop:0,viewportBottom:600});
-  assert.equal(result.buttonTop,516);
+  assert.equal(result.buttonTop,508);
   assert.equal(result.panelTop,232);
   assert.equal(result.panelHeight,320);
  }
@@ -79,7 +79,7 @@ test('본문 하단이 화면 중간에 보일 때도 선택창은 업로드 칸
   assert.equal(result.panelHeight,224);
   assert.equal(result.panelVisible,true);
   assert.ok(result.panelTop + result.panelHeight <= 232);
-  assert.ok(result.buttonTop + 44 <= 240);
+  assert.ok(result.buttonTop + 44 <= 232);
 });
 
 test('본문이 거의 가려지면 선택창의 위치를 유지한 채 보이기만 잠시 중단한다', () => {

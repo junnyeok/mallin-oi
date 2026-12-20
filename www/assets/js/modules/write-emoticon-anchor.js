@@ -8,7 +8,7 @@ export function getPickerGeometry({
   const bottom = Math.min(editorBottom - 8, viewportBottom - 8);
   const panelHeight = Math.max(0, Math.min(320, bottom - top));
   const caretVisible = caretTop >= editorTop && caretTop < editorBottom;
-  const buttonTop = caretVisible ? Math.min(caretTop, Math.max(editorTop, editorBottom - 44)) : caretTop;
+  const buttonTop = caretVisible ? Math.min(caretTop, Math.max(editorTop, editorBottom - 52)) : caretTop;
   const anchor = Math.min(editorBottom, Math.max(editorTop, caretTop));
   const preferredTop = Math.max(anchor + 50, Math.min(editorBottom, caretBottom) + 8);
   const panelTop = Math.max(top, Math.min(preferredTop, bottom - panelHeight));
