@@ -508,8 +508,7 @@ body[data-page='post'] .logo #siteLogoImg {
   color: var(--color-text-sub);
 }
 
-.bgm-panel__quick-link,
-.pickle-panel__quick-link {
+.bgm-panel__quick-link {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -530,8 +529,7 @@ body[data-page='post'] .logo #siteLogoImg {
     border-color 0.18s ease;
 }
 
-.bgm-panel__quick-link:hover,
-.pickle-panel__quick-link:hover {
+.bgm-panel__quick-link:hover {
   transform: translateY(-1px);
   border-color: #8bc34a;
   background: #f8fff0;
@@ -543,8 +541,7 @@ body[data-page='post'] .logo #siteLogoImg {
 }
 
 @media (max-width: 700px) {
-  .bgm-panel__quick-link,
-  .pickle-panel__quick-link {
+  .bgm-panel__quick-link {
     min-height: 44px;
     font-size: 13px;
   }
@@ -1212,31 +1209,51 @@ body:is(.theme-study, .theme-work, .theme-event, .theme-career) .site-stats__ite
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 14px 14px 10px;
-  border-bottom: 1px solid var(--color-border);
+  gap: var(--space-8);
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--color-divider);
 }
 
 .pickle-panel__title {
   font-size: 15px;
   font-weight: 800;
+  white-space: nowrap;
 }
 
-.pickle-panel__close {
+.pickle-panel__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.pickle-panel__close,
+.pickle-panel__quick-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 11px;
   border: 1px solid var(--color-border);
-  background: #fff;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
   color: var(--color-text);
-  border-radius: 999px;
-  padding: 6px 10px;
-  font: inherit;
   font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+.pickle-panel__quick-link {
+  border-color: var(--theme-home);
+  background: #eef6df;
+  color: #426317;
 }
 
 .pickle-panel__body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-12);
+  gap: var(--space-8);
   min-height: 0;
   padding: 14px;
   overflow-y: auto;
@@ -1249,63 +1266,99 @@ body:is(.theme-study, .theme-work, .theme-event, .theme-career) .site-stats__ite
 
 .pickle-balance-card {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 14px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-btn);
-  background: rgba(170, 208, 94, 0.14);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: 18px 16px;
+  border: 1px solid #c8df9c;
+  border-radius: var(--radius-card);
+  background: linear-gradient(130deg, #f4f9e8, #eaffac);
+}
+
+.pickle-balance-card__content {
+  min-width: 0;
 }
 
 .pickle-balance-card__label {
   font-size: 12px;
-  color: var(--color-text-sub);
+  font-weight: 700;
+  color: #586747;
+}
+
+.pickle-balance-card__amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  color: #426317;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .pickle-balance-card__value {
-  font-size: 20px;
+  font-size: 30px;
   font-weight: 800;
-  color: var(--color-text);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
-.pickle-status-list {
+.pickle-balance-card__icon {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 10px;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border: 1px solid #d4e7b0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 65%);
+  font-size: 30px;
 }
 
-.pickle-status-item {
+.pickle-overview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-8);
+}
+
+.pickle-overview__item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 11px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-btn);
+  font-size: 12px;
+  color: var(--color-text-sub);
+}
+
+.pickle-overview__item strong {
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.pickle-overview__earned { color: #426317; }
+.pickle-overview__spent { color: var(--color-danger); }
+
+.pickle-panel__store-link {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
+  gap: var(--space-8);
+  min-height: 44px;
+  padding: 10px 12px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-btn);
-  background: #fff;
-}
-
-.pickle-status-item__label {
-  font-size: 13px;
-  color: var(--color-text-sub);
-}
-
-.pickle-status-item__value {
-  font-size: 13px;
-  font-weight: 800;
   color: var(--color-text);
-  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 700;
 }
 
-.pickle-panel__guide {
-  margin: 0;
-  padding: var(--space-12);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-btn);
-  background: rgba(170, 208, 94, 0.14);
-  color: var(--color-text-sub);
-  font-size: 12px;
-  line-height: 1.65;
+.pickle-panel__store-link:hover,
+.pickle-panel__quick-link:hover {
+  border-color: #92b64a;
+  background: #f4f9e8;
 }
 
 @media (max-width: 700px) {

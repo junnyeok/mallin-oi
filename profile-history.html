@@ -41,148 +41,128 @@
     <link rel="stylesheet" href="./assets/css/components/update-banner.css" />
     <link rel="stylesheet" href="./assets/css/main/profile-history-main.css" />
   </head>
-  <body data-page="profile-history">
+  <body class="theme-home" data-page="profile-history">
     <div class="page">
       <div data-include="header"></div>
 
       <main class="history-main">
         <div class="history-card">
-          <section class="history-hero">
-            <p class="history-hero__eyebrow">내프로필</p>
+          <section class="history-hero" aria-labelledby="historyTitle">
             <div class="history-hero__top">
               <div>
-                <h1 class="history-hero__title">내역페이지</h1>
-                <p class="history-hero__desc">
-                  날짜를 검색해서 피클 내역, 내가 쓴 글, 내가 쓴 댓글/답글을
-                  확인할 수 있어.
-                </p>
+                <a class="history-hero__profile-link" href="./profile.html">내 프로필 <span aria-hidden="true">↗</span></a>
+                <h1 class="history-hero__title" id="historyTitle">내 활동 내역</h1>
+                <p class="history-hero__desc">피클 적립·사용 내역과 내가 남긴 글, 댓글을 확인해.</p>
+              </div>
+              <a class="history-hero__store-link" href="./store.html"><span aria-hidden="true">🛍️</span> 상점 가기 <span aria-hidden="true">↗</span></a>
+            </div>
+            <div class="history-wallet" aria-label="피클 현황">
+              <div class="history-wallet__balance">
+                <div>
+                  <span class="history-wallet__label">보유 피클</span>
+                  <div class="history-wallet__amount">
+                    <strong id="historyPickleBalance">—</strong><span>피클</span>
+                  </div>
+                </div>
+                <span class="history-wallet__icon" aria-hidden="true">🥒</span>
+              </div>
+              <div class="history-wallet__activity">
+                <div class="history-wallet__stat">
+                  <span class="history-wallet__label">오늘 적립</span>
+                  <strong class="history-wallet__earned" id="historyPickleEarned">—</strong>
+                </div>
+                <div class="history-wallet__stat">
+                  <span class="history-wallet__label">오늘 사용</span>
+                  <strong class="history-wallet__spent" id="historyPickleSpent">—</strong>
+                </div>
               </div>
             </div>
           </section>
 
-          <section class="history-search">
+          <section class="history-tabs" aria-label="내역 구분">
+            <button type="button" class="history-tab is-active" data-history-tab="all" aria-pressed="true">전체</button>
+            <button type="button" class="history-tab" data-history-tab="pickle" aria-pressed="false">피클 내역</button>
+            <button type="button" class="history-tab" data-history-tab="post" aria-pressed="false" aria-label="내가 쓴 글">작성 글</button>
+            <button type="button" class="history-tab" data-history-tab="comment" aria-pressed="false" aria-label="내가 쓴 댓글과 답글">댓글·답글</button>
+          </section>
+
+          <section class="history-search" aria-label="내역 검색">
             <div class="history-search__row">
               <div class="history-search__field">
-                <label for="historyDate">날짜 검색</label>
+                <label for="historyDate">날짜</label>
                 <input type="date" id="historyDate" />
               </div>
-
               <div class="history-search__field history-search__field--keyword">
                 <label for="historyKeyword">검색어</label>
-                <input
-                  type="search"
-                  id="historyKeyword"
-                  placeholder="게시물 제목, 댓글/답글 검색"
-                  autocomplete="off"
-                />
+                <input type="search" id="historyKeyword" placeholder="피클 내역, 글, 댓글 검색" autocomplete="off" />
               </div>
-
               <div class="history-search__actions">
-                <button
-                  type="button"
-                  class="history-btn history-btn--primary"
-                  id="historySearchBtn"
-                >
-                  검색
-                </button>
-                <button type="button" class="history-btn" id="historyResetBtn">
-                  초기화
-                </button>
+                <button type="button" class="history-btn history-btn--primary" id="historySearchBtn">검색</button>
+                <button type="button" class="history-btn" id="historyResetBtn">초기화</button>
               </div>
             </div>
-
-            <p class="history-search__result" id="historySearchResult">
-              전체 내역을 보여주고 있어.
-            </p>
+            <p class="history-search__result" id="historySearchResult" aria-live="polite">전체 내역을 보여주고 있어.</p>
           </section>
 
-          <div class="history-tabs-wrap">
-            <section class="history-tabs" aria-label="내역 구분">
-              <button
-                type="button"
-                class="history-tab is-active"
-                data-history-tab="all"
-              >
-                전체
-              </button>
-              <button
-                type="button"
-                class="history-tab"
-                data-history-tab="pickle"
-              >
-                피클 내역
-              </button>
-              <button type="button" class="history-tab" data-history-tab="post">
-                내가 쓴 글
-              </button>
-              <button
-                type="button"
-                class="history-tab"
-                data-history-tab="comment"
-              >
-                내가 쓴 댓글/답글
-              </button>
-            </section>
-
-            <section class="history-delete-bar" id="historyDeleteBar">
-              <div class="history-delete-bar__info">
-                <strong>선택 삭제</strong>
-                <span id="historySelectedCount">0개 선택됨</span>
-              </div>
-
-              <div class="history-delete-bar__actions">
-                <button
-                  type="button"
-                  class="history-btn history-btn--danger"
-                  id="historyDeleteSelectedBtn"
-                  disabled
-                >
-                  선택 삭제
-                </button>
-              </div>
-            </section>
-          </div>
-
-          <section
-            class="history-section"
-            data-history-panel="post"
-            id="historyPostSection"
-          >
-            <div class="history-section__head">
-              <h2 class="history-section__title">내가 쓴 글</h2>
-              <span class="history-section__count" id="historyPostCount"
-                >0건</span
-              >
+          <section class="history-delete-bar" id="historyDeleteBar" hidden>
+            <div class="history-delete-bar__info">
+              <span id="historySelectedCount">0개 선택됨</span>
             </div>
-            <div id="historyPostList" class="history-list"></div>
-          </section>
-
-          <section
-            class="history-section"
-            data-history-panel="comment"
-            id="historyCommentSection"
-          >
-            <div class="history-section__head">
-              <h2 class="history-section__title">내가 쓴 댓글/답글</h2>
-              <span class="history-section__count" id="historyCommentCount"
-                >0건</span
-              >
+            <div class="history-delete-bar__actions">
+              <button type="button" class="history-btn history-btn--danger" id="historyDeleteSelectedBtn" disabled>선택 삭제</button>
             </div>
-            <div id="historyCommentList" class="history-list"></div>
           </section>
 
-          <section
-            class="history-section"
-            data-history-panel="pickle"
-            id="historyPickleSection"
-          >
+          <section class="history-section" data-history-panel="pickle" id="historyPickleSection">
             <div class="history-section__head">
               <h2 class="history-section__title">피클 내역</h2>
-              <span class="history-section__count" id="historyPickleCount"
-                >0건</span
-              >
+              <span class="history-section__count" id="historyPickleCount">0건</span>
             </div>
-            <div id="historyPickleList" class="history-list"></div>
+            <details class="history-reward-guide">
+              <summary>
+                <span><span class="history-reward-guide__icon" aria-hidden="true">🥒</span> 피클 적립 안내</span>
+              </summary>
+              <div class="history-reward-guide__body">
+                <div class="history-reward-row">
+                  <div><strong>출석 체크</strong><span>매일 오전 8시부터</span></div>
+                  <div><strong>+10 피클</strong><span id="historyAttendanceStatus">확인 중</span></div>
+                </div>
+                <div class="history-reward-row">
+                  <div><strong>7일 연속 출석 보너스</strong><span>월요일부터 일요일까지 모두 출석</span></div>
+                  <div><strong>+100 피클</strong><span>주 1회</span></div>
+                </div>
+                <div class="history-reward-row">
+                  <div><strong>게시글 작성</strong><span>하루 최대 3회</span></div>
+                  <div><strong>+100 피클</strong><span id="historyPostRewardStatus">확인 중</span></div>
+                </div>
+                <div class="history-reward-row">
+                  <div><strong>댓글·답글 작성</strong><span>게시물당 1회</span></div>
+                  <div><strong>+30 피클</strong></div>
+                </div>
+                <div class="history-reward-row">
+                  <div><strong>좋아요·참신해요</strong><span>게시물당 1회</span></div>
+                  <div><strong>+20 피클</strong></div>
+                </div>
+                <p class="history-reward-guide__note">이벤트 보상은 해당 이벤트 안내에 따라 지급돼.</p>
+              </div>
+            </details>
+            <div id="historyPickleList" class="history-list"><p class="history-empty">피클 내역을 불러오는 중이야.</p></div>
+          </section>
+
+          <section class="history-section" data-history-panel="post" id="historyPostSection">
+            <div class="history-section__head">
+              <h2 class="history-section__title">내가 쓴 글</h2>
+              <span class="history-section__count" id="historyPostCount">0건</span>
+            </div>
+            <div id="historyPostList" class="history-list"><p class="history-empty">글 내역을 불러오는 중이야.</p></div>
+          </section>
+
+          <section class="history-section" data-history-panel="comment" id="historyCommentSection">
+            <div class="history-section__head">
+              <h2 class="history-section__title">내가 쓴 댓글·답글</h2>
+              <span class="history-section__count" id="historyCommentCount">0건</span>
+            </div>
+            <div id="historyCommentList" class="history-list"><p class="history-empty">댓글 내역을 불러오는 중이야.</p></div>
           </section>
         </div>
       </main>

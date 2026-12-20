@@ -1,5 +1,6 @@
 import { supabase } from './supabase-client.js';
 import { getCurrentUser, loginHref } from './auth-store.js';
+import { formatPickleChange, formatPickleNumber, getSeoulDateKey, loadPickleWallet } from './pickle-wallet.js';
 
 const MODULE_VERSION = encodeURIComponent(
   String(window.__SITE_VERSION__ || 'dev').trim(),
@@ -25,26 +26,26 @@ function escapeHtml(str) {
     .replaceAll("'", '&#39;');
 }
 
+const SEOUL_TIME_FORMAT = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Seoul',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
 function formatDateTime(dateStr) {
   if (!dateStr) return '-';
-
-  const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return '-';
-
-  return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(
-    2,
-    '0',
-  )}.${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(
-    2,
-    '0',
-  )}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const date = new Date(dateStr);
+  const dateKey = getSeoulDateKey(date);
+  return dateKey ? `${dateKey.replaceAll('-', '.')} ${SEOUL_TIME_FORMAT.format(date)}` : '-';
 }
 
 function formatDateOnly(dateStr) {
-  if (!dateStr) return '';
-  const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toISOString().slice(0, 10);
+  return dateStr ? getSeoulDateKey(dateStr) : '';
+}
+
+function getHistoryCategoryLabel(category) {
+  return { study: '자기개발', work: '업무', event: '이벤트', career: '이력' }[category] || category || '-';
 }
 
 function trimCommentPreview(text, max = 100) {
@@ -142,19 +143,20 @@ function parseItemKey(key) {
 
 function renderPickleRow(entry) {
   const amount = Number(entry?.amount || 0);
-  const amountText = amount > 0 ? `+${amount} 피클` : `${amount} 피클`;
+  const amountText = formatPickleChange(amount);
+  const amountClass = amount < 0 ? 'history-row__amount--spent' : 'history-row__amount--earned';
   const reasonLabel = getPickleReasonLabel(entry);
   const description = getPickleDescription(entry);
 
   return `
-    <div class="history-row">
+    <div class="history-row history-row--pickle">
       <div class="history-row__main">
         <div class="history-row__title">${escapeHtml(reasonLabel)}</div>
         <div class="history-row__body">${escapeHtml(description)}</div>
+        <div class="history-row__meta">${formatDateTime(entry?.created_at)}</div>
       </div>
       <div class="history-row__side">
-        <span class="history-row__amount">${escapeHtml(amountText)}</span>
-        <span class="history-row__meta">${formatDateTime(entry?.created_at)}</span>
+        <span class="history-row__amount ${amountClass}">${escapeHtml(amountText)} <span>피클</span></span>
       </div>
     </div>
   `;
@@ -188,8 +190,8 @@ function renderPostRow(post, selectedKeys) {
           <div class="history-row__body">${escapeHtml(post.excerpt || '(요약 없음)')}</div>
         </div>
         <span class="history-row__meta">
-          ${formatDateTime(post.createdAt || post.date)}<br />
-          ${escapeHtml(post.category || '-')}
+          <span>${escapeHtml(getHistoryCategoryLabel(post.category))}</span>
+          <span>${formatDateTime(post.createdAt || post.date)}</span>
         </span>
       </a>
     </div>
@@ -228,8 +230,8 @@ function renderCommentRow(comment, postMap, selectedKeys) {
           </div>
         </div>
         <span class="history-row__meta">
-          ${formatDateTime(comment.created_at)}<br />
-          ${escapeHtml(postCategory)}
+          <span>${escapeHtml(getHistoryCategoryLabel(postCategory))}</span>
+          <span>${formatDateTime(comment.created_at)}</span>
         </span>
       </a>
     </div>
@@ -322,7 +324,9 @@ function applyTab(tab) {
   const panels = document.querySelectorAll('[data-history-panel]');
 
   tabs.forEach((btn) => {
-    btn.classList.toggle('is-active', btn.dataset.historyTab === tab);
+    const isActive = btn.dataset.historyTab === tab;
+    btn.classList.toggle('is-active', isActive);
+    btn.setAttribute('aria-pressed', String(isActive));
   });
 
   panels.forEach((panel) => {
@@ -330,6 +334,16 @@ function applyTab(tab) {
     const isVisible = tab === 'all' || panelTab === tab;
     panel.classList.toggle('is-hidden', !isVisible);
   });
+
+  const keywordInput = $('historyKeyword');
+  if (keywordInput) {
+    keywordInput.placeholder = {
+      all: '피클 내역, 글, 댓글 검색',
+      pickle: '적립·사용 사유 검색',
+      post: '게시글 제목, 내용 검색',
+      comment: '댓글 내용, 게시글 제목 검색',
+    }[tab];
+  }
 }
 
 function getSelectedDateValue(dateInput) {
@@ -606,26 +620,9 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
 
   function updateSelectionUi() {
     const count = selectedKeys.size;
-
-    if (selectedCountEl) {
-      selectedCountEl.textContent = `${count}개 선택됨`;
-    }
-
-    if (deleteSelectedBtn) {
-      deleteSelectedBtn.disabled = count === 0;
-    }
-
-    function updateSelectionUi() {
-      const count = selectedKeys.size;
-
-      if (selectedCountEl) {
-        selectedCountEl.textContent = `${count}개 선택됨`;
-      }
-
-      if (deleteSelectedBtn) {
-        deleteSelectedBtn.disabled = count === 0;
-      }
-    }
+    if (deleteBarEl) deleteBarEl.hidden = activeTab === 'pickle' || count === 0;
+    if (selectedCountEl) selectedCountEl.textContent = `${count}개 선택됨`;
+    if (deleteSelectedBtn) deleteSelectedBtn.disabled = count === 0;
   }
 
   function getFilteredData() {
@@ -636,7 +633,7 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
       allPickles,
       (item) => item.created_at,
       selectedDate,
-    );
+    ).filter((item) => includesKeyword([getPickleReasonLabel(item), getPickleDescription(item), item.amount], keyword));
 
     const filteredPosts = filterPostsByKeyword(
       filterByDate(
@@ -676,7 +673,7 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
     }
 
     if (keyword) {
-      resultEl.textContent = `“${keyword}” 검색어가 포함된 글/댓글/답글 결과를 보여주고 있어.`;
+      resultEl.textContent = `“${keyword}” 검색어가 포함된 내역을 보여주고 있어.`;
       return;
     }
 
@@ -692,10 +689,6 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
       filteredPosts,
       filteredComments,
     } = getFilteredData();
-
-    if (deleteBarEl) {
-      deleteBarEl.hidden = activeTab === 'pickle';
-    }
 
     renderSection({
       listEl: pickleListEl,
@@ -738,6 +731,22 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
     applyTab(activeTab);
     updateSelectionUi();
   }
+
+  function renderWallet({ balance = null, today = null } = {}) {
+    if (!isCurrent()) return;
+    $('historyPickleBalance').textContent = formatPickleNumber(balance);
+    $('historyPickleEarned').textContent = formatPickleChange(today?.earned);
+    $('historyPickleSpent').textContent = formatPickleChange(today ? -today.spent : null);
+    $('historyAttendanceStatus').textContent = today ? (today.attendanceDone ? '오늘 완료' : '오늘 미완료') : '확인할 수 없어';
+    $('historyPostRewardStatus').textContent = today ? `오늘 ${today.postCount} / 3회` : '확인할 수 없어';
+  }
+
+  void loadPickleWallet(supabase, currentUser.id).then(renderWallet).catch((error) => {
+    console.warn('[profile-history] pickle wallet unavailable:', error);
+    renderWallet();
+  });
+  applyTab(activeTab);
+  updateSelectionUi();
 
   async function reloadHistory() {
     const [pickles, posts, commentBundle] = await Promise.all([

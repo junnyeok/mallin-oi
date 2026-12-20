@@ -139,62 +139,37 @@
     >
       <div class="pickle-panel__head">
         <strong class="pickle-panel__title">피클 현황</strong>
-        <button type="button" class="pickle-panel__close" id="pickleCloseBtn">
-          닫기
-        </button>
+        <div class="pickle-panel__actions">
+          <a class="pickle-panel__quick-link" href="__BASE__profile-history.html?tab=pickle">피클 내역 <span aria-hidden="true">↗</span></a>
+          <button type="button" class="pickle-panel__close" id="pickleCloseBtn">닫기</button>
+        </div>
       </div>
 
-      <div class="pickle-panel__body" role="region" tabindex="0" aria-label="피클 잔액과 보상">
+      <div class="pickle-panel__body" role="region" aria-label="피클 잔액과 오늘의 내역">
         <div class="pickle-balance-card">
-          <span class="pickle-balance-card__label">보유 피클</span>
-          <strong class="pickle-balance-card__value" id="pickleBalanceValue">
-            0 🥒
-          </strong>
+          <div class="pickle-balance-card__content">
+            <span class="pickle-balance-card__label">보유 피클</span>
+            <div class="pickle-balance-card__amount">
+              <strong class="pickle-balance-card__value" id="pickleBalanceValue">—</strong>
+              <span>피클</span>
+            </div>
+          </div>
+          <span class="pickle-balance-card__icon" aria-hidden="true">🥒</span>
         </div>
 
-        <div class="pickle-status-list">
-          <div class="pickle-status-item">
-            <span class="pickle-status-item__label">8시 출석 체크 (+10)</span>
-            <strong
-              class="pickle-status-item__value"
-              id="pickleAttendanceStatus"
-            >
-              미완료 ❌
-            </strong>
+        <div class="pickle-overview">
+          <div class="pickle-overview__item">
+            <span>오늘 적립</span>
+            <strong class="pickle-overview__earned" id="pickleTodayEarned">—</strong>
           </div>
-
-          <div class="pickle-status-item">
-            <span class="pickle-status-item__label">7일 연속 출석 보너스</span>
-            <strong class="pickle-status-item__value">+100</strong>
-          </div>
-
-          <div class="pickle-status-item">
-            <span class="pickle-status-item__label">게시글 작성 보상 (+100)</span>
-            <strong class="pickle-status-item__value" id="picklePostStatus">
-              0 / 3
-            </strong>
-          </div>
-
-          <div class="pickle-status-item">
-            <span class="pickle-status-item__label">댓글/답글 작성 보상 (+30)</span>
-            <strong class="pickle-status-item__value" id="pickleCommentStatus">
-              게시물당 1회
-            </strong>
-          </div>
-
-          <div class="pickle-status-item">
-            <span class="pickle-status-item__label">좋아요/참신해요 보상 (+20)</span>
-            <strong class="pickle-status-item__value">게시물당 1회</strong>
+          <div class="pickle-overview__item">
+            <span>오늘 사용</span>
+            <strong class="pickle-overview__spent" id="pickleTodaySpent">—</strong>
           </div>
         </div>
-
-        <p class="pickle-panel__guide">
-          피클은 출석, 게시글 작성, 댓글/답글 작성, 좋아요/참신해요 참여로
-          받을 수 있어. 게시글 보상은 하루 최대 3회, 댓글/답글과 반응 보상은
-          게시물당 1회만 지급돼.
-        </p>
-        <a class="pickle-panel__quick-link" href="__BASE__profile-history.html">
-          피클 내역 보기
+        <a class="pickle-panel__store-link" href="__BASE__store.html">
+          <span><span aria-hidden="true">🛍️</span> 말린오이 상점</span>
+          <span aria-hidden="true">↗</span>
         </a>
       </div>
     </section>

@@ -6,7 +6,9 @@ import vm from 'node:vm';
 const refreshSource = (await readFile('assets/js/modules/refresh-control.js', 'utf8'))
   .replace(/^import[^\n]+\n/m, '')
   .replace(/^export /gm, '');
-const pickleSource = (await readFile('assets/js/modules/pickle-status.js', 'utf8')).replace(/^export /gm, '');
+const pickleSource = (await readFile('assets/js/modules/pickle-status.js', 'utf8'))
+  .replace(/^import[^\n]+\n/m, '')
+  .replace(/^export /gm, '');
 
 function refreshHarness({ latest = async () => 'current', page = 'profile-history', router = true, navigate = async () => true } = {}) {
   const navigations = [];

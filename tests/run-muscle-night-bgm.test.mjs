@@ -169,7 +169,8 @@ test('상점 미리듣기·BGM 복원·인벤토리·대표 BGM·구매 내역�
   assert.match(featuredSql, /usi\.item_category = 'bgm'/);
   assert.doesNotMatch(featuredSql, /bgm-cucumbergirl-02|bgm-grilledegg-02/);
   assert.match(historyJs, /\.from\('pickle_ledger'\)/);
-  assert.match(historyJs, /amount > 0 \? `\+\$\{amount\} 피클` : `\$\{amount\} 피클`/);
+  assert.match(historyJs, /const amountText = formatPickleChange\(amount\)/);
+  assert.match(historyJs, /\$\{escapeHtml\(amountText\)\} <span>피클<\/span>/);
 });
 
 test('구매 SQL은 서버 고정 가격·원자성·엄격 잔액·원장·권한을 보장한다', async () => {
