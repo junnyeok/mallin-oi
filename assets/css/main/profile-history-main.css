@@ -215,15 +215,36 @@
 }
 
 .history-search__field input {
+  display: block;
+  box-sizing: border-box;
   width: 100%;
   min-width: 0;
+  max-width: 100%;
+  height: 44px;
   min-height: 44px;
+  margin: 0;
   padding: 0 11px;
   border: 1px solid var(--color-border);
   border-radius: 10px;
   background: var(--color-surface);
   color: var(--color-text);
-  font-size: 14px;
+  font: inherit;
+  font-size: 16px;
+  line-height: normal;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.history-search__field input[type="date"]::-webkit-date-and-time-value {
+  min-width: 0;
+  min-height: 1.2em;
+  margin: 0;
+  text-align: left;
+}
+
+.history-search__field input[type="date"]::-webkit-datetime-edit {
+  min-width: 0;
+  padding: 0;
 }
 
 .history-search__field input:focus {
@@ -505,7 +526,7 @@
   .history-wallet__icon { width: 48px; height: 48px; font-size: 28px; }
   .history-tab { font-size: 12px; }
   .history-search { padding: 12px; }
-  .history-search__row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 10px; }
+  .history-search__row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .history-search__actions { grid-column: 1 / -1; }
   .history-search__actions .history-btn { flex: 1; }
   .history-section { padding: 13px; }
