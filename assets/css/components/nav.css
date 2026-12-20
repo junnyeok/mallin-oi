@@ -863,7 +863,7 @@ body[data-page='post'] .logo #siteLogoImg {
   }
 }
 
-/* Compact leaf-green transport controls shared by the panel and track rows. */
+/* Compact transport controls shared by the panel and track rows. */
 .bgm-panel__toggle.bgm-player-control,
 .bgm-item__action.bgm-player-control {
   display: inline-grid;
@@ -887,6 +887,30 @@ body[data-page='post'] .logo #siteLogoImg {
 .bgm-item__controls { gap: var(--space-6); }
 .bgm-panel__title { white-space: nowrap; }
 .bgm-panel__toggle[aria-pressed='true'] { background: #d9edaa; border-color: #729c2d; }
+
+/* Match the active playback mode and the other transport controls to the page theme. */
+body:is(.theme-study, .theme-work, .theme-event, .theme-career) .bgm-player-control {
+  color: var(--color-text);
+  color: color-mix(in srgb, var(--color-primary) 25%, var(--color-text));
+}
+
+body:is(.theme-study, .theme-work, .theme-event, .theme-career) .bgm-player-control:not(:disabled):hover {
+  background: var(--color-primary-sub);
+  background: color-mix(in srgb, var(--color-primary-sub) 82%, var(--color-surface));
+  border-color: var(--color-primary);
+}
+
+body:is(.theme-study, .theme-work, .theme-event, .theme-career) .bgm-player-control:focus-visible {
+  outline-color: var(--color-primary);
+}
+
+body:is(.theme-study, .theme-work, .theme-event, .theme-career) .bgm-panel__toggle.bgm-player-control[aria-pressed='true'] {
+  background: var(--color-primary-sub);
+  background: color-mix(in srgb, var(--color-primary-sub) 88%, var(--color-text));
+  border-color: var(--color-primary);
+  border-color: color-mix(in srgb, var(--color-primary) 70%, var(--color-text));
+}
+
 .bgm-item__seek {
   --bgm-progress: 0%;
   position: relative;
