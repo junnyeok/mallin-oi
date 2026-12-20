@@ -235,7 +235,12 @@
   appearance: none;
 }
 
+.history-search__field input[type="date"] {
+  line-height: 42px;
+}
+
 .history-search__field input[type="date"]::-webkit-date-and-time-value {
+  line-height: 42px;
   min-width: 0;
   min-height: 1.2em;
   margin: 0;
