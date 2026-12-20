@@ -45,6 +45,17 @@ function createProfilePlayer({
     Audio: class extends EventTarget {
       paused = true;
       currentTime = 0;
+      src = '';
+
+      getAttribute(name) {
+        return this[name] || null;
+      }
+
+      removeAttribute(name) {
+        this[name] = '';
+      }
+
+      load() { this.currentTime = 0; }
 
       constructor() {
         super();
@@ -83,6 +94,7 @@ function createProfilePlayer({
     waitForBgmResumeCheck: () => resumeCheck,
     configureSecondaryAudioSession: () => calls.push('configure audio session'),
     configureBgmPlaybackSession: () => calls.push('configure media audio session'),
+    releaseSiteMediaSession: () => calls.push('release system media session'),
     pauseBgmForExternalAudio: () => calls.push('pause personal BGM'),
     releaseProfileFeaturedBgmSession: async ({ resume = true } = {}) => {
       calls.push(resume ? 'restore personal BGM' : 'discard personal BGM resume');
@@ -95,7 +107,11 @@ function createProfilePlayer({
     documentRef.hidden = state === 'hidden';
     documentRef.dispatchEvent(new Event('visibilitychange'));
   };
-  return { init, calls, resolveExternalAudioCheck, personalPlayback, featuredButton, setVisibility, getAudio: () => activeAudio };
+  const setNativeBackground = state => {
+    windowRef.__MALLINOI_SITE_BACKGROUND__ = state;
+    windowRef.dispatchEvent(new Event(state ? 'mallin:app-backgrounded' : 'mallin:app-foregrounded'));
+  };
+  return { init, calls, resolveExternalAudioCheck, personalPlayback, featuredButton, setVisibility, setNativeBackground, getAudio: () => activeAudio };
 }
 
 function createNativeWindow(isPlaying) {
@@ -250,7 +266,7 @@ test('iOS와 Android 네이티브 브리지가 외부 오디오를 감지한다'
 });
 
 
-test('대표 BGM 역시 앱을 벗어나면 같은 위치에서 멈추고 돌아온 뒤 자동 재생하지 않는다', async () => {
+test('대표 BGM은 백그라운드에서 미디어를 해제하고 수동 재생 시 같은 위치를 복원한다', async () => {
   const profile = createProfilePlayer();
   const ready = profile.init();
   profile.resolveExternalAudioCheck(true);
@@ -259,13 +275,19 @@ test('대표 BGM 역시 앱을 벗어나면 같은 위치에서 멈추고 돌아
   assert.equal(audio.paused, false);
   audio.currentTime = 23;
   profile.setVisibility('hidden');
+  profile.setNativeBackground(true);
   assert.equal(audio.paused, true);
-  assert.equal(audio.currentTime, 23);
+  assert.equal(audio.src, '');
+  assert.equal(audio.currentTime, 0);
+  assert.ok(profile.calls.includes('release system media session'));
   profile.setVisibility('visible');
+  profile.setNativeBackground(false);
   assert.equal(audio.paused, true);
+  assert.equal(audio.src, '');
   profile.featuredButton.dispatchEvent(new Event('click'));
   await Promise.resolve();
   assert.equal(audio.paused, false);
+  assert.equal(audio.src, 'featured.mp3');
   assert.equal(audio.currentTime, 23);
 });
 

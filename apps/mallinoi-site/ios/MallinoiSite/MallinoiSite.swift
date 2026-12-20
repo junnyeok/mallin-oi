@@ -1,5 +1,7 @@
 import AuthenticationServices
+import AVFAudio
 import Combine
+import MediaPlayer
 import SwiftUI
 import UIKit
 import UserNotifications
@@ -66,6 +68,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         Task { await SitePushNotifications.shared.refreshAuthorization() }
     }
 
+    func sceneWillResignActive(_ scene: UIScene) {
+        (window?.rootViewController as? SiteViewController)?.siteWillResignActive()
+    }
+
     func sceneDidEnterBackground(_ scene: UIScene) {
         (window?.rootViewController as? SiteViewController)?.siteDidEnterBackground()
     }
@@ -92,6 +98,7 @@ final class SiteViewController: UIViewController {
     private var scrollObservation: NSKeyValueObservation?
     private var retryRequest = URLRequest(url: SiteURLs.home)
     private var backgroundEnteredAt: ContinuousClock.Instant?
+    private var siteMediaSuspended = false
     private var activeNavigation: WKNavigation?
     private var needsHomeRecovery = false
     private var queuedPushDestination: URL?
@@ -116,6 +123,7 @@ final class SiteViewController: UIViewController {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         configuration.allowsInlineMediaPlayback = true
+        configuration.allowsPictureInPictureMediaPlayback = false
         configuration.limitsNavigationsToAppBoundDomains = true
         let content = configuration.userContentController
         let handler = SiteMessageHandler(controller: self)
@@ -186,6 +194,12 @@ final class SiteViewController: UIViewController {
 
     private func announceBackgroundState(_ backgrounded: Bool) {
         guard isViewLoaded else { return }
+        let suspensionChanged = siteMediaSuspended != backgrounded
+        siteMediaSuspended = backgrounded
+        if backgrounded, !suspensionChanged {
+            releaseSystemMediaSession()
+            return
+        }
         if let url = webView.url, SiteURLs.isSitePage(url) {
             let event = backgrounded ? "mallin:app-backgrounded" : "mallin:app-foregrounded"
             webView.evaluateJavaScript(
@@ -194,8 +208,25 @@ final class SiteViewController: UIViewController {
             )
         }
         if backgrounded {
-            webView.pauseAllMediaPlayback(completionHandler: nil)
+            // Pause before suspending so returning to the app doesn't resume the old media.
+            webView.pauseAllMediaPlayback { [weak self] in self?.releaseSystemMediaSession() }
+            webView.setAllMediaPlaybackSuspended(true) { [weak self] in self?.releaseSystemMediaSession() }
+            webView.closeAllMediaPresentations(completionHandler: nil)
+            releaseSystemMediaSession()
+        } else if suspensionChanged {
+            webView.setAllMediaPlaybackSuspended(false, completionHandler: nil)
         }
+    }
+
+    private func releaseSystemMediaSession() {
+        guard siteMediaSuspended else { return }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        // WebKit may still be stopping audio; the pause/suspension completions retry.
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    func siteWillResignActive() {
+        announceBackgroundState(true)
     }
 
     func siteDidEnterBackground(at time: ContinuousClock.Instant = .now) {

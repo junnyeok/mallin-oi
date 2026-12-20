@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import test from 'node:test';
-import { configureBgmPlaybackSession, isBgmPlaybackForeground } from '../assets/js/modules/bgm-audio-session.js';
+import { configureBgmPlaybackSession, isBgmPlaybackForeground, releaseSiteMediaSession } from '../assets/js/modules/bgm-audio-session.js';
 
 const source = (await readFile(new URL('../assets/js/modules/bgm-player.js', import.meta.url), 'utf8'))
   .replace(/^import[\s\S]*?;\n/gm, '')
@@ -11,7 +11,7 @@ const source = (await readFile(new URL('../assets/js/modules/bgm-player.js', imp
 
 const playbackKey = 'mallin_bgm_play_state_v3';
 
-function harness({ session = {}, local = {}, playing = true, audioSession, videos = null, getSession = async () => ({ user: { id: 'test-user' } }), visibility = 'visible' } = {}) {
+function harness({ session = {}, local = {}, playing = true, audioSession, mediaSession, videos = null, getSession = async () => ({ user: { id: 'test-user' } }), visibility = 'visible' } = {}) {
   const stored = new Map(Object.entries(session));
   const localStored = new Map(Object.entries(local));
   const storage = (values) => ({
@@ -27,17 +27,18 @@ function harness({ session = {}, local = {}, playing = true, audioSession, video
   const panel = { hidden: false };
   const list = { innerHTML: '', querySelectorAll: () => [] };
   const button = { setAttribute() {} };
-  const player = Object.assign(new EventTarget(), { src: 'track-1.mp3', duration: 200, readyState: 1, currentTime: playing ? 37.5 : 0, paused: !playing, pause() { this.paused = true; }, async play() { this.paused = false; } });
+  const player = Object.assign(new EventTarget(), { src: 'track-1.mp3', duration: 200, readyState: 1, currentTime: playing ? 37.5 : 0, paused: !playing, pause() { this.paused = true; }, removeAttribute(name) { if (name === 'src') this.src = ''; }, load() { if (!this.src) this.currentTime = 0; }, async play() { this.paused = false; } });
   const elements = {bgmMenu: menu, bgmPanel: panel, bgmBtn: button, bgmList: list};
   const context = {
     window: {
-      __SITE_VERSION__: 'test', navigator: { audioSession },
+      __SITE_VERSION__: 'test', navigator: { audioSession, mediaSession },
       addEventListener: (type, fn) => { windowHandlers[type] = fn; },
       dispatchEvent: event => windowHandlers[event.type]?.(event),
       setTimeout: fn => { videoTimers.set(++timerId, fn); return timerId; },
       clearTimeout: id => videoTimers.delete(id),
     },
     configureBgmPlaybackSession,
+    releaseSiteMediaSession,
     isBgmPlaybackForeground: (windowRef, documentRef) => isBgmPlaybackForeground(windowRef ?? context.window, documentRef ?? context.document),
     document: {
       visibilityState: visibility,
@@ -495,7 +496,8 @@ test('백그라운드에서 BGM을 현재 위치에 일시정지하고 돌아와
   setVisibility('hidden');
   assert.equal(player.paused, true);
   assert.equal(api.getBgmPlaybackState().isPlaying, false);
-  assert.equal(player.currentTime, 37.5);
+  assert.equal(player.src, '');
+  assert.equal(api.getBgmPlaybackState().currentTime, 37.5);
   assert.equal(JSON.parse(stored.get(playbackKey)).wasPlaying, false);
   setVisibility('visible');
   assert.equal(player.paused, true);
@@ -551,7 +553,7 @@ test('백그라운드 진입은 이미 중단된 영상 BGM의 자동 복귀까�
   await flushVideoResume();
   assert.equal(player.paused, true);
   assert.equal(api.getBgmPlaybackState().isSuspendedForExternalAudio, false);
-  assert.equal(player.currentTime, 37.5);
+  assert.equal(api.getBgmPlaybackState().currentTime, 37.5);
 });
 
 test('백그라운드 진입 이후 상점 미리듣기 종료가 이전 BGM을 되살리지 않는다', async () => {
@@ -616,7 +618,7 @@ test('명시적으로 사이트 문서를 다시 불러오면 재생 중인 곡�
   const restarted = harness({ playing: false, session: Object.fromEntries(stored) });
   await restarted.api.resumeAfterNavigation();
   assert.equal(restarted.player.paused, false);
-  assert.equal(restarted.player.currentTime, player.currentTime);
+  assert.equal(restarted.player.currentTime, state.currentTime);
 });
 
 test('앱에서 나간 경우 이후 문서 종료 이벤트가 발생해도 자동 재생 상태가 살아나지 않는다', () => {
@@ -673,8 +675,36 @@ test('백그라운드 일시정지 후 앱이 홈 문서를 다시 열어도 같
   const restarted = harness({ playing: false, session: Object.fromEntries(state.stored) });
   await restarted.api.resumeAfterNavigation();
   assert.equal(restarted.player.paused, true);
-  assert.equal(restarted.player.currentTime, 37.5);
+  assert.equal(restarted.player.src, '');
+  assert.equal(restarted.api.getBgmPlaybackState().currentTime, 37.5);
   await restarted.api.handleTrackAction(0);
   assert.equal(restarted.player.paused, false);
   assert.equal(restarted.player.currentTime, 37.5);
+});
+
+test('leaving the app unloads the audio and removes the system media session until explicit play', async () => {
+  const audioSession = { type: 'playback' };
+  const actions = new Map([['play', () => {}], ['seekto', () => {}]]);
+  const mediaSession = {
+    metadata: { title: 'Track 1' }, playbackState: 'playing', positionCleared: false,
+    setActionHandler(action, handler) { actions.set(action, handler); },
+    setPositionState() { this.positionCleared = true; },
+  };
+  const {api, player, setVisibility, list} = harness({ audioSession, mediaSession });
+  setVisibility('hidden');
+  assert.equal(player.src, '');
+  assert.equal(mediaSession.metadata, null);
+  assert.equal(mediaSession.playbackState, 'none');
+  assert.equal(mediaSession.positionCleared, true);
+  assert.equal(actions.get('play'), null);
+  assert.equal(actions.get('seekto'), null);
+  assert.equal(audioSession.type, 'auto');
+  setVisibility('visible');
+  assert.equal(player.src, '');
+  api.renderRows();
+  assert.match(list.innerHTML, /data-bgm-seek="0"/);
+  await api.handleTrackAction(0);
+  assert.equal(player.src, 'track-1.mp3');
+  assert.equal(player.currentTime, 37.5);
+  assert.equal(audioSession.type, 'playback');
 });

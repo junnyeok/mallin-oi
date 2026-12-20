@@ -1,6 +1,7 @@
 import { supabase } from './supabase-client.js';
 import { getCurrentUser, resolveSitePath } from './auth-store.js';
 import { playPickleBurst } from './pickle-burst.js';
+import { isBgmPlaybackForeground, releaseSiteMediaSession } from './bgm-audio-session.js';
 import {
   CAREER_AWARD_IMAGES,
   formatCareerAwardMonth,
@@ -133,22 +134,25 @@ export function createCareerAwardPopupController({
   let pendingSoundKey = '';
   let soundAttemptKey = '';
   let soundAttemptPromise = null;
+  let soundAttemptSequence = 0;
   let soundGestureCleanup = null;
   let externalBgmHandle = null;
   let focusCleanup = null;
   let previousFocus = null;
+  const lifecycleController = new AbortController();
+  const { signal } = lifecycleController;
 
   function getAwardKey(award) {
     return `${award.awardMonth}:${award.rank}`;
   }
 
-  async function releaseExternalBgm() {
+  async function releaseExternalBgm({ resume = true } = {}) {
     const handle = externalBgmHandle;
     externalBgmHandle = null;
     if (!handle) return;
 
     try {
-      await restoreBgm(handle);
+      await restoreBgm(handle, { resume });
     } catch (error) {
       console.warn('[career-award-popup] BGM restore failed:', error);
     }
@@ -159,25 +163,40 @@ export function createCareerAwardPopupController({
     soundGestureCleanup = null;
   }
 
-  function stopSound() {
+  function unloadSound(player) {
+    if (!player) return;
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+  }
+
+  function stopSound({ resume = true } = {}) {
     clearSoundGestureRetry();
-    if (sound) {
-      sound.pause();
-      try {
-        sound.currentTime = 0;
-      } catch {
-        // 메타데이터 로드 전 currentTime 변경 실패는 무시한다.
-      }
-    }
+    soundAttemptSequence += 1;
+    const player = sound;
+    sound = null;
+    unloadSound(player);
     pendingSoundKey = '';
     soundAttemptKey = '';
     soundAttemptPromise = null;
-    releaseExternalBgm();
+    void releaseExternalBgm({ resume });
   }
+
+  function releaseSoundForBackground() {
+    if (!activeAward && !sound) return;
+    if (activeAward) soundAwardKey = getAwardKey(activeAward);
+    stopSound({ resume: false });
+    if (!isBgmPlaybackForeground()) releaseSiteMediaSession(window);
+  }
+
+  window.addEventListener('mallin:app-backgrounded', releaseSoundForBackground, { signal });
+  document.addEventListener('visibilitychange', () => {
+    if (!isBgmPlaybackForeground()) releaseSoundForBackground();
+  }, { signal });
 
   function tryPlaySound(award) {
     const awardKey = getAwardKey(award);
-    if (destroyed || soundAwardKey === awardKey) {
+    if (destroyed || soundAwardKey === awardKey || !isBgmPlaybackForeground()) {
       return Promise.resolve(true);
     }
     if (soundAttemptKey === awardKey && soundAttemptPromise) {
@@ -185,43 +204,55 @@ export function createCareerAwardPopupController({
     }
 
     soundAttemptKey = awardKey;
+    const sequence = ++soundAttemptSequence;
     soundAttemptPromise = (async () => {
       if (!sound) {
         sound = soundFactory();
         sound.preload = 'auto';
         sound.playsInline = true;
         sound.loop = false;
-        sound.addEventListener('ended', () => {
-          releaseExternalBgm();
-        });
-        sound.addEventListener('error', () => {
-          releaseExternalBgm();
+        const player = sound;
+        const releasePlayback = () => {
+          if (sound === player) void releaseExternalBgm();
+        };
+        sound.addEventListener('ended', releasePlayback);
+        sound.addEventListener('error', releasePlayback);
+        sound.addEventListener('play', () => {
+          if (sound !== player) unloadSound(player);
+          else if (!isBgmPlaybackForeground()) releaseSoundForBackground();
         });
       }
 
-      sound.pause();
+      const player = sound;
+      player.pause();
       try {
-        sound.currentTime = 0;
+        player.currentTime = 0;
       } catch {
         // 메타데이터 로드 전 currentTime 변경 실패는 무시한다.
       }
-      sound.src = resolveSitePath(AUDIO_PATH);
-      sound.load();
+      player.src = resolveSitePath(AUDIO_PATH);
+      player.load();
       externalBgmHandle = pauseBgm('career-award-popup');
 
       try {
-        await sound.play();
+        await player.play();
+        if (sequence !== soundAttemptSequence || sound !== player) return true;
+        if (!isBgmPlaybackForeground()) {
+          releaseSoundForBackground();
+          return true;
+        }
         soundAwardKey = awardKey;
         pendingSoundKey = '';
         clearSoundGestureRetry();
         return true;
       } catch {
+        if (sequence !== soundAttemptSequence || sound !== player) return true;
         pendingSoundKey = awardKey;
         await releaseExternalBgm();
         return false;
       }
     })().finally(() => {
-      if (soundAttemptKey === awardKey) {
+      if (sequence === soundAttemptSequence && soundAttemptKey === awardKey) {
         soundAttemptKey = '';
         soundAttemptPromise = null;
       }
@@ -232,7 +263,7 @@ export function createCareerAwardPopupController({
 
   function armSoundGestureRetry(award) {
     const awardKey = getAwardKey(award);
-    if (soundAwardKey === awardKey || soundGestureCleanup) return;
+    if (soundAwardKey === awardKey || soundGestureCleanup || !isBgmPlaybackForeground()) return;
 
     const retry = () => {
       clearSoundGestureRetry();
@@ -380,6 +411,7 @@ export function createCareerAwardPopupController({
 
   function destroy() {
     destroyed = true;
+    lifecycleController.abort();
     queue = [];
     activeAward = null;
     processing = false;

@@ -1,4 +1,8 @@
-import { configureBgmPlaybackSession, isBgmPlaybackForeground } from './bgm-audio-session.js';
+import {
+  configureBgmPlaybackSession,
+  isBgmPlaybackForeground,
+  releaseSiteMediaSession,
+} from './bgm-audio-session.js';
 
 let STORE_ITEMS;
 let getFeaturedStoreItems;
@@ -197,18 +201,29 @@ function bindStoreItemBgmPreview(item) {
     destroyStoreItemBgmPreview();
   };
   let backgroundPaused = false;
+  let backgroundPosition = null;
   let playRequest = 0;
   const pausePreviewForBackground = () => {
-    backgroundPaused = true;
-    playRequest += 1;
+    if (!backgroundPaused) {
+      if (audio.readyState > 0 || backgroundPosition === null) {
+        backgroundPosition = Math.max(0, Number(audio.currentTime) || 0);
+      }
+      backgroundPaused = true;
+      playRequest += 1;
+    }
     audio.pause();
+    if (audio.getAttribute('src')) {
+      audio.removeAttribute('src');
+      audio.load();
+    }
     notifyStoreItemBgmPreview('stop');
     updateStoreItemBgmPreviewUi(false, item.name);
+    if (!isBgmPlaybackForeground()) releaseSiteMediaSession(window);
   };
 
   audio.addEventListener('play', () => {
     if (!isBgmPlaybackForeground() || backgroundPaused) {
-      audio.pause();
+      pausePreviewForBackground();
       return;
     }
     updateStoreItemBgmPreviewUi(true, item.name);
@@ -221,6 +236,7 @@ function bindStoreItemBgmPreview(item) {
   audio.addEventListener('ended', () => {
     try {
       audio.currentTime = 0;
+      backgroundPosition = null;
     } catch (error) {
       console.warn('[store] bgm preview ended reset failed:', error);
     }
@@ -239,6 +255,7 @@ function bindStoreItemBgmPreview(item) {
         try {
           audio.pause();
           audio.currentTime = 0;
+          backgroundPosition = null;
         } catch (error) {
           console.warn('[store] bgm preview stop failed:', error);
         }
@@ -248,18 +265,27 @@ function bindStoreItemBgmPreview(item) {
         return;
       }
 
-      const resumePosition = backgroundPaused;
+      const position = backgroundPosition ?? 0;
       backgroundPaused = false;
       notifyStoreItemBgmPreview('start');
 
       try {
-        if (!resumePosition) audio.currentTime = 0;
         configureBgmPlaybackSession(window);
+        if (!audio.getAttribute('src')) audio.src = audioPath;
+        try {
+          audio.currentTime = position;
+        } catch {
+          audio.addEventListener('loadedmetadata', () => {
+            if (!signal.aborted && request === playRequest) audio.currentTime = position;
+          }, { once: true, signal });
+        }
         await audio.play();
         if (request !== playRequest || signal.aborted || !isBgmPlaybackForeground() || backgroundPaused) {
-          if (signal.aborted || !isBgmPlaybackForeground() || backgroundPaused) audio.pause();
+          if (signal.aborted) audio.pause();
+          else if (!isBgmPlaybackForeground() || backgroundPaused) pausePreviewForBackground();
           return;
         }
+        backgroundPosition = null;
         updateStoreItemBgmPreviewUi(true, item.name);
       } catch (error) {
         if (request !== playRequest || signal.aborted) return;
@@ -284,6 +310,7 @@ function bindStoreItemBgmPreview(item) {
     },
     { signal },
   );
+  if (!isBgmPlaybackForeground()) pausePreviewForBackground();
 }
 
 function getCategoryLabel(category, item = null) {
