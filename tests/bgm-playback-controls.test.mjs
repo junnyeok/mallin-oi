@@ -11,7 +11,7 @@ const source = (await readFile(new URL('../assets/js/modules/bgm-player.js', imp
 
 const playbackKey = 'mallin_bgm_play_state_v3';
 
-function harness({ session = {}, local = {}, playing = true, audioSession } = {}) {
+function harness({ session = {}, local = {}, playing = true, audioSession, videos = null, getSession = async () => ({ user: { id: 'test-user' } }) } = {}) {
   const stored = new Map(Object.entries(session));
   const localStored = new Map(Object.entries(local));
   const storage = (values) => ({
@@ -20,27 +20,39 @@ function harness({ session = {}, local = {}, playing = true, audioSession } = {}
     removeItem: key => values.delete(key),
   });
   const handlers = {};
+  const windowHandlers = {};
+  const videoTimers = new Map();
+  let timerId = 0;
   const menu = { contains: () => false };
   const panel = { hidden: false };
   const list = { innerHTML: '', querySelectorAll: () => [] };
   const button = { setAttribute() {} };
-  const player = { src: 'track-1.mp3', duration: 200, readyState: 1, currentTime: playing ? 37.5 : 0, paused: !playing, pause() { this.paused = true; }, async play() { this.paused = false; } };
+  const player = Object.assign(new EventTarget(), { src: 'track-1.mp3', duration: 200, readyState: 1, currentTime: playing ? 37.5 : 0, paused: !playing, pause() { this.paused = true; }, async play() { this.paused = false; } });
   const elements = {bgmMenu: menu, bgmPanel: panel, bgmBtn: button, bgmList: list};
   const context = {
-    window: {__SITE_VERSION__: 'test', navigator: { audioSession }},
+    window: {
+      __SITE_VERSION__: 'test', navigator: { audioSession },
+      addEventListener: (type, fn) => { windowHandlers[type] = fn; },
+      dispatchEvent: event => windowHandlers[event.type]?.(event),
+      setTimeout: fn => { videoTimers.set(++timerId, fn); return timerId; },
+      clearTimeout: id => videoTimers.delete(id),
+    },
     configureBgmPlaybackSession,
     document: {
       getElementById: id => elements[id],
+      querySelectorAll: () => videos || [],
       addEventListener: (type, fn) => { handlers[type] = fn; },
       createElement: () => ({setAttribute() {}, remove() { delete elements[this.id]; }}),
       body: {appendChild: (element) => { elements[element.id] = element; }},
     },
     localStorage: storage(localStored),
     sessionStorage: storage(stored),
-    console, player, playing, setTimeout, clearTimeout,
+    console, player, playing, setTimeout, clearTimeout, CustomEvent,
+    Audio: function () { return player; }, getCurrentSession: getSession, enableVideoWatcher: Boolean(videos),
   };
   const api = vm.runInNewContext(source + `
-    audio = player;
+    if (enableVideoWatcher) ensureAudio();
+    else audio = player;
     playlist = [1,2,3].map(i => ({id: 'track-'+i, title: 'Track '+i}));
     currentIndex = 0;
     currentTrackId = 'track-1';
@@ -51,17 +63,23 @@ function harness({ session = {}, local = {}, playing = true, audioSession } = {}
     revealCurrentTrack = () => {};
     renderPlaylist = () => {};
     updatePanelDesc = () => {};
-    notifyPersonalBgmPlay = () => {};
+    if (!enableVideoWatcher) notifyPersonalBgmPlay = () => {};
     scheduleRemotePreferenceSave = () => {};
     scheduleSavePlaybackState = () => {};
     setTrackSource = (track) => { currentTrackId = track.id; player.src = track.id+'.mp3'; };
     bindPanelGlobalEvents();
+    if (enableVideoWatcher) bindPostVideoWatcher();
     ({pauseTrack, handleTrackAction, playAdjacentTrack, playNextTrack, togglePlaybackMode, seekTrack, previewSeek, renderRows,
       bindRetryOnUserGesture, resumeAfterNavigation, waitForBgmResumeCheck, setAuthenticatedUser,
       getAdjacentTrackIndex, getBgmPlaybackState, mode: () => playbackMode, setIndex: i => {currentIndex=i;currentTrackId=playlist[i].id;},
       reorder: () => { const id=getCurrentTrack().id; playlist.reverse(); currentIndex=playlist.findIndex(t=>t.id===id); }});
   `, context);
-  return {api, player, stored, localStored, elements, handlers, menu, panel, list};
+  const flushVideoResume = async () => {
+    const callbacks = [...videoTimers.values()];
+    videoTimers.clear();
+    for (const callback of callbacks) await callback();
+  };
+  return {api, player, stored, localStored, elements, handlers, menu, panel, list, windowHandlers, flushVideoResume};
 }
 
 test('pause preserves time and same-track play resumes', async () => {
@@ -321,4 +339,141 @@ test('header partial avoids Live Server SVG injection that truncates account and
   assert.doesNotMatch(header, /<\/svg>/i, 'Live Server injects a script at each SVG close tag but counts its length only once');
   assert.match(header, /class="auth-links"/);
   assert.match(header, /class="site-nav"/);
+});
+
+
+function postVideo() {
+  return {
+    paused: true,
+    ended: false,
+    matches: selector => selector.includes('#postBody video'),
+    pause() { this.paused = true; },
+  };
+}
+
+function startVideo(video, handlers) {
+  video.paused = false;
+  video.ended = false;
+  handlers.play({ target: video });
+}
+
+function finishVideo(video, handlers) {
+  video.paused = true;
+  video.ended = true;
+  handlers.pause({ target: video });
+  handlers.ended({ target: video });
+}
+
+test('게시물 영상이 끝나면 일시정지되었던 곡과 시간을 그대로 복구한다', async () => {
+  const video = postVideo();
+  const {api, player, handlers, stored, flushVideoResume} = harness({
+    videos: [video],
+    getSession: async () => { throw new Error('기존에 재생하던 음원에는 세션 재조회가 필요하지 않아'); },
+  });
+  let playCount = 0;
+  player.play = async () => { playCount++; player.paused = false; };
+  startVideo(video, handlers);
+  assert.equal(player.paused, true);
+  assert.equal(player.currentTime, 37.5);
+  assert.equal(api.getBgmPlaybackState().isSuspendedForExternalAudio, true);
+  assert.equal(JSON.parse(stored.get(playbackKey)).wasPlaying, true);
+  finishVideo(video, handlers);
+  await flushVideoResume();
+  assert.equal(api.getBgmPlaybackState().isPlaying, true);
+  assert.equal(api.getBgmPlaybackState().trackId, 'track-1');
+  assert.equal(player.currentTime, 37.5);
+  assert.equal(playCount, 1);
+});
+
+test('iOS가 영상 play 이벤트보다 먼저 BGM을 자동으로 pause해도 곡과 시간을 기억한다', async () => {
+  const video = postVideo();
+  const {api, player, handlers, flushVideoResume} = harness({ videos: [video] });
+  player.paused = true;
+  player.dispatchEvent(new Event('pause'));
+  assert.equal(api.getBgmPlaybackState().isPlaying, false);
+  startVideo(video, handlers);
+  finishVideo(video, handlers);
+  await flushVideoResume();
+  assert.equal(api.getBgmPlaybackState().isPlaying, true);
+  assert.equal(api.getBgmPlaybackState().trackId, 'track-1');
+  assert.equal(player.currentTime, 37.5);
+});
+
+test('사용자가 직접 정지했던 BGM은 영상이 끝나도 자동 재생하지 않는다', async () => {
+  const video = postVideo();
+  const {api, player, handlers, flushVideoResume} = harness({ videos: [video] });
+  api.pauseTrack();
+  player.dispatchEvent(new Event('pause'));
+  startVideo(video, handlers);
+  finishVideo(video, handlers);
+  await flushVideoResume();
+  assert.equal(player.paused, true);
+  assert.equal(player.currentTime, 37.5);
+  assert.equal(api.getBgmPlaybackState().isSuspendedForExternalAudio, false);
+});
+
+test('영상 간 전환 시 BGM은 마지막 영상이 끝난 뒤 한 번만 이어진다', async () => {
+  const first = postVideo();
+  const second = postVideo();
+  const {api, player, handlers, flushVideoResume} = harness({ videos: [first, second] });
+  startVideo(first, handlers);
+  finishVideo(first, handlers);
+  startVideo(second, handlers);
+  await flushVideoResume();
+  assert.equal(player.paused, true);
+  assert.equal(api.getBgmPlaybackState().isSuspendedForExternalAudio, true);
+  finishVideo(second, handlers);
+  await flushVideoResume();
+  assert.equal(player.paused, false);
+  assert.equal(player.currentTime, 37.5);
+});
+
+test('영상 중 사용자가 새로운 BGM을 선택하면 이전 자동 복귀를 취소한다', async () => {
+  const video = postVideo();
+  const {api, player, handlers, flushVideoResume} = harness({ videos: [video] });
+  startVideo(video, handlers);
+  await api.handleTrackAction(1);
+  assert.equal(video.paused, true);
+  assert.equal(api.getBgmPlaybackState().trackId, 'track-2');
+  finishVideo(video, handlers);
+  await flushVideoResume();
+  assert.equal(player.paused, false);
+  assert.equal(api.getBgmPlaybackState().trackId, 'track-2');
+  assert.equal(player.currentTime, 0);
+});
+
+test('재생 중인 게시물에서 페이지 이동하면 BGM을 이어서 재생한다', async () => {
+  const video = postVideo();
+  const {api, player, handlers, windowHandlers, flushVideoResume} = harness({ videos: [video] });
+  startVideo(video, handlers);
+  windowHandlers['mallin:before-pjax-swap']();
+  assert.equal(video.paused, true);
+  await flushVideoResume();
+  assert.equal(api.getBgmPlaybackState().isPlaying, true);
+  assert.equal(player.currentTime, 37.5);
+});
+
+test('복귀 중 새 영상이 시작되면 기존 중단 위치를 보존하고 새 영상 종료까지 기다린다', async () => {
+  const first = postVideo();
+  const second = postVideo();
+  let resolveSession;
+  let hold = true;
+  const getSession = () => hold
+    ? new Promise(resolve => { resolveSession = resolve; })
+    : Promise.resolve({ user: { id: 'test-user' } });
+  const {api, player, handlers, flushVideoResume} = harness({ videos: [first, second], getSession });
+  startVideo(first, handlers);
+  player.src = '';
+  finishVideo(first, handlers);
+  const restoring = flushVideoResume();
+  startVideo(second, handlers);
+  hold = false;
+  resolveSession({ user: { id: 'test-user' } });
+  await restoring;
+  assert.equal(player.paused, true);
+  assert.equal(api.getBgmPlaybackState().isSuspendedForExternalAudio, true);
+  finishVideo(second, handlers);
+  await flushVideoResume();
+  assert.equal(player.paused, false);
+  assert.equal(player.currentTime, 37.5);
 });

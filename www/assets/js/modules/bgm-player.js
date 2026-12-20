@@ -25,6 +25,10 @@ const STORE_BGM_PREVIEW_EVENT = 'mallin:store-bgm-preview';
 export const PERSONAL_BGM_PLAY_EVENT = 'mallin:personal-bgm-play';
 const BGM_RELOAD_NOTICE_ID = 'bgmReloadResumeNotice';
 const BGM_MODE_STORAGE_KEY = 'mallin_bgm_playback_mode_v1';
+const POST_VIDEO_SELECTOR = '#postBody video, #postAttachments video';
+const POST_VIDEO_SOURCE = 'post-video';
+const VIDEO_RESUME_DELAY_MS = 100;
+const MEDIA_INTERRUPTION_GRACE_MS = 1000;
 
 let playbackMode = localStorage.getItem(BGM_MODE_STORAGE_KEY) === 'shuffle' ? 'shuffle' : 'sequential';
 let shuffleHistory = [];
@@ -58,6 +62,11 @@ let storePreviewResumeState = null;
 let authenticatedUserId = '';
 let externalPlaybackSession = null;
 let externalPlaybackSessionSequence = 0;
+let recentlyInterruptedBgm = null;
+let postVideoWatcherBound = false;
+let postVideoResumeHandle = null;
+let postVideoResumeTimer = null;
+let postVideoResumeGeneration = 0;
 
 function $(id) {
   return document.getElementById(id);
@@ -304,6 +313,8 @@ function stopAndResetPlayback() {
   shuffleCursor = -1;
   scrubbingSeek = null;
   externalPlaybackSession = null;
+  recentlyInterruptedBgm = null;
+  isPlaying = false;
 
   if (audio) {
     try {
@@ -425,6 +436,12 @@ function ensureAudio() {
   audio.playsInline = true;
 
   audio.addEventListener('play', () => {
+    if (audio.paused) return;
+    if (postVideoResumeHandle && externalPlaybackSession?.id === postVideoResumeHandle.id && getPlayingPostVideos().length) {
+      audio.pause();
+      return;
+    }
+    recentlyInterruptedBgm = null;
     externalPlaybackSession = null;
     isPlaying = true;
     scheduleSavePlaybackState();
@@ -442,6 +459,18 @@ function ensureAudio() {
   });
 
   audio.addEventListener('pause', () => {
+    if (!audio.paused) return;
+    const track = getCurrentTrack();
+    if (isPlaying && !audio.ended && !externalPlaybackSession && track?.id) {
+      // iOS can pause the audio before dispatching the video's play event.
+      recentlyInterruptedBgm = {
+        trackId: track.id,
+        index: currentIndex,
+        currentTime: audio.currentTime,
+        request: playbackRequest,
+        pausedAt: Date.now(),
+      };
+    }
     isPlaying = false;
     scheduleSavePlaybackState();
     renderPlaylist();
@@ -828,7 +857,8 @@ async function tryPlayCurrentTrack({ resumeNavigation = false } = {}) {
 async function playTrack(index = 0, options = {}) {
   if (!playlist.length) return;
 
-  const { startTime = 0, autoPlay = true } = options;
+  const { startTime = 0, autoPlay = true, isPlaybackCurrent = () => true } = options;
+  if (!isPlaybackCurrent()) return;
 
   const safeIndex =
     index >= 0 && index < playlist.length ? index : Math.max(0, currentIndex);
@@ -841,6 +871,7 @@ async function playTrack(index = 0, options = {}) {
 
   if (startTime > 0) await setTrackSource(track);
   else setTrackSource(track, { waitForMetadata: false });
+  if (!isPlaybackCurrent()) return;
 
   try {
     setPlaybackPosition(player, startTime);
@@ -856,14 +887,16 @@ async function playTrack(index = 0, options = {}) {
   await tryPlayCurrentTrack();
 }
 
-function pauseTrack() {
+function pauseTrack({ preserveExternalSession = false } = {}) {
   playbackRequest += 1;
+  recentlyInterruptedBgm = null;
+  if (!preserveExternalSession) externalPlaybackSession = null;
   isPlaybackPending = false;
   clearNavigationResumeState();
   playBlocked = false;
   const player = ensureAudio();
-  player.pause();
   isPlaying = false;
+  player.pause();
   savePlaybackState();
   updatePanelDesc();
   renderPlaylist();
@@ -879,6 +912,7 @@ async function handleTrackAction(index) {
 }
 
 function notifyPersonalBgmPlay(reason = 'play') {
+  recentlyInterruptedBgm = null;
   externalPlaybackSession = null;
 
   window.dispatchEvent(
@@ -907,7 +941,7 @@ export function getBgmPlaybackState() {
   };
 }
 
-export function pauseBgmForExternalAudio(source = 'external-audio') {
+export function pauseBgmForExternalAudio(source = 'external-audio', { resumeInterrupted = false } = {}) {
   const normalizedSource = String(source || 'external-audio').trim();
 
   if (
@@ -922,15 +956,21 @@ export function pauseBgmForExternalAudio(source = 'external-audio') {
 
   const player = audio;
   const track = getCurrentTrack();
-  const savedState = navigationResumeState;
+  const interruption = recentlyInterruptedBgm;
+  const recoverInterruption = resumeInterrupted && interruption &&
+    interruption.request === playbackRequest && interruption.trackId === track?.id &&
+    Date.now() - interruption.pausedAt <= MEDIA_INTERRUPTION_GRACE_MS;
+  const savedState = navigationResumeState || (recoverInterruption ? interruption : null);
+  recentlyInterruptedBgm = null;
   const isActuallyPlaying = Boolean(
-    isPlaybackPending || (isPlaying && player && !player.paused && !player.ended),
+    isPlaybackPending || (isPlaying && player && !player.ended && (!player.paused || resumeInterrupted)),
   );
 
   externalPlaybackSessionSequence += 1;
   externalPlaybackSession = {
     id: externalPlaybackSessionSequence,
     source: normalizedSource,
+    userId: authenticatedUserId || savedState?.userId || '',
     shouldResume: isActuallyPlaying || Boolean(savedState),
     trackId: String(savedState?.trackId || track?.id || '').trim(),
     index: savedState?.index ?? currentIndex,
@@ -940,7 +980,7 @@ export function pauseBgmForExternalAudio(source = 'external-audio') {
   };
 
   if (isActuallyPlaying) {
-    pauseTrack();
+    pauseTrack({ preserveExternalSession: true });
   } else {
     clearNavigationResumeState();
     playBlocked = false;
@@ -955,7 +995,7 @@ export function pauseBgmForExternalAudio(source = 'external-audio') {
 
 export async function restoreBgmAfterExternalAudio(
   handle,
-  { resume = true } = {},
+  { resume = true, canResume = () => true } = {},
 ) {
   const handleId = Number(handle?.id);
   if (!externalPlaybackSession || externalPlaybackSession.id !== handleId) {
@@ -963,41 +1003,123 @@ export async function restoreBgmAfterExternalAudio(
   }
 
   const resumeState = externalPlaybackSession;
-  externalPlaybackSession = null;
-
   if (!resume || !resumeState.shouldResume) {
+    externalPlaybackSession = null;
     savePlaybackState();
     return false;
   }
 
-  const user = await getSessionUser();
-  if (!user) return false;
+  const request = playbackRequest;
+  const isPlaybackCurrent = () => externalPlaybackSession === resumeState &&
+    playbackRequest === request && canResume();
+  const discardResumeState = () => {
+    externalPlaybackSession = null;
+    savePlaybackState();
+  };
 
-  if (!playlist.length) {
-    await syncPlaylistWithSelection({ autoPlay: false });
+  try {
+    // The previously authorized BGM is still loaded in the same authenticated tab.
+    // Do not delay video-end playback on an unrelated session refresh.
+    const canReuseLoadedTrack = resumeState.source === POST_VIDEO_SOURCE &&
+      hasAuthenticatedUser() && resumeState.userId === authenticatedUserId &&
+      resumeState.trackId === currentTrackId && audio?.src;
+    const user = canReuseLoadedTrack ? { id: authenticatedUserId } : await getSessionUser();
+    if (!isPlaybackCurrent()) return false;
+    if (!user || (resumeState.userId && user.id !== resumeState.userId)) {
+      discardResumeState();
+      return false;
+    }
+
+    if (!playlist.length) {
+      await syncPlaylistWithSelection({ autoPlay: false });
+      if (!isPlaybackCurrent()) return false;
+    }
+
+    const nextIndex = resumeState.trackId
+      ? playlist.findIndex((track) => track.id === resumeState.trackId)
+      : resumeState.index;
+    if (nextIndex < 0 || nextIndex >= playlist.length) {
+      discardResumeState();
+      return false;
+    }
+
+    await playTrack(nextIndex, {
+      startTime: Math.max(0, Number(resumeState.currentTime) || 0),
+      autoPlay: true,
+      isPlaybackCurrent,
+    });
+
+    return Boolean(isPlaying && audio && !audio.paused);
+  } catch (error) {
+    if (isPlaybackCurrent()) discardResumeState();
+    throw error;
   }
+}
 
-  let nextIndex = Number.isFinite(resumeState.index)
-    ? resumeState.index
-    : currentIndex;
+function getPlayingPostVideos() {
+  return Array.from(document.querySelectorAll(POST_VIDEO_SELECTOR))
+    .filter((video) => !video.paused && !video.ended && !video.error);
+}
 
-  if (resumeState.trackId) {
-    const matchedIndex = playlist.findIndex(
-      (track) => track.id === resumeState.trackId,
-    );
-    if (matchedIndex >= 0) nextIndex = matchedIndex;
+function cancelPostVideoResume() {
+  postVideoResumeGeneration += 1;
+  if (postVideoResumeTimer !== null) {
+    window.clearTimeout(postVideoResumeTimer);
+    postVideoResumeTimer = null;
   }
+}
 
-  if (nextIndex < 0 || nextIndex >= playlist.length) {
-    nextIndex = 0;
-  }
+function queuePostVideoResume() {
+  if (!postVideoResumeHandle) return;
+  cancelPostVideoResume();
+  const generation = postVideoResumeGeneration;
+  // A second video can start immediately after the first one's pause event.
+  postVideoResumeTimer = window.setTimeout(async () => {
+    postVideoResumeTimer = null;
+    const handle = postVideoResumeHandle;
+    const canResume = () => generation === postVideoResumeGeneration &&
+      handle === postVideoResumeHandle && !getPlayingPostVideos().length;
+    if (!handle || !canResume()) return;
 
-  await playTrack(nextIndex, {
-    startTime: Math.max(0, Number(resumeState.currentTime) || 0),
-    autoPlay: true,
+    try {
+      await restoreBgmAfterExternalAudio(handle, { canResume });
+    } catch (error) {
+      console.warn('[bgm] video playback restore failed:', error);
+    } finally {
+      if (canResume()) postVideoResumeHandle = null;
+    }
+  }, VIDEO_RESUME_DELAY_MS);
+}
+
+function bindPostVideoWatcher() {
+  if (postVideoWatcherBound) return;
+  postVideoWatcherBound = true;
+
+  const onVideoPlay = (event) => {
+    const video = event.target;
+    if (!video?.matches?.(POST_VIDEO_SELECTOR) || video.paused || video.ended) return;
+    cancelPostVideoResume();
+    if (!postVideoResumeHandle || externalPlaybackSession?.id !== postVideoResumeHandle.id) {
+      postVideoResumeHandle = pauseBgmForExternalAudio(POST_VIDEO_SOURCE, { resumeInterrupted: true });
+    }
+  };
+  const onVideoStop = (event) => {
+    if (event.target?.matches?.(POST_VIDEO_SELECTOR)) queuePostVideoResume();
+  };
+  ['play', 'playing'].forEach((event) => document.addEventListener(event, onVideoPlay, true));
+  ['pause', 'ended', 'error', 'emptied'].forEach((event) => document.addEventListener(event, onVideoStop, true));
+
+  window.addEventListener(PERSONAL_BGM_PLAY_EVENT, (event) => {
+    if (event.detail?.state !== 'request') return;
+    cancelPostVideoResume();
+    postVideoResumeHandle = null;
+    getPlayingPostVideos().forEach((video) => video.pause());
   });
-
-  return Boolean(isPlaying && audio && !audio.paused);
+  window.addEventListener('mallin:before-pjax-swap', () => {
+    if (!postVideoResumeHandle) return;
+    getPlayingPostVideos().forEach((video) => video.pause());
+    queuePostVideoResume();
+  });
 }
 
 function getAdjacentTrackIndex(direction) {
@@ -1353,6 +1475,7 @@ async function setupBgmPlayer() {
   bindAuthWatcher();
   bindSelectionWatcher();
   bindStorePreviewWatcher();
+  bindPostVideoWatcher();
 
   const user = await getSessionUser();
   setAuthenticatedUser(user);
