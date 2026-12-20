@@ -42,6 +42,7 @@ function createProfilePlayer({
   );
   const init = runInNewContext(`${profileAudioSource}\ninitProfileFeaturedBgm`, {
     AbortController,
+    setTimeout,
     Audio: class extends EventTarget {
       paused = true;
       currentTime = 0;
@@ -266,7 +267,7 @@ test('iOS와 Android 네이티브 브리지가 외부 오디오를 감지한다'
 });
 
 
-test('대표 BGM은 백그라운드에서 미디어를 해제하고 수동 재생 시 같은 위치를 복원한다', async () => {
+test('대표 BGM은 백그라운드에서 미디어를 해제하고 돌아오면 자동으로 같은 위치에서 이어진다', async () => {
   const profile = createProfilePlayer();
   const ready = profile.init();
   profile.resolveExternalAudioCheck(true);
@@ -280,15 +281,41 @@ test('대표 BGM은 백그라운드에서 미디어를 해제하고 수동 재�
   assert.equal(audio.src, '');
   assert.equal(audio.currentTime, 0);
   assert.ok(profile.calls.includes('release system media session'));
+  assert.equal(profile.calls.includes('discard personal BGM resume'), false);
   profile.setVisibility('visible');
-  profile.setNativeBackground(false);
   assert.equal(audio.paused, true);
   assert.equal(audio.src, '');
-  profile.featuredButton.dispatchEvent(new Event('click'));
-  await Promise.resolve();
+  profile.setNativeBackground(false);
+  await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(audio.paused, false);
   assert.equal(audio.src, 'featured.mp3');
   assert.equal(audio.currentTime, 23);
+  assert.equal(profile.calls.filter(call => call === 'play featured BGM').length, 2);
+  assert.equal(profile.calls.filter(call => call === 'pause personal BGM').length, 1);
+});
+
+test('직접 일시 정지한 대표 BGM은 앱 복귀 후에도 멈춰 있다', async () => {
+  const profile = createProfilePlayer();
+  const ready = profile.init();
+  profile.resolveExternalAudioCheck(true);
+  await ready;
+  const audio = profile.getAudio();
+  audio.currentTime = 9;
+  profile.featuredButton.dispatchEvent(new Event('click'));
+  await Promise.resolve();
+  assert.equal(audio.paused, true);
+  profile.setVisibility('hidden');
+  profile.setNativeBackground(true);
+  profile.setNativeBackground(false);
+  profile.setVisibility('visible');
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(audio.paused, true);
+  assert.equal(audio.src, '');
+  assert.equal(profile.calls.filter(call => call === 'play featured BGM').length, 1);
+  profile.featuredButton.dispatchEvent(new Event('click'));
+  await Promise.resolve();
+  assert.equal(audio.paused, false);
+  assert.equal(audio.currentTime, 9);
 });
 
 test('대표 BGM 자동재생을 판별 중 앱에서 나가면 복귀한 뒤에도 자동 재생하지 않는다', async () => {

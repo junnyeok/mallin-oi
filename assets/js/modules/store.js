@@ -202,13 +202,36 @@ function bindStoreItemBgmPreview(item) {
   };
   let backgroundPaused = false;
   let backgroundPosition = null;
+  let resumeAfterBackground = false;
+  let wantsPlayback = false;
+  let hasStarted = false;
   let playRequest = 0;
+
+  const stopPlayback = () => {
+    wantsPlayback = false;
+    hasStarted = false;
+    resumeAfterBackground = false;
+    playRequest += 1;
+    try {
+      audio.pause();
+      audio.currentTime = 0;
+      backgroundPosition = null;
+    } catch (error) {
+      console.warn('[store] bgm preview stop failed:', error);
+    }
+    notifyStoreItemBgmPreview('stop');
+    updateStoreItemBgmPreviewUi(false, item.name);
+  };
+
   const pausePreviewForBackground = () => {
     if (!backgroundPaused) {
       if (audio.readyState > 0 || backgroundPosition === null) {
         backgroundPosition = Math.max(0, Number(audio.currentTime) || 0);
       }
+      resumeAfterBackground = resumeAfterBackground || (hasStarted && !audio.ended);
       backgroundPaused = true;
+      wantsPlayback = false;
+      hasStarted = false;
       playRequest += 1;
     }
     audio.pause();
@@ -216,7 +239,8 @@ function bindStoreItemBgmPreview(item) {
       audio.removeAttribute('src');
       audio.load();
     }
-    notifyStoreItemBgmPreview('stop');
+    // Keep the preview's suspension of personal BGM until it resumes or is stopped.
+    if (!resumeAfterBackground) notifyStoreItemBgmPreview('stop');
     updateStoreItemBgmPreviewUi(false, item.name);
     if (!isBgmPlaybackForeground()) releaseSiteMediaSession(window);
   };
@@ -226,6 +250,11 @@ function bindStoreItemBgmPreview(item) {
       pausePreviewForBackground();
       return;
     }
+    if (!wantsPlayback) {
+      audio.pause();
+      return;
+    }
+    hasStarted = true;
     updateStoreItemBgmPreviewUi(true, item.name);
   }, { signal });
 
@@ -234,79 +263,97 @@ function bindStoreItemBgmPreview(item) {
   }, { signal });
 
   audio.addEventListener('ended', () => {
-    try {
-      audio.currentTime = 0;
-      backgroundPosition = null;
-    } catch (error) {
-      console.warn('[store] bgm preview ended reset failed:', error);
-    }
-
-    notifyStoreItemBgmPreview('stop');
-    updateStoreItemBgmPreviewUi(false, item.name);
+    if (!backgroundPaused) stopPlayback();
   }, { signal });
 
-  btn.addEventListener(
-    'click',
-    async () => {
-      if (storeItemPreviewAudio !== audio || !isBgmPlaybackForeground()) return;
-      const request = ++playRequest;
+  const startPlayback = async ({ resumeBackground = false } = {}) => {
+    if (storeItemPreviewAudio !== audio || signal.aborted || !isBgmPlaybackForeground()) return;
+    if (resumeBackground && (!resumeAfterBackground || !backgroundPaused)) return;
+    if (!resumeBackground) resumeAfterBackground = false;
 
-      if (!audio.paused) {
-        try {
-          audio.pause();
-          audio.currentTime = 0;
-          backgroundPosition = null;
-        } catch (error) {
-          console.warn('[store] bgm preview stop failed:', error);
-        }
+    const request = ++playRequest;
+    const position = backgroundPosition ?? 0;
+    backgroundPaused = false;
+    wantsPlayback = true;
+    notifyStoreItemBgmPreview('start');
+    const playbackIsCurrent = () => request === playRequest && !signal.aborted &&
+      isBgmPlaybackForeground() && !backgroundPaused && wantsPlayback;
 
-        notifyStoreItemBgmPreview('stop');
-        updateStoreItemBgmPreviewUi(false, item.name);
-        return;
+    try {
+      configureBgmPlaybackSession(window);
+      if (!audio.getAttribute('src')) audio.src = audioPath;
+      try {
+        audio.currentTime = position;
+      } catch {
+        audio.addEventListener('loadedmetadata', () => {
+          if (!signal.aborted && request === playRequest) audio.currentTime = position;
+        }, { once: true, signal });
       }
-
-      const position = backgroundPosition ?? 0;
-      backgroundPaused = false;
-      notifyStoreItemBgmPreview('start');
 
       try {
-        configureBgmPlaybackSession(window);
-        if (!audio.getAttribute('src')) audio.src = audioPath;
-        try {
-          audio.currentTime = position;
-        } catch {
-          audio.addEventListener('loadedmetadata', () => {
-            if (!signal.aborted && request === playRequest) audio.currentTime = position;
-          }, { once: true, signal });
-        }
         await audio.play();
-        if (request !== playRequest || signal.aborted || !isBgmPlaybackForeground() || backgroundPaused) {
-          if (signal.aborted) audio.pause();
-          else if (!isBgmPlaybackForeground() || backgroundPaused) pausePreviewForBackground();
-          return;
-        }
-        backgroundPosition = null;
-        updateStoreItemBgmPreviewUi(true, item.name);
       } catch (error) {
-        if (request !== playRequest || signal.aborted) return;
-        console.error('[store] bgm preview play failed:', error);
-        notifyStoreItemBgmPreview('stop');
-        updateStoreItemBgmPreviewUi(false, item.name);
+        if (!resumeBackground || !playbackIsCurrent() ||
+            !['AbortError', 'NotAllowedError'].includes(error?.name)) throw error;
+        // Older native builds dispatch foreground before lifting WebKit media suspension.
+        await new Promise(resolve => setTimeout(resolve, 100));
+        if (!playbackIsCurrent()) return;
+        await audio.play();
       }
-    },
-    { signal },
-  );
+      if (!playbackIsCurrent()) {
+        if (!signal.aborted && (!isBgmPlaybackForeground() || backgroundPaused)) {
+          pausePreviewForBackground();
+        } else if (signal.aborted || !wantsPlayback) {
+          audio.pause();
+        }
+        return;
+      }
+      hasStarted = true;
+      resumeAfterBackground = false;
+      backgroundPosition = null;
+      updateStoreItemBgmPreviewUi(true, item.name);
+    } catch (error) {
+      if (!playbackIsCurrent()) return;
+      console.error('[store] bgm preview play failed:', error);
+      wantsPlayback = false;
+      hasStarted = false;
+      resumeAfterBackground = false;
+      notifyStoreItemBgmPreview('stop');
+      updateStoreItemBgmPreviewUi(false, item.name);
+    }
+  };
+
+  btn.addEventListener('click', () => {
+    if (storeItemPreviewAudio !== audio || !isBgmPlaybackForeground()) return;
+    if (!audio.paused || (wantsPlayback && !hasStarted)) stopPlayback();
+    else void startPlayback();
+  }, { signal });
+
+  const resumePreviewForForeground = () => {
+    if (!resumeAfterBackground || !backgroundPaused || !isBgmPlaybackForeground()) return;
+    const request = playRequest;
+    setTimeout(() => {
+      if (request !== playRequest || signal.aborted) return;
+      void startPlayback({ resumeBackground: true });
+    }, 0);
+  };
 
   window.addEventListener('pagehide', stopPreview, { signal });
   window.addEventListener('beforeunload', stopPreview, { signal });
   window.addEventListener('popstate', stopPreview, { signal });
   window.addEventListener(BEFORE_PJAX_SWAP_EVENT, stopPreview, { signal });
   window.addEventListener('mallin:app-backgrounded', pausePreviewForBackground, { signal });
+  window.addEventListener('mallin:app-foregrounded', resumePreviewForForeground, { signal });
+  window.addEventListener('mallin:personal-bgm-play', event => {
+    if (event.detail?.state !== 'request' || !storeItemPreviewHasControl) return;
+    stopPlayback();
+  }, { signal });
 
   document.addEventListener(
     'visibilitychange',
     () => {
       if (!isBgmPlaybackForeground()) pausePreviewForBackground();
+      else resumePreviewForForeground();
     },
     { signal },
   );

@@ -44,6 +44,7 @@ function createPreview({ waitForPlay = Promise.resolve() } = {}) {
     releaseSiteMediaSession: () => mediaSessionEvents.push('released'),
     $: () => button,
     AbortController,
+    setTimeout,
     CustomEvent,
     Audio: PreviewAudio,
     STORE_BGM_PREVIEW_EVENT: 'mallin:store-bgm-preview',
@@ -69,7 +70,7 @@ function createPreview({ waitForPlay = Promise.resolve() } = {}) {
   return { audio, events, mediaSessionEvents, setVisibility, setNativeBackground, tap };
 }
 
-test('상점 BGM 미리듣기도 백그라운드에서 현재 지점에 멈추고 직접 재생할 때 이어진다', async () => {
+test('상점 BGM 미리듣기도 백그라운드에서 멈추고 복귀 시 같은 위치에서 자동 재생된다', async () => {
   const {audio, events, mediaSessionEvents, setVisibility, setNativeBackground, tap} = createPreview();
   await tap();
   audio.currentTime = 19.5;
@@ -79,16 +80,35 @@ test('상점 BGM 미리듣기도 백그라운드에서 현재 지점에 멈추�
   assert.equal(audio.src, '');
   assert.equal(audio.currentTime, 0);
   assert.ok(mediaSessionEvents.includes('released'));
-  assert.deepEqual(events, ['start', 'stop']);
+  assert.deepEqual(events, ['start']);
   setVisibility('visible');
-  setNativeBackground(false);
   assert.equal(audio.paused, true);
   assert.equal(audio.src, '');
-  await tap();
+  setNativeBackground(false);
+  await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(audio.paused, false);
   assert.equal(audio.src, './test.mp3');
   assert.equal(audio.currentTime, 19.5);
-  assert.deepEqual(events, ['start', 'stop', 'start']);
+  assert.deepEqual(events, ['start']);
+  await tap();
+  assert.equal(audio.paused, true);
+  assert.deepEqual(events, ['start', 'stop']);
+});
+
+test('직접 미리듣기를 정지하면 복귀 후에도 자동 재생되지 않는다', async () => {
+  const {audio, events, setVisibility, setNativeBackground, tap} = createPreview();
+  await tap();
+  audio.currentTime = 7;
+  await tap();
+  assert.equal(audio.paused, true);
+  setVisibility('hidden');
+  setNativeBackground(true);
+  setNativeBackground(false);
+  setVisibility('visible');
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(audio.paused, true);
+  assert.equal(audio.src, '');
+  assert.deepEqual(events, ['start', 'stop']);
 });
 
 test('상점 BGM 미리듣기의 지연된 재생도 백그라운드 전환 후 다시 시작되지 않는다', async () => {

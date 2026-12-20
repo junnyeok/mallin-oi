@@ -53,7 +53,7 @@ class Element extends EventTarget {
   focus() {}
 }
 
-test('post videos release media and keep their manual resume position when the app leaves the foreground', async (t) => {
+test('post videos restore only active playback when the app returns and release media in the background', async (t) => {
   const window = new EventTarget();
   window.location = { href: 'https://mallin-oi.com/post.html' };
   window.navigator = {
@@ -83,7 +83,7 @@ test('post videos release media and keep their manual resume position when the a
   video.append(source);
   Object.assign(video, {
     currentTime: 0, paused: true, readyState: 0, videoWidth: 640, videoHeight: 360, duration: 120,
-    pause() { this.paused = true; },
+    pause() { this.paused = true; this.dispatchEvent(new Event('pause')); },
     load() { this.currentTime = 0; this.readyState = 0; },
     async play() {
       this.paused = false;
@@ -115,12 +115,31 @@ test('post videos release media and keep their manual resume position when the a
   const poster = video.parentElement.children.find((element) => element.tag === 'button');
   assert.equal(poster.hidden, false);
 
-  // The video remains unloaded until the user starts it again.
+  assert.equal(video.dataset.postVideoResumeOnForeground, 'true');
+  // Duplicate lifecycle events must preserve the original position and play intent.
+  window.dispatchEvent(new Event('mallin:app-backgrounded'));
   window.__MALLINOI_SITE_BACKGROUND__ = false;
   window.dispatchEvent(new Event('mallin:app-foregrounded'));
+  await Promise.resolve();
+  assert.equal(video.paused, false);
+  assert.equal(video.currentTime, 24.5);
+  assert.equal(source.src, 'https://mallin-oi.com/clip.mp4');
+  assert.equal(poster.hidden, true);
+  assert.equal(video.dataset.postVideoResumeOnForeground, undefined);
+  assert.equal(new URL(embed.src).searchParams.get('autoplay'), '0');
+
+  // A manually paused video must remain paused after backgrounding and returning.
+  video.currentTime = 32;
+  video.pause();
+  document.visibilityState = 'hidden';
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(source.src, null);
+  assert.equal(window.navigator.audioSession.type, 'auto');
+  document.visibilityState = 'visible';
+  document.dispatchEvent(new Event('visibilitychange'));
   assert.equal(video.paused, true);
   assert.equal(source.src, null);
-  assert.equal(new URL(embed.src).searchParams.get('autoplay'), '0');
+  assert.equal(video.dataset.postVideoResumeOnForeground, undefined);
 
   // A stale play event after return must not reset the document's new audio session.
   window.navigator.audioSession.type = 'playback';
@@ -132,14 +151,28 @@ test('post videos release media and keep their manual resume position when the a
   poster.dispatchEvent(new Event('click'));
   await Promise.resolve();
   assert.equal(video.paused, false);
-  assert.equal(video.currentTime, 24.5);
-  assert.equal(source.src, 'https://mallin-oi.com/clip.mp4');
+  assert.equal(video.currentTime, 32);
   assert.equal(poster.hidden, true);
 
-  document.visibilityState = 'hidden';
-  document.dispatchEvent(new Event('visibilitychange'));
+  // If the browser blocks an automatic restart, the user can still resume at
+  // the saved position through the in-app play control.
+  window.__MALLINOI_SITE_BACKGROUND__ = true;
+  window.dispatchEvent(new Event('mallin:app-backgrounded'));
+  const originalPlay = video.play;
+  video.play = async () => { throw new Error('Autoplay blocked'); };
+  let failed = false;
+  window.addEventListener('mallin:post-video-background-resume-failed', () => { failed = true; }, { once: true });
+  window.__MALLINOI_SITE_BACKGROUND__ = false;
+  window.dispatchEvent(new Event('mallin:app-foregrounded'));
+  await Promise.resolve();
+  assert.equal(failed, true);
   assert.equal(video.paused, true);
-  assert.equal(source.src, null);
-  assert.equal(window.navigator.audioSession.type, 'auto');
+  assert.equal(video.dataset.postVideoResumeOnForeground, undefined);
+  assert.equal(poster.hidden, false);
+  video.play = originalPlay;
+  poster.dispatchEvent(new Event('click'));
+  await Promise.resolve();
+  assert.equal(video.paused, false);
+  assert.equal(video.currentTime, 32);
   controller.abort();
 });

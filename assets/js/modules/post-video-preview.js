@@ -65,6 +65,8 @@ function bindVideo(video, signal, getStoredPoster) {
   let sourceReleased = false;
   let resumeAt = null;
   let playbackRequest = 0;
+  let playingInForeground = false;
+  let resumeOnForeground = false;
   video.setAttribute('disablepictureinpicture', '');
   video.setAttribute('disableremoteplayback', '');
   video.setAttribute('x-webkit-airplay', 'deny');
@@ -175,9 +177,18 @@ function bindVideo(video, signal, getStoredPoster) {
     }
   }
 
+  function setResumeOnForeground(shouldResume) {
+    resumeOnForeground = shouldResume;
+    if (shouldResume) video.dataset.postVideoResumeOnForeground = 'true';
+    else delete video.dataset.postVideoResumeOnForeground;
+  }
+
   function releaseForBackground() {
     playbackRequest += 1;
     if (!sourceReleased) {
+      const wasPlaying = !video.paused || playingInForeground;
+      setResumeOnForeground(!video.ended && !video.error && (resumeOnForeground || wasPlaying));
+      playingInForeground = false;
       if (!playbackStarted || video.ended) resumeAt = null;
       else if (video.readyState >= 1 || resumeAt === null) resumeAt = video.currentTime || 0;
 
@@ -237,18 +248,37 @@ function bindVideo(video, signal, getStoredPoster) {
   video.addEventListener('play', () => {
     if (stopBackgroundPlayback()) return;
     playbackStarted = true;
+    playingInForeground = true;
     configureBgmPlaybackSession();
   }, { signal });
   video.addEventListener('playing', () => {
     if (stopBackgroundPlayback()) return;
     playbackStarted = true;
+    playingInForeground = true;
+    setResumeOnForeground(false);
     clearDetachedLayout();
     hidePoster();
     updateVideoState();
   }, { signal });
-  video.addEventListener('error', showError, { signal });
-  posterButton.addEventListener('click', async () => {
-    if (!isBgmPlaybackForeground()) return;
+  video.addEventListener('pause', () => {
+    if (!sourceReleased && video.paused && isBgmPlaybackForeground()) {
+      if (playingInForeground) setResumeOnForeground(false);
+      playingInForeground = false;
+    }
+  }, { signal });
+  video.addEventListener('ended', () => {
+    playingInForeground = false;
+    setResumeOnForeground(false);
+  }, { signal });
+  video.addEventListener('error', () => {
+    if (sourceReleased) return;
+    playingInForeground = false;
+    setResumeOnForeground(false);
+    showError();
+  }, { signal });
+
+  async function playVideo({ automatic = false, retry = false } = {}) {
+    if (!active() || !isBgmPlaybackForeground()) return;
     const request = ++playbackRequest;
     posterButton.disabled = true;
     playbackStarted = true;
@@ -262,14 +292,43 @@ function bindVideo(video, signal, getStoredPoster) {
       // remains over it until a frame is playing.
       wrapper.dataset.posterVisible = 'starting';
       await video.play();
-      if (!isBgmPlaybackForeground()) releaseForBackground();
-    } catch {
-      if (!active() || request !== playbackRequest || sourceReleased || video.error) return;
-      clearDetachedLayout();
-      hidePoster();
-      if (!mediaReady) setState('loading');
+      if (!isBgmPlaybackForeground()) {
+        releaseForBackground();
+        return;
+      }
+      if (request === playbackRequest && !video.paused) setResumeOnForeground(false);
+    } catch (error) {
+      if (!active() || request !== playbackRequest || sourceReleased) return;
+      if (automatic && !retry && resumeOnForeground &&
+          (error?.name === 'AbortError' || error?.name === 'NotAllowedError')) {
+        // Older native shells announce foreground shortly before WebKit
+        // unsuspends its media. Retry once while this play request is current.
+        window.setTimeout(() => {
+          if (request === playbackRequest && resumeOnForeground && active() && isBgmPlaybackForeground()) {
+            void playVideo({ automatic: true, retry: true });
+          }
+        }, 250);
+        return;
+      }
+      if (automatic) {
+        // Browser autoplay restrictions can still block playback when a tab
+        // returns. Keep the in-app play button and the saved offset available.
+        setResumeOnForeground(false);
+        playingInForeground = false;
+        if (video.readyState >= 1) resumeAt = video.currentTime;
+        showPoster();
+        setState('ready');
+        releaseSources();
+        window.dispatchEvent(new Event('mallin:post-video-background-resume-failed'));
+      } else if (!video.error) {
+        clearDetachedLayout();
+        hidePoster();
+        if (!mediaReady) setState('loading');
+      }
     }
-  }, { signal });
+  }
+
+  posterButton.addEventListener('click', () => void playVideo(), { signal });
   retry.addEventListener('click', () => {
     if (!isBgmPlaybackForeground()) return;
     setState('loading');
@@ -283,9 +342,14 @@ function bindVideo(video, signal, getStoredPoster) {
     void preparePoster();
   }, { signal });
   const resumePreviewForForeground = () => {
-    if (!sourceReleased || playbackStarted || !isBgmPlaybackForeground()) return;
-    // A video that had not started remains a preview and can continue loading.
-    // A previously played video stays unloaded until its play button is tapped.
+    if (!sourceReleased || !isBgmPlaybackForeground()) return;
+    if (resumeOnForeground) {
+      void playVideo({ automatic: true });
+      return;
+    }
+    // Videos that were manually paused stay paused. A video that had not
+    // started can continue loading its preview in the foreground.
+    if (playbackStarted) return;
     if (posterButton.querySelector('.post-video-preview__poster-image')) return;
     clearDetachedLayout();
     hidePoster();
@@ -303,8 +367,22 @@ function bindVideo(video, signal, getStoredPoster) {
   window.addEventListener('mallin:app-foregrounded', resumePreviewForForeground, { signal });
   window.addEventListener('pagehide', releaseForBackground, { signal });
   window.addEventListener('pageshow', resumePreviewForForeground, { signal });
+  window.addEventListener('mallin:personal-bgm-play', (event) => {
+    if (event.detail?.state !== 'request' || !resumeOnForeground) return;
+    // Starting a different track while the video is restoring supersedes the
+    // pending video (the normal BGM watcher pauses already-playing videos).
+    playbackRequest += 1;
+    setResumeOnForeground(false);
+    playingInForeground = false;
+    if (!sourceReleased) {
+      if (video.readyState >= 1) resumeAt = video.currentTime;
+      showPoster();
+      releaseSources();
+    }
+  }, { signal });
   signal.addEventListener('abort', () => {
     playbackRequest += 1;
+    setResumeOnForeground(false);
     if (!sourceReleased) releaseSources();
   }, { once: true });
 

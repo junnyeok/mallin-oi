@@ -358,6 +358,7 @@ function postVideo() {
   return {
     paused: true,
     ended: false,
+    dataset: {},
     matches: selector => selector.includes('#postBody video'),
     pause() { this.paused = true; },
   };
@@ -491,17 +492,17 @@ test('복귀 중 새 영상이 시작되면 기존 중단 위치를 보존하고
 });
 
 
-test('백그라운드에서 BGM을 현재 위치에 일시정지하고 돌아와서 직접 재생할 때만 이어진다', async () => {
-  const {api, player, stored, setVisibility} = harness({ videos: [] });
+test('백그라운드에서 BGM을 현재 위치에 일시정지하고 돌아오면 자동으로 이어진다', async () => {
+  const {api, player, stored, setVisibility, flushVideoResume} = harness({ videos: [] });
   setVisibility('hidden');
   assert.equal(player.paused, true);
   assert.equal(api.getBgmPlaybackState().isPlaying, false);
   assert.equal(player.src, '');
   assert.equal(api.getBgmPlaybackState().currentTime, 37.5);
   assert.equal(JSON.parse(stored.get(playbackKey)).wasPlaying, false);
+  assert.equal(JSON.parse(stored.get(playbackKey)).resumeOnForeground, true);
   setVisibility('visible');
-  assert.equal(player.paused, true);
-  await api.handleTrackAction(0);
+  await flushVideoResume();
   assert.equal(player.paused, false);
   assert.equal(player.currentTime, 37.5);
 });
@@ -541,7 +542,7 @@ test('앱에서 나간 뒤 돌아와도 이전 미완료 재생 요청은 곡을
   assert.equal(api.getBgmPlaybackState().isPlaying, false);
 });
 
-test('백그라운드 진입은 이미 중단된 영상 BGM의 자동 복귀까지 취소한다', async () => {
+test('영상이 멈춘 직후 앱을 나가면 돌아온 이후에 원래 BGM을 이어서 재생한다', async () => {
   const video = postVideo();
   const {api, player, handlers, setVisibility, flushVideoResume} = harness({ videos: [video] });
   startVideo(video, handlers);
@@ -551,27 +552,29 @@ test('백그라운드 진입은 이미 중단된 영상 BGM의 자동 복귀까�
   await flushVideoResume();
   setVisibility('visible');
   await flushVideoResume();
-  assert.equal(player.paused, true);
+  assert.equal(player.paused, false);
   assert.equal(api.getBgmPlaybackState().isSuspendedForExternalAudio, false);
   assert.equal(api.getBgmPlaybackState().currentTime, 37.5);
 });
 
-test('백그라운드 진입 이후 상점 미리듣기 종료가 이전 BGM을 되살리지 않는다', async () => {
-  const {api, player, windowHandlers, setVisibility} = harness();
+test('백그라운드에서 미리듣기가 끝나면 복귀한 후 이전 BGM을 이어간다', async () => {
+  const {api, player, windowHandlers, setVisibility, flushVideoResume} = harness();
   const onPreview = windowHandlers['mallin:store-bgm-preview'];
   await onPreview({detail: {state: 'start'}});
   assert.equal(player.paused, true);
   setVisibility('hidden');
   await onPreview({detail: {state: 'stop'}});
-  setVisibility('visible');
   assert.equal(player.paused, true);
-  assert.equal(api.getBgmPlaybackState().isPlaying, false);
+  setVisibility('visible');
+  await flushVideoResume();
+  assert.equal(player.paused, false);
+  assert.equal(api.getBgmPlaybackState().isPlaying, true);
 });
 
-test('상점 미리듣기 복귀가 세션 확인 중일 때 백그라운드에 들어가면 복귀 요청도 취소된다', async () => {
+test('상점 미리듣기 복귀가 세션 확인 중일 때 앱을 나가면 포그라운드에서 다시 이어간다', async () => {
   let resolveSession;
   const getSession = () => new Promise(resolve => { resolveSession = resolve; });
-  const {api, player, windowHandlers, setVisibility} = harness({ getSession });
+  const {api, player, windowHandlers, setVisibility, flushVideoResume} = harness({ getSession });
   const onPreview = windowHandlers['mallin:store-bgm-preview'];
   await onPreview({detail: {state: 'start'}});
   const restoring = onPreview({detail: {state: 'stop'}});
@@ -579,8 +582,9 @@ test('상점 미리듣기 복귀가 세션 확인 중일 때 백그라운드에 
   setVisibility('visible');
   resolveSession({ user: { id: 'test-user' } });
   await restoring;
-  assert.equal(player.paused, true);
-  assert.equal(api.getBgmPlaybackState().isPlaying, false);
+  await flushVideoResume();
+  assert.equal(player.paused, false);
+  assert.equal(api.getBgmPlaybackState().isPlaying, true);
 });
 
 test('사이트 안에서 PJAX 페이지를 전환하더라도 BGM은 재생 위치를 유지한다', async () => {
@@ -593,15 +597,14 @@ test('사이트 안에서 PJAX 페이지를 전환하더라도 BGM은 재생 위
 
 
 test('네이티브 백그라운드 이벤트는 웹 뷰가 화면을 보인다고 보고해도 BGM을 정지한다', async () => {
-  const {api, player, windowHandlers} = harness({ videos: [] });
+  const {api, player, windowHandlers, flushVideoResume} = harness({ videos: [] });
   windowHandlers['mallin:app-backgrounded'](new Event('mallin:app-backgrounded'));
   assert.equal(player.paused, true);
   assert.equal(api.getBgmPlaybackState().isPlaying, false);
   await api.handleTrackAction(0);
   assert.equal(player.paused, true);
   windowHandlers['mallin:app-foregrounded'](new Event('mallin:app-foregrounded'));
-  assert.equal(player.paused, true);
-  await api.handleTrackAction(0);
+  await flushVideoResume();
   assert.equal(player.paused, false);
   assert.equal(player.currentTime, 37.5);
 });
@@ -629,7 +632,7 @@ test('앱에서 나간 경우 이후 문서 종료 이벤트가 발생해도 자
   assert.equal(JSON.parse(stored.get(playbackKey)).wasPlaying, false);
 });
 
-test('영상 끝난 뒤 세션 확인 중에 앱을 나가면 지연된 BGM 복귀를 취소한다', async () => {
+test('영상 끝난 뒤 세션 확인 중에 앱을 나가면 포그라운드에서 BGM을 이어간다', async () => {
   const video = postVideo();
   let resolveSession;
   const getSession = () => new Promise(resolve => { resolveSession = resolve; });
@@ -642,12 +645,13 @@ test('영상 끝난 뒤 세션 확인 중에 앱을 나가면 지연된 BGM 복�
   setVisibility('visible');
   resolveSession({ user: { id: 'test-user' } });
   await restoring;
-  assert.equal(player.paused, true);
+  await flushVideoResume();
+  assert.equal(player.paused, false);
   assert.equal(api.getBgmPlaybackState().isSuspendedForExternalAudio, false);
 });
 
-test('새로고침 이어재생이 차단된 상태에서 앱을 나가면 안내와 자동 재시도를 정리한다', async () => {
-  const {api, player, handlers, elements, setVisibility} = harness({
+test('새로고침 이어재생이 차단된 상태에서 앱을 나가면 안내가 닫히고 복귀 시 다시 시도한다', async () => {
+  const {api, player, handlers, elements, setVisibility, flushVideoResume} = harness({
     playing: false,
     session: {[playbackKey]: playbackSnapshot()},
   });
@@ -659,14 +663,13 @@ test('새로고침 이어재생이 차단된 상태에서 앱을 나가면 안�
   assert.equal(elements.bgmReloadResumeNotice, undefined);
   setVisibility('visible');
   player.play = async () => { player.paused = false; };
-  handlers.click();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(player.paused, true);
+  await flushVideoResume();
+  assert.equal(player.paused, false);
   assert.equal(api.getBgmPlaybackState().isStarting, false);
 });
 
 
-test('백그라운드 일시정지 후 앱이 홈 문서를 다시 열어도 같은 곡과 위치를 일시정지 상태로 복원한다', async () => {
+test('백그라운드 일시정지 후 앱이 홈 문서를 다시 열어도 같은 곡과 위치에서 자동 복원한다', async () => {
   const state = harness();
   state.setVisibility('hidden');
   const saved = JSON.parse(state.stored.get(playbackKey));
@@ -677,12 +680,12 @@ test('백그라운드 일시정지 후 앱이 홈 문서를 다시 열어도 같
   assert.equal(restarted.player.paused, true);
   assert.equal(restarted.player.src, '');
   assert.equal(restarted.api.getBgmPlaybackState().currentTime, 37.5);
-  await restarted.api.handleTrackAction(0);
+  await restarted.flushVideoResume();
   assert.equal(restarted.player.paused, false);
   assert.equal(restarted.player.currentTime, 37.5);
 });
 
-test('leaving the app unloads the audio and removes the system media session until explicit play', async () => {
+test('leaving the app removes the system media session until the app returns', async () => {
   const audioSession = { type: 'playback' };
   const actions = new Map([['play', () => {}], ['seekto', () => {}]]);
   const mediaSession = {
@@ -690,7 +693,7 @@ test('leaving the app unloads the audio and removes the system media session unt
     setActionHandler(action, handler) { actions.set(action, handler); },
     setPositionState() { this.positionCleared = true; },
   };
-  const {api, player, setVisibility, list} = harness({ audioSession, mediaSession });
+  const {api, player, setVisibility, list, flushVideoResume} = harness({ audioSession, mediaSession });
   setVisibility('hidden');
   assert.equal(player.src, '');
   assert.equal(mediaSession.metadata, null);
@@ -703,8 +706,94 @@ test('leaving the app unloads the audio and removes the system media session unt
   assert.equal(player.src, '');
   api.renderRows();
   assert.match(list.innerHTML, /data-bgm-seek="0"/);
-  await api.handleTrackAction(0);
+  await flushVideoResume();
   assert.equal(player.src, 'track-1.mp3');
   assert.equal(player.currentTime, 37.5);
   assert.equal(audioSession.type, 'playback');
+});
+
+
+test('원래 직접 정지한 곡은 앱에 돌아와도 정지된 상태와 재생 위치를 유지한다', async () => {
+  const {api, player, setVisibility, stored, flushVideoResume} = harness();
+  api.pauseTrack();
+  setVisibility('hidden');
+  assert.equal(player.src, '');
+  assert.equal(JSON.parse(stored.get(playbackKey)).resumeOnForeground, false);
+  setVisibility('visible');
+  await flushVideoResume();
+  assert.equal(player.paused, true);
+  assert.equal(player.src, '');
+  assert.equal(api.getBgmPlaybackState().currentTime, 37.5);
+});
+
+test('foreground first preserves the resumed video and restarts its suspended BGM only when the video finishes', async () => {
+  const video = postVideo();
+  const {api, player, handlers, windowHandlers, setVisibility, flushVideoResume} = harness({ videos: [video] });
+  startVideo(video, handlers);
+  setVisibility('hidden');
+  video.pause();
+  video.dataset.postVideoResumeOnForeground = 'true';
+  setVisibility('visible');
+  await flushVideoResume();
+  assert.equal(player.paused, true);
+  assert.equal(player.src, '');
+  startVideo(video, handlers);
+  delete video.dataset.postVideoResumeOnForeground;
+  await flushVideoResume();
+  assert.equal(api.getBgmPlaybackState().isSuspendedForExternalAudio, true);
+  finishVideo(video, handlers);
+  await flushVideoResume();
+  assert.equal(player.paused, false);
+  assert.equal(player.currentTime, 37.5);
+});
+
+test('repeated background events and rapid re-entry do not overwrite the offset or start duplicate audio', async () => {
+  const {api, player, setVisibility, windowHandlers, flushVideoResume} = harness();
+  let plays = 0;
+  player.play = async () => { plays++; player.paused = false; };
+  setVisibility('hidden');
+  windowHandlers['mallin:app-backgrounded']();
+  setVisibility('visible');
+  await flushVideoResume();
+  assert.equal(plays, 0);
+  windowHandlers['mallin:app-foregrounded']();
+  windowHandlers['mallin:app-foregrounded']();
+  await flushVideoResume();
+  assert.equal(plays, 1);
+  assert.equal(api.getBgmPlaybackState().currentTime, 37.5);
+});
+
+test('a preview remains in control after foreground and releases the previously playing BGM at its end', async () => {
+  const {api, player, windowHandlers, setVisibility, flushVideoResume} = harness();
+  const onPreview = windowHandlers['mallin:store-bgm-preview'];
+  await onPreview({detail: {state: 'start'}});
+  setVisibility('hidden');
+  setVisibility('visible');
+  await flushVideoResume();
+  assert.equal(player.paused, true);
+  assert.equal(player.src, '');
+  await onPreview({detail: {state: 'stop'}});
+  await flushVideoResume();
+  assert.equal(player.paused, false);
+  assert.equal(api.getBgmPlaybackState().currentTime, 37.5);
+});
+
+test('a transient playback failure can retry only while the app remains visible', async () => {
+  const {api, player, setVisibility, flushVideoResume} = harness();
+  let plays = 0;
+  player.play = async () => {
+    if (++plays === 1) throw new DOMException('not yet unsuspended', 'NotAllowedError');
+    player.paused = false;
+  };
+  setVisibility('hidden');
+  setVisibility('visible');
+  await flushVideoResume();
+  assert.equal(plays, 1);
+  setVisibility('hidden');
+  await flushVideoResume();
+  assert.equal(plays, 1);
+  setVisibility('visible');
+  await flushVideoResume();
+  assert.equal(plays, 2);
+  assert.equal(api.getBgmPlaybackState().currentTime, 37.5);
 });

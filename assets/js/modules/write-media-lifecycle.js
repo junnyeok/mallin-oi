@@ -1,4 +1,4 @@
-import { isBgmPlaybackForeground, releaseSiteMediaSession } from './bgm-audio-session.js';
+import { configureBgmPlaybackSession, isBgmPlaybackForeground, releaseSiteMediaSession } from './bgm-audio-session.js';
 
 const editorSources = new WeakMap();
 const MEDIA_SOURCES = 'video, video source, iframe';
@@ -58,6 +58,9 @@ export function bindWriteMediaLifecycle(editor) {
   const sources = new Map();
   const positions = new Map();
   const autoplay = new Map();
+  const playingVideos = new Set();
+  const resumeVideos = new Set();
+  let playbackGeneration = 0;
   editorSources.set(editor, { sources, autoplay });
   let backgrounded = !isBgmPlaybackForeground();
 
@@ -83,6 +86,12 @@ export function bindWriteMediaLifecycle(editor) {
         });
         video.removeAttribute('autoplay');
       }
+      if (!sources.get(video)?.suspended &&
+          !Array.from(video.querySelectorAll('source')).some((source) => sources.get(source)?.suspended)) {
+        if (video.ended || video.error) resumeVideos.delete(video);
+        else if (!video.paused || playingVideos.has(video)) resumeVideos.add(video);
+      }
+      playingVideos.delete(video);
       if (video.ended) positions.set(video, 0);
       else if (video.readyState >= 1 || !positions.has(video)) {
         positions.set(video, video.currentTime || 0);
@@ -104,6 +113,7 @@ export function bindWriteMediaLifecycle(editor) {
 
   function suspend() {
     backgrounded = true;
+    playbackGeneration += 1;
     if (releaseMedia()) releaseSiteMediaSession();
   }
 
@@ -118,9 +128,29 @@ export function bindWriteMediaLifecycle(editor) {
     }
   }
 
+  function resumeVideo(video, generation, retry = false) {
+    if (generation !== playbackGeneration || backgrounded || !isBgmPlaybackForeground() ||
+        !editor.contains(video) || !resumeVideos.has(video)) return;
+    configureBgmPlaybackSession();
+    void video.play().then(() => {
+      if (generation === playbackGeneration && !backgrounded) resumeVideos.delete(video);
+    }).catch((error) => {
+      if (generation !== playbackGeneration || backgrounded) return;
+      if (!retry && (error?.name === 'AbortError' || error?.name === 'NotAllowedError')) {
+        // The native shell may still be unsuspending WebKit media.
+        window.setTimeout(() => resumeVideo(video, generation, true), 250);
+        return;
+      }
+      // Browser policy may reject the restart; preserve the in-app controls
+      // and the restored position for manual playback.
+      resumeVideos.delete(video);
+    });
+  }
+
   function restore() {
     if (!backgrounded || !isBgmPlaybackForeground()) return;
     backgrounded = false;
+    const generation = ++playbackGeneration;
     const videos = new Set();
     for (const [node, saved] of sources) {
       if (!editor.contains(node) || node.getAttribute('src') !== saved.runtime) {
@@ -145,6 +175,7 @@ export function bindWriteMediaLifecycle(editor) {
     for (const video of videos) {
       video.load();
       restorePosition(video);
+      resumeVideo(video, generation);
     }
   }
 
@@ -153,7 +184,26 @@ export function bindWriteMediaLifecycle(editor) {
   }, { capture: true, signal });
   for (const eventName of ['play', 'playing']) {
     editor.addEventListener(eventName, (event) => {
-      if (event.target.matches?.('video') && (backgrounded || !isBgmPlaybackForeground())) suspend();
+      const video = event.target;
+      if (!video.matches?.('video')) return;
+      if (backgrounded || !isBgmPlaybackForeground()) suspend();
+      else {
+        playingVideos.add(video);
+        if (eventName === 'playing') resumeVideos.delete(video);
+        configureBgmPlaybackSession();
+      }
+    }, { capture: true, signal });
+  }
+  editor.addEventListener('pause', (event) => {
+    const video = event.target;
+    if (!video.matches?.('video') || !video.paused || backgrounded || !isBgmPlaybackForeground()) return;
+    if (playingVideos.delete(video)) resumeVideos.delete(video);
+  }, { capture: true, signal });
+  for (const eventName of ['ended', 'error']) {
+    editor.addEventListener(eventName, (event) => {
+      if (backgrounded || !isBgmPlaybackForeground()) return;
+      playingVideos.delete(event.target);
+      resumeVideos.delete(event.target);
     }, { capture: true, signal });
   }
 
@@ -171,6 +221,8 @@ export function bindWriteMediaLifecycle(editor) {
     for (const node of sources.keys()) if (!editor.contains(node)) sources.delete(node);
     for (const video of positions.keys()) if (!editor.contains(video)) positions.delete(video);
     for (const video of autoplay.keys()) if (!editor.contains(video)) autoplay.delete(video);
+    for (const video of playingVideos) if (!editor.contains(video)) playingVideos.delete(video);
+    for (const video of resumeVideos) if (!editor.contains(video)) resumeVideos.delete(video);
     if (backgrounded || !isBgmPlaybackForeground()) suspend();
   });
   observer.observe(editor, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });

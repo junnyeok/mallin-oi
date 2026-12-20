@@ -20,6 +20,7 @@ class MediaNode {
   closest(tag) { return this.tag === tag ? this : this.parentVideo || null; }
   querySelectorAll(selector) { return selector === 'source' && this.source ? [this.source] : []; }
   pause() { this.paused = true; }
+  async play() { this.paused = false; this.readyState = 4; }
   load() { this.currentTime = 0; this.readyState = 0; }
   clone() { return new MediaNode(this.tag, this.attrs); }
   get html() {
@@ -37,7 +38,7 @@ class Editor extends EventTarget {
   get innerHTML() { return this.nodes.map((node) => node.html).join(''); }
 }
 
-test('write editor background release keeps original serialized media, and returns paused without autoplay', (t) => {
+test('write editor resumes active media without changing serialized content or restarting manually paused media', async (t) => {
   const original = { window: globalThis.window, document: globalThis.document, MutationObserver: globalThis.MutationObserver };
   const window = new EventTarget();
   const document = new EventTarget();
@@ -72,18 +73,21 @@ test('write editor background release keeps original serialized media, and retur
 
   window.__MALLINOI_SITE_BACKGROUND__ = false;
   window.dispatchEvent(new Event('mallin:app-foregrounded'));
-  assert.equal(video.paused, true);
+  assert.equal(video.paused, false);
   assert.equal(video.currentTime, 15);
   assert.equal(video.getAttribute('src'), '/clip.mp4');
   assert.equal(video.hasAttribute('autoplay'), false);
   assert.equal(new URL(iframe.getAttribute('src')).searchParams.get('autoplay'), '0');
   assert.equal(getWriteEditorHtml(editor), before);
 
-  // Another background/foreground cycle must keep the original serialized URL.
+  await Promise.resolve();
+  // Another background/foreground cycle must keep the original serialized URL and a manual pause.
+  video.pause();
   window.__MALLINOI_SITE_BACKGROUND__ = true;
   window.dispatchEvent(new Event('mallin:app-backgrounded'));
   window.__MALLINOI_SITE_BACKGROUND__ = false;
   window.dispatchEvent(new Event('mallin:app-foregrounded'));
   assert.equal(getWriteEditorHtml(editor), before);
   assert.equal(video.currentTime, 15);
+  assert.equal(video.paused, true);
 });
