@@ -2,18 +2,23 @@
 export function getPickerGeometry({
   editorTop, editorBottom, caretTop, caretBottom, viewportTop = 0, viewportBottom,
 }) {
-  const top = viewportTop + 8;
-  const bottom = viewportBottom - 8;
+  // The panel can overlap the editable content, but must fit within the visible
+  // part of that editor, including when the keyboard reduces the viewport.
+  const top = Math.max(editorTop + 8, viewportTop + 8);
+  const bottom = Math.min(editorBottom - 8, viewportBottom - 8);
   const panelHeight = Math.max(0, Math.min(320, bottom - top));
+  const caretVisible = caretTop >= editorTop && caretTop < editorBottom;
+  const buttonTop = caretVisible ? Math.min(caretTop, Math.max(editorTop, editorBottom - 44)) : caretTop;
   const anchor = Math.min(editorBottom, Math.max(editorTop, caretTop));
   const preferredTop = Math.max(anchor + 50, Math.min(editorBottom, caretBottom) + 8);
-  // The open panel follows the caret until it reaches an edge of the visible viewport.
   const panelTop = Math.max(top, Math.min(preferredTop, bottom - panelHeight));
   return {
-    buttonTop: caretTop,
-    caretVisible: caretTop >= editorTop && caretTop < editorBottom,
+    buttonTop,
+    caretVisible,
     panelTop,
     panelHeight,
+    // Keep its open state when too little of the editor is visible for the header.
+    panelVisible: panelHeight >= 90,
   };
 }
 
@@ -79,7 +84,9 @@ export function attachWriteEmoticonAnchor({ editor, toggle, panel, getRange }) {
     frame = 0;
     if (!editor.isConnected) { dispose(); return; }
     const box = editor.getBoundingClientRect();
-    const origin = wrap.getBoundingClientRect().top;
+    const wrapBox = wrap.getBoundingClientRect();
+    const originTop = wrapBox.top + wrap.clientTop;
+    const originLeft = wrapBox.left + wrap.clientLeft;
     const caret = caretRect();
     const viewport = window.visualViewport;
     const viewportTop = viewport?.offsetTop ?? 0;
@@ -93,17 +100,18 @@ export function attachWriteEmoticonAnchor({ editor, toggle, panel, getRange }) {
       viewportBottom,
     });
     toggle.style.visibility = layout.caretVisible ? '' : 'hidden';
-    wrap.style.setProperty('--write-emoticon-top', `${layout.buttonTop - origin}px`);
+    wrap.style.setProperty('--write-emoticon-top', `${layout.buttonTop - originTop}px`);
     if (!panel.hidden) {
       const viewportLeft = viewport?.offsetLeft ?? 0;
       const viewportWidth = viewport?.width ?? window.innerWidth;
-      const panelWidth = Math.max(0, Math.min(box.width - 20, viewportWidth - 16));
-      const panelLeft = Math.max(viewportLeft + 8,
-        Math.min(box.left + 10, viewportLeft + viewportWidth - 8 - panelWidth));
-      panel.style.setProperty('--write-emoticon-panel-top', `${layout.panelTop}px`);
-      panel.style.setProperty('--write-emoticon-panel-left', `${panelLeft}px`);
+      const panelLeft = Math.max(box.left + 10, viewportLeft + 8);
+      const panelRight = Math.min(box.right - 10, viewportLeft + viewportWidth - 8);
+      const panelWidth = Math.max(0, panelRight - panelLeft);
+      panel.style.setProperty('--write-emoticon-panel-top', `${layout.panelTop - originTop}px`);
+      panel.style.setProperty('--write-emoticon-panel-left', `${panelLeft - originLeft}px`);
       panel.style.setProperty('--write-emoticon-panel-width', `${panelWidth}px`);
       panel.style.setProperty('--write-emoticon-panel-height', `${layout.panelHeight}px`);
+      panel.style.visibility = layout.panelVisible && panelWidth >= 140 ? '' : 'hidden';
     }
     const buttonRect = toggle.getBoundingClientRect();
     if (!layout.caretVisible || buttonRect.bottom <= viewportTop || buttonRect.top >= viewportBottom) {
@@ -130,7 +138,10 @@ export function attachWriteEmoticonAnchor({ editor, toggle, panel, getRange }) {
     panel.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
     toggle.setAttribute('aria-label', open ? '이모티콘 닫기' : '이모티콘 열기');
-    schedule();
+    if (open) {
+      cancelAnimationFrame(frame);
+      update();
+    } else schedule();
   }
   function selectionChanged() {
     const selection = window.getSelection();
