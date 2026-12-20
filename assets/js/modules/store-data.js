@@ -2756,7 +2756,7 @@ export const STORE_ITEMS = [
     previewAudioPath: CHRISTMAS_BGM_AUDIO,
     price: 629,
     state: '판매 중',
-    description: '크리스마스가 왔오이~.',
+    description: '크리스마스가 왔오이~',
     detailDescription:
       '구매하면 내프로필의 인벤토리에 추가되고, 장착 후 상단 BGM 버튼 팝업에서 재생할 수 있어.',
     previewImages: CHRISTMAS_BGM_PREVIEW,

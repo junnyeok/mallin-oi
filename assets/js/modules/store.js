@@ -378,7 +378,7 @@ function renderStoreCard(item, { compact = false, detailHref = getStoreItemDetai
 
   return `
     <article class="${cardClassName}" id="item-${item.id}">
-      <div class="store-card__thumb">${renderStoreThumb(item)}</div>
+      <a class="store-card__thumb" href="${escapeAttribute(detailHref)}" aria-label="${escapeAttribute(item.name)} 상품 보러가기">${renderStoreThumb(item)}</a>
       <div class="store-card__body">
         <div class="store-card__top">
           <span class="store-card__badge">${item.badge}</span>
@@ -391,7 +391,7 @@ function renderStoreCard(item, { compact = false, detailHref = getStoreItemDetai
         <p class="store-card__price">${formatPrice(item.price)}</p>
 
         <div class="store-card__actions">
-          <a class="store-card__btn store-card__btn--primary" href="${detailHref}">
+          <a class="store-card__btn store-card__btn--primary" href="${escapeAttribute(detailHref)}">
             보러가기
           </a>
         </div>

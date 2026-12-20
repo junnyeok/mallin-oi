@@ -72,3 +72,20 @@ test('상세 화면 복귀 링크도 상태를 사용하며 루트와 www 코드
   assert.ok(source.includes("storeListStateHref('./store.html', readStoreListState())"));
   assert.equal(source,await readFile('www/assets/js/modules/store.js','utf8'));
 });
+
+test('홈과 상점 상품 이미지가 보러가기 버튼과 동일한 상세 링크를 사용한다', () => {
+  const ctx = vm.createContext({
+    getStoreItemDetailHref: id => `./store-item.html?id=${id}`,
+    renderStoreThumb: () => '<img src="./cover.png" alt="">',
+    formatPrice: price => String(price),
+  });
+  vm.runInContext(source.slice(source.indexOf('function escapeAttribute('), source.indexOf('function updateStoreItemBgmPreviewUi(')), ctx);
+  vm.runInContext(source.slice(source.indexOf('function renderStoreCard('), source.indexOf('function initHomeStoreSection(')), ctx);
+  const item = { id: 'bgm', name: `Shop's Closed`, price: 578 };
+  const home = ctx.renderStoreCard(item, { compact: true });
+  const list = ctx.renderStoreCard(item, { detailHref: './store-item.html?id=bgm&category=bgm&page=2' });
+  const linkHrefs = markup => Array.from(markup.matchAll(/<a class="store-card__(?:thumb|btn store-card__btn--primary)" href="([^"]+)"/g), match => match[1]);
+  assert.deepEqual(linkHrefs(home), ['./store-item.html?id=bgm', './store-item.html?id=bgm']);
+  assert.deepEqual(linkHrefs(list), Array(2).fill('./store-item.html?id=bgm&amp;category=bgm&amp;page=2'));
+  assert.match(home, /aria-label="Shop&#39;s Closed 상품 보러가기"><img[^>]+><\/a>/);
+});

@@ -203,6 +203,11 @@
     rgba(255, 255, 255, 1)
   );
   font-size: 56px;
+  cursor: pointer;
+}
+
+.store-card__thumb:focus-visible {
+  outline-offset: -3px;
 }
 
 .store-card__thumb-image {

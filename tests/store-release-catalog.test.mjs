@@ -174,7 +174,7 @@ test('Christmas BGM preserves the requested product data and uses identical audi
   assert.equal(item.badge, 'BGM');
   assert.equal(item.icon, '🎄🎵');
   assert.equal(item.state, '판매 중');
-  assert.equal(item.description, '크리스마스가 왔오이~.');
+  assert.equal(item.description, '크리스마스가 왔오이~');
   assert.equal(item.detailDescription, '구매하면 내프로필의 인벤토리에 추가되고, 장착 후 상단 BGM 버튼 팝업에서 재생할 수 있어.');
   assert.equal(item.isPurchasable, true);
   assert.equal(item.previewImages.length, 1);
