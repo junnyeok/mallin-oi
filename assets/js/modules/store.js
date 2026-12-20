@@ -1,3 +1,5 @@
+import { configureBgmPlaybackSession } from './bgm-audio-session.js';
+
 let STORE_ITEMS;
 let getFeaturedStoreItems;
 let getStoreItemById;
@@ -236,6 +238,7 @@ function bindStoreItemBgmPreview(item) {
 
       try {
         audio.currentTime = 0;
+        configureBgmPlaybackSession(window);
         await audio.play();
         updateStoreItemBgmPreviewUi(true, item.name);
       } catch (error) {

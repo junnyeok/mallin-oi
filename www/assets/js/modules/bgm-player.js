@@ -1,5 +1,6 @@
 import { loadItemOrder, getItemOrder, sortByItemOrder, appendItemOrderButton } from './inventory-order.js';
 import { supabase } from './supabase-client.js';
+import { configureBgmPlaybackSession } from './bgm-audio-session.js';
 import {
   getCurrentSession,
   showLoginRequiredPopup,
@@ -804,6 +805,7 @@ async function tryPlayCurrentTrack({ resumeNavigation = false } = {}) {
 
   try {
     setTrackSource(track, { waitForMetadata: false });
+    configureBgmPlaybackSession(window);
     await player.play();
     if (request !== playbackRequest) return;
     isPlaying = true;

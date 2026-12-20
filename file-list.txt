@@ -540,6 +540,7 @@
 ./assets/js/modules/app-calendar.js
 ./assets/js/modules/app-update-popup.js
 ./assets/js/modules/auth-store.js
+./assets/js/modules/bgm-audio-session.js
 ./assets/js/modules/bgm-player.js
 ./assets/js/modules/bgm-preferences.js
 ./assets/js/modules/calendar-app-download-popup.js
@@ -1785,6 +1786,7 @@
 ./www/assets/js/modules/app-calendar.js
 ./www/assets/js/modules/app-update-popup.js
 ./www/assets/js/modules/auth-store.js
+./www/assets/js/modules/bgm-audio-session.js
 ./www/assets/js/modules/bgm-player.js
 ./www/assets/js/modules/bgm-preferences.js
 ./www/assets/js/modules/calendar-app-download-popup.js

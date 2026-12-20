@@ -1,5 +1,6 @@
 import { syncLeafFrameSize } from './profile-leaf-frame.js';
 import { loadProfileLevel } from './profile-level.js';
+import { configureBgmPlaybackSession } from './bgm-audio-session.js';
 import { loadItemOrder, getItemOrder, sortByItemOrder, appendItemOrderButton } from './inventory-order.js';
 import { initEmoticonInventoryReturn } from './emoticon-inventory-return.js';
 import { supabase } from './supabase-client.js';
@@ -241,7 +242,7 @@ function isProfilePageUrl(rawUrl = '') {
   }
 }
 
-async function playProfileFeaturedBgm(state) {
+async function playProfileFeaturedBgm(state, { autoPlay = false } = {}) {
   if (!state || profileFeaturedBgmState !== state) return false;
 
   profileFeaturedBgmResumeHandle = pauseBgmForExternalAudio(
@@ -249,6 +250,7 @@ async function playProfileFeaturedBgm(state) {
   );
 
   try {
+    if (!autoPlay) configureBgmPlaybackSession(window);
     await state.audio.play();
     return true;
   } catch (error) {
@@ -429,7 +431,7 @@ async function initProfileFeaturedBgm(
   // 일반 웹/PWA는 다른 앱의 재생 상태를 조회할 수 없다. 지원되는
   // WebKit에서는 ambient 세션으로 재생해 기존 외부 오디오를 중단하지 않는다.
   configureSecondaryAudioSession(window);
-  await playProfileFeaturedBgm(state);
+  await playProfileFeaturedBgm(state, { autoPlay: true });
 }
 
 function escapeHtml(str) {

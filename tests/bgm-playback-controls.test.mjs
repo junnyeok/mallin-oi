@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import test from 'node:test';
+import { configureBgmPlaybackSession } from '../assets/js/modules/bgm-audio-session.js';
 
 const source = (await readFile(new URL('../assets/js/modules/bgm-player.js', import.meta.url), 'utf8'))
   .replace(/^import[\s\S]*?;\n/gm, '')
@@ -10,7 +11,7 @@ const source = (await readFile(new URL('../assets/js/modules/bgm-player.js', imp
 
 const playbackKey = 'mallin_bgm_play_state_v3';
 
-function harness({ session = {}, local = {}, playing = true } = {}) {
+function harness({ session = {}, local = {}, playing = true, audioSession } = {}) {
   const stored = new Map(Object.entries(session));
   const localStored = new Map(Object.entries(local));
   const storage = (values) => ({
@@ -26,7 +27,8 @@ function harness({ session = {}, local = {}, playing = true } = {}) {
   const player = { src: 'track-1.mp3', duration: 200, readyState: 1, currentTime: playing ? 37.5 : 0, paused: !playing, pause() { this.paused = true; }, async play() { this.paused = false; } };
   const elements = {bgmMenu: menu, bgmPanel: panel, bgmBtn: button, bgmList: list};
   const context = {
-    window: {__SITE_VERSION__: 'test'},
+    window: {__SITE_VERSION__: 'test', navigator: { audioSession }},
+    configureBgmPlaybackSession,
     document: {
       getElementById: id => elements[id],
       addEventListener: (type, fn) => { handlers[type] = fn; },
@@ -70,6 +72,35 @@ test('pause preserves time and same-track play resumes', async () => {
   await api.handleTrackAction(0);
   assert.equal(player.paused, false);
   assert.equal(player.currentTime, 37.5);
+});
+
+test('manual BGM playback switches a previously ambient WebKit session to media playback', async () => {
+  const audioSession = { type: 'ambient' };
+  const { api, player } = harness({ audioSession });
+  api.pauseTrack();
+  player.play = async () => {
+    assert.equal(audioSession.type, 'playback');
+    player.paused = false;
+  };
+  await api.handleTrackAction(0);
+  assert.equal(player.currentTime, 37.5);
+  assert.equal(api.getBgmPlaybackState().isPlaying, true);
+
+  // A profile auto-play can change the same document's session again.
+  audioSession.type = 'ambient';
+  await api.playNextTrack();
+  assert.equal(audioSession.type, 'playback');
+});
+
+test('BGM playback remains available if the browser does not expose a writable audio session', async () => {
+  const audioSession = {
+    get type() { return 'ambient'; },
+    set type(value) { throw new Error('Audio session type unavailable'); },
+  };
+  const { api, player } = harness({ audioSession, playing: false });
+  await api.handleTrackAction(0);
+  assert.equal(player.paused, false);
+  assert.equal(configureBgmPlaybackSession({ navigator: {} }), false);
 });
 
 test('the loaded song keeps its seek bar when paused and the bar follows track changes', async () => {

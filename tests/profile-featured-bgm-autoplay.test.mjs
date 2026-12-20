@@ -23,6 +23,7 @@ function createProfilePlayer({
 } = {}) {
   const personalPlayback = { isPlaying, isStarting };
   const calls = [];
+  const featuredButton = new EventTarget();
   let resolveExternalAudioCheck;
   const externalAudioCheck = new Promise((resolve) => {
     resolveExternalAudioCheck = resolve;
@@ -43,7 +44,7 @@ function createProfilePlayer({
     },
     window: new EventTarget(),
     document: { body: { dataset: { page: 'profile' } } },
-    $: () => new EventTarget(),
+    $: (id) => id === 'profileFeaturedBgmBtn' ? featuredButton : new EventTarget(),
     profileFeaturedBgmState: null,
     profileFeaturedBgmResumeHandle: null,
     PERSONAL_BGM_PLAY_EVENT: 'mallin:personal-bgm-play',
@@ -59,10 +60,11 @@ function createProfilePlayer({
     getBgmPlaybackState: () => personalPlayback,
     waitForBgmResumeCheck: () => resumeCheck,
     configureSecondaryAudioSession: () => calls.push('configure audio session'),
+    configureBgmPlaybackSession: () => calls.push('configure media audio session'),
     pauseBgmForExternalAudio: () => calls.push('pause personal BGM'),
   });
 
-  return { init, calls, resolveExternalAudioCheck, personalPlayback };
+  return { init, calls, resolveExternalAudioCheck, personalPlayback, featuredButton };
 }
 
 function createNativeWindow(isPlaying) {
@@ -148,6 +150,20 @@ test('내 BGM이 멈춰 있고 외부 오디오도 없으면 대표 BGM을 재�
   assert.deepEqual(profile.calls, [
     'configure audio session',
     'pause personal BGM',
+    'play featured BGM',
+  ]);
+});
+
+test('대표 BGM 재생 버튼을 직접 누르면 미디어 오디오 세션을 사용한다', async () => {
+  const profile = createProfilePlayer();
+  const ready = profile.init();
+  profile.resolveExternalAudioCheck(false);
+  await ready;
+
+  profile.featuredButton.dispatchEvent(new Event('click'));
+  assert.deepEqual(profile.calls, [
+    'pause personal BGM',
+    'configure media audio session',
     'play featured BGM',
   ]);
 });
