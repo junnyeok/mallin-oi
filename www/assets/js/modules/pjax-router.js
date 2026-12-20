@@ -237,12 +237,19 @@ let isNavigating = false;
 const PJAX_NAVIGATE_GLOBAL_KEY = '__mallinNavigate';
 let currentNavToken = 0;
 
+function markSameSiteDocumentNavigation(url) {
+  if (new URL(url, window.location.href).origin === window.location.origin) {
+    window.dispatchEvent(new Event('mallin:bgm-document-navigation'));
+  }
+}
+
 export function navigateSitePage(href, options = {}) {
   const navigate = window[PJAX_NAVIGATE_GLOBAL_KEY];
   if (typeof navigate === 'function') {
     return navigate(href, { preserveHash: true, ...options });
   }
 
+  markSameSiteDocumentNavigation(href);
   if (options.replace) {
     window.location.replace(href);
   } else {
@@ -280,6 +287,7 @@ export async function initPjaxRouter({
 
     if (!isPjaxAllowedUrl(nextUrl)) {
       if (softRefresh) return false;
+      markSameSiteDocumentNavigation(nextUrl);
       window.location.href = nextUrl.toString();
       return;
     }
@@ -289,6 +297,7 @@ export async function initPjaxRouter({
     const navToken = ++currentNavToken;
     const isCurrent = () => navToken === currentNavToken;
     if (fromHistory && HISTORY_RELOAD_DURING_INIT.has(initializingPage)) {
+      markSameSiteDocumentNavigation(window.location.href);
       window.location.reload();
       return;
     }
@@ -306,6 +315,7 @@ export async function initPjaxRouter({
 
       if (!currentMain || !nextMain) {
         if (softRefresh) throw new Error('Refresh content unavailable');
+        markSameSiteDocumentNavigation(nextUrl);
         window.location.href = nextUrl.toString();
         return;
       }
@@ -358,6 +368,7 @@ export async function initPjaxRouter({
       if (!isCurrent()) return;
       console.error('[pjax] navigation failed:', error);
       if (softRefresh) return false;
+      markSameSiteDocumentNavigation(nextUrl);
       window.location.href = nextUrl.toString();
     } finally {
       if (isCurrent()) {
@@ -390,6 +401,7 @@ export async function initPjaxRouter({
 
     if (!isPjaxAllowedUrl(nextUrl)) {
       currentNavToken += 1;
+      markSameSiteDocumentNavigation(window.location.href);
       window.location.reload();
       return;
     }

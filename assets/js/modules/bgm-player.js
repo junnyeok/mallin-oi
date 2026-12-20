@@ -1,6 +1,6 @@
 import { loadItemOrder, getItemOrder, sortByItemOrder, appendItemOrderButton } from './inventory-order.js';
 import { supabase } from './supabase-client.js';
-import { configureBgmPlaybackSession } from './bgm-audio-session.js';
+import { configureBgmPlaybackSession, isBgmPlaybackForeground } from './bgm-audio-session.js';
 import {
   getCurrentSession,
   showLoginRequiredPopup,
@@ -36,6 +36,9 @@ let shuffleCursor = -1;
 const trackDurations = new Map();
 let scrubbingSeek = null;
 let playbackRequest = 0;
+let backgroundPaused = false;
+let documentUnloading = false;
+let continuingSiteNavigation = false;
 let isPlaybackPending = false;
 let navigationResumeState = getTabPlaybackState();
 let resolveNavigationResumeCheck;
@@ -199,7 +202,7 @@ function setPanelDesc(text) {
   if (desc) desc.textContent = text;
 }
 
-function getTabPlaybackState() {
+function getTabPlaybackState({ includeBackgroundPaused = false } = {}) {
   try {
     // Track preferences are shared. The intention to keep playing belongs to this tab.
     const raw =
@@ -209,11 +212,12 @@ function getTabPlaybackState() {
     if (!raw) return null;
 
     const parsed = JSON.parse(raw);
-    if (!parsed?.wasPlaying || !parsed.trackId) return null;
+    if (!parsed?.trackId || (!parsed.wasPlaying && !(includeBackgroundPaused && parsed.pausedByBackground))) return null;
     const time = Number(parsed.currentTime);
 
     return {
       userId: String(parsed.userId || ''),
+      pausedByBackground: Boolean(parsed.pausedByBackground && !parsed.wasPlaying),
       trackId: String(parsed.trackId),
       index: Number.isFinite(Number(parsed.index)) ? Number(parsed.index) : 0,
       currentTime: Number.isFinite(time) ? Math.max(0, time) : 0,
@@ -246,6 +250,7 @@ function savePlaybackState() {
           : player && Number.isFinite(player.currentTime)
             ? player.currentTime
             : 0,
+      pausedByBackground: backgroundPaused,
       wasPlaying: Boolean(
         suspendedState || isPlaybackPending ||
         (isPlaying && player && !player.paused && !player.ended),
@@ -437,6 +442,10 @@ function ensureAudio() {
 
   audio.addEventListener('play', () => {
     if (audio.paused) return;
+    if (!isBgmPlaybackForeground() || backgroundPaused) {
+      audio.pause();
+      return;
+    }
     if (postVideoResumeHandle && externalPlaybackSession?.id === postVideoResumeHandle.id && getPlayingPostVideos().length) {
       audio.pause();
       return;
@@ -493,7 +502,8 @@ function ensureAudio() {
   audio.addEventListener('durationchange', updateDuration);
 
   audio.addEventListener('ended', () => {
-    playNextTrack().catch((error) => {
+    if (!isBgmPlaybackForeground() || backgroundPaused) return;
+    playNextTrack({ userInitiated: false }).catch((error) => {
       console.error('[bgm] next track failed:', error);
     });
   });
@@ -730,7 +740,9 @@ function setTrackSource(track, { waitForMetadata = true } = {}) {
 }
 
 async function syncPlaylistWithSelection({ autoPlay = false } = {}) {
+  const request = playbackRequest;
   const nextPlaylist = await loadOwnedBgmList();
+  autoPlay = autoPlay && request === playbackRequest && isBgmPlaybackForeground() && !backgroundPaused;
   const nextTrackIds = new Set(
     nextPlaylist.map((track) => String(track?.id || '').trim()).filter(Boolean),
   );
@@ -781,9 +793,42 @@ async function syncPlaylistWithSelection({ autoPlay = false } = {}) {
   }
 }
 
+async function restoreBackgroundPausedPosition(savedState) {
+  if (!savedState || !isBgmPlaybackForeground() || savedState.userId !== authenticatedUserId) return;
+  const index = playlist.findIndex((track) => track.id === savedState.trackId);
+  if (index < 0) return;
+  backgroundPaused = true;
+  const request = playbackRequest;
+  currentIndex = index;
+  saveIndex(index);
+  const track = getCurrentTrack();
+  const player = ensureAudio();
+  player.preload = 'metadata';
+  try {
+    setTrackSource(track, { waitForMetadata: false });
+    // Set the default position immediately so a tap during metadata loading also resumes here.
+    setPlaybackPosition(player, savedState.currentTime);
+    if (savedState.currentTime > 0 && player.readyState < 1) {
+      await waitForSeekable(player);
+      if (currentTrackId !== track.id || request !== playbackRequest) return;
+      setPlaybackPosition(player, savedState.currentTime);
+    }
+    if (request === playbackRequest) savePlaybackState();
+    renderPlaylist();
+    updatePanelDesc();
+  } catch (error) {
+    console.warn('[bgm] failed to restore paused position:', error);
+  }
+}
+
 async function resumeAfterNavigation() {
   const savedState = navigationResumeState;
-  if (!savedState) return;
+  if (!savedState) {
+    const pausedState = getTabPlaybackState({ includeBackgroundPaused: true });
+    if (pausedState?.pausedByBackground) await restoreBackgroundPausedPosition(pausedState);
+    return;
+  }
+  if (!isBgmPlaybackForeground() || backgroundPaused) return;
 
   const index = playlist.findIndex((track) => track.id === savedState.trackId);
   if (index < 0) {
@@ -812,7 +857,9 @@ async function resumeAfterNavigation() {
   }
 }
 
-async function tryPlayCurrentTrack({ resumeNavigation = false } = {}) {
+async function tryPlayCurrentTrack({ resumeNavigation = false, userInitiated = false } = {}) {
+  if (!isBgmPlaybackForeground() || (backgroundPaused && !userInitiated)) return;
+  if (userInitiated) backgroundPaused = false;
   const request = ++playbackRequest;
   const player = ensureAudio();
   const track = getCurrentTrack();
@@ -836,7 +883,11 @@ async function tryPlayCurrentTrack({ resumeNavigation = false } = {}) {
     setTrackSource(track, { waitForMetadata: false });
     configureBgmPlaybackSession(window);
     await player.play();
-    if (request !== playbackRequest) return;
+    if (request !== playbackRequest || !isBgmPlaybackForeground() || backgroundPaused) {
+      // A play promise may finish after iOS has already sent the app to the background.
+      if (!isBgmPlaybackForeground() || backgroundPaused) player.pause();
+      return;
+    }
     isPlaying = true;
     clearNavigationResumeState();
   } catch (error) {
@@ -857,8 +908,11 @@ async function tryPlayCurrentTrack({ resumeNavigation = false } = {}) {
 async function playTrack(index = 0, options = {}) {
   if (!playlist.length) return;
 
-  const { startTime = 0, autoPlay = true, isPlaybackCurrent = () => true } = options;
-  if (!isPlaybackCurrent()) return;
+  const { startTime = 0, autoPlay = true, userInitiated = false, isPlaybackCurrent = () => true } = options;
+  const request = playbackRequest;
+  const canContinue = () => isPlaybackCurrent() && request === playbackRequest &&
+    isBgmPlaybackForeground() && (!backgroundPaused || userInitiated);
+  if (!canContinue()) return;
 
   const safeIndex =
     index >= 0 && index < playlist.length ? index : Math.max(0, currentIndex);
@@ -871,7 +925,7 @@ async function playTrack(index = 0, options = {}) {
 
   if (startTime > 0) await setTrackSource(track);
   else setTrackSource(track, { waitForMetadata: false });
-  if (!isPlaybackCurrent()) return;
+  if (!canContinue()) return;
 
   try {
     setPlaybackPosition(player, startTime);
@@ -884,7 +938,7 @@ async function playTrack(index = 0, options = {}) {
     return;
   }
 
-  await tryPlayCurrentTrack();
+  await tryPlayCurrentTrack({ userInitiated });
 }
 
 function pauseTrack({ preserveExternalSession = false } = {}) {
@@ -894,9 +948,8 @@ function pauseTrack({ preserveExternalSession = false } = {}) {
   isPlaybackPending = false;
   clearNavigationResumeState();
   playBlocked = false;
-  const player = ensureAudio();
   isPlaying = false;
-  player.pause();
+  audio?.pause();
   savePlaybackState();
   updatePanelDesc();
   renderPlaylist();
@@ -905,10 +958,10 @@ function pauseTrack({ preserveExternalSession = false } = {}) {
 async function handleTrackAction(index) {
   if (index === currentIndex) {
     if (isPlaying) pauseTrack();
-    else await tryPlayCurrentTrack();
+    else await tryPlayCurrentTrack({ userInitiated: true });
     return;
   }
-  await playTrack(index, { startTime: 0, autoPlay: true });
+  await playTrack(index, { startTime: 0, autoPlay: true, userInitiated: true });
 }
 
 function notifyPersonalBgmPlay(reason = 'play') {
@@ -1003,7 +1056,7 @@ export async function restoreBgmAfterExternalAudio(
   }
 
   const resumeState = externalPlaybackSession;
-  if (!resume || !resumeState.shouldResume) {
+  if (!resume || !resumeState.shouldResume || !isBgmPlaybackForeground() || backgroundPaused) {
     externalPlaybackSession = null;
     savePlaybackState();
     return false;
@@ -1011,7 +1064,7 @@ export async function restoreBgmAfterExternalAudio(
 
   const request = playbackRequest;
   const isPlaybackCurrent = () => externalPlaybackSession === resumeState &&
-    playbackRequest === request && canResume();
+    playbackRequest === request && isBgmPlaybackForeground() && !backgroundPaused && canResume();
   const discardResumeState = () => {
     externalPlaybackSession = null;
     savePlaybackState();
@@ -1070,7 +1123,7 @@ function cancelPostVideoResume() {
 }
 
 function queuePostVideoResume() {
-  if (!postVideoResumeHandle) return;
+  if (!postVideoResumeHandle || !isBgmPlaybackForeground() || backgroundPaused) return;
   cancelPostVideoResume();
   const generation = postVideoResumeGeneration;
   // A second video can start immediately after the first one's pause event.
@@ -1078,7 +1131,7 @@ function queuePostVideoResume() {
     postVideoResumeTimer = null;
     const handle = postVideoResumeHandle;
     const canResume = () => generation === postVideoResumeGeneration &&
-      handle === postVideoResumeHandle && !getPlayingPostVideos().length;
+      handle === postVideoResumeHandle && isBgmPlaybackForeground() && !backgroundPaused && !getPlayingPostVideos().length;
     if (!handle || !canResume()) return;
 
     try {
@@ -1158,15 +1211,15 @@ function togglePlaybackMode() {
   updatePanelDesc();
 }
 
-async function playAdjacentTrack(direction) {
-  if (!playlist.length) return;
+async function playAdjacentTrack(direction, { userInitiated = true } = {}) {
+  if (!playlist.length || !isBgmPlaybackForeground() || (backgroundPaused && !userInitiated)) return;
   const nextIndex = getAdjacentTrackIndex(direction);
   clearSavedPlaybackState();
-  await playTrack(nextIndex, { startTime: 0, autoPlay: true });
+  await playTrack(nextIndex, { startTime: 0, autoPlay: true, userInitiated });
 }
 
-async function playNextTrack() {
-  await playAdjacentTrack(1);
+async function playNextTrack(options) {
+  await playAdjacentTrack(1, options);
 }
 
 function formatPlaybackTime(seconds) {
@@ -1226,7 +1279,7 @@ async function seekTrack(index, ratio) {
     saveIndex(currentIndex);
     setTrackSource(track, { waitForMetadata: false });
     // Request playback inside the user's gesture, before awaiting metadata (iOS).
-    void tryPlayCurrentTrack();
+    void tryPlayCurrentTrack({ userInitiated: true });
   }
   try {
     await waitForSeekable(player);
@@ -1251,7 +1304,7 @@ async function togglePlayPause() {
     return;
   }
 
-  await tryPlayCurrentTrack();
+  await tryPlayCurrentTrack({ userInitiated: true });
 }
 
 function applyPlaylistOrder() {
@@ -1319,7 +1372,7 @@ function bindRetryOnUserGesture() {
   retryBinded = true;
 
   const retry = () => {
-    if (!playBlocked) return;
+    if (!playBlocked || !isBgmPlaybackForeground() || backgroundPaused) return;
     if (!hasAuthenticatedUser()) return;
     if (externalPlaybackSession) return;
 
@@ -1333,22 +1386,58 @@ function bindRetryOnUserGesture() {
   });
 }
 
+function pauseBgmForBackground() {
+  backgroundPaused = true;
+  storePreviewResumeState = null;
+  cancelPostVideoResume();
+  postVideoResumeHandle = null;
+  scrubbingSeek = null;
+  pauseTrack();
+  // The pre-authentication document can inherit a playing snapshot from a previous load.
+  if (!hasAuthenticatedUser()) clearSavedPlaybackState();
+}
+
 function bindPageLifecycleSave() {
   if (lifecycleBinded) return;
   lifecycleBinded = true;
 
-  const persist = () => {
+  window.addEventListener('mallin:bgm-document-navigation', () => {
+    continuingSiteNavigation = true;
     savePlaybackState();
-  };
-
-  window.addEventListener('pagehide', persist);
-  window.addEventListener('beforeunload', persist);
-
+  });
+  window.addEventListener('beforeunload', () => {
+    documentUnloading = true;
+    savePlaybackState();
+  });
+  window.addEventListener('pagehide', (event) => {
+    // A BFCache page may remain alive after leaving the website. Do not keep its media playing.
+    if (continuingSiteNavigation || (documentUnloading && !event.persisted)) savePlaybackState();
+    else pauseBgmForBackground();
+  });
+  window.addEventListener('pageshow', () => {
+    documentUnloading = false;
+    continuingSiteNavigation = false;
+  });
+  window.addEventListener('mallin:app-backgrounded', () => {
+    window.__MALLINOI_SITE_BACKGROUND__ = true;
+    pauseBgmForBackground();
+  });
+  window.addEventListener('mallin:app-foregrounded', () => {
+    window.__MALLINOI_SITE_BACKGROUND__ = false;
+    documentUnloading = false;
+    continuingSiteNavigation = false;
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
-      persist();
+      // An explicit in-site reload may carry its playing position into the replacement document.
+      if (continuingSiteNavigation || documentUnloading) savePlaybackState();
+      else pauseBgmForBackground();
+    } else {
+      documentUnloading = false;
+      continuingSiteNavigation = false;
     }
   });
+  if (!isBgmPlaybackForeground()) pauseBgmForBackground();
 }
 
 function bindSelectionWatcher() {
@@ -1378,7 +1467,7 @@ function bindStorePreviewWatcher() {
     const player = ensureAudio();
 
     if (state === 'start') {
-      if (storePreviewResumeState) return;
+      if (storePreviewResumeState || !isBgmPlaybackForeground() || backgroundPaused) return;
 
       const track = getCurrentTrack();
       const shouldResume = Boolean(track && isPlaying && !player.paused);
@@ -1417,13 +1506,15 @@ function bindStorePreviewWatcher() {
       const resumeState = storePreviewResumeState;
       storePreviewResumeState = null;
 
-      if (!resumeState?.shouldResume) return;
-
+      if (!resumeState?.shouldResume || !isBgmPlaybackForeground() || backgroundPaused) return;
+      const request = playbackRequest;
+      const canResume = () => request === playbackRequest && isBgmPlaybackForeground() && !backgroundPaused;
       const user = await getSessionUser();
-      if (!user) return;
+      if (!user || !canResume()) return;
 
       if (!playlist.length) {
         await syncPlaylistWithSelection({ autoPlay: false });
+        if (!canResume()) return;
       }
 
       let nextIndex = Number.isFinite(resumeState.index)
@@ -1446,6 +1537,7 @@ function bindStorePreviewWatcher() {
       await playTrack(nextIndex, {
         startTime: Math.max(0, Number(resumeState.currentTime) || 0),
         autoPlay: true,
+        isPlaybackCurrent: canResume,
       });
     }
   });
@@ -1582,7 +1674,11 @@ async function setupBgmPlayer() {
   renderPlaylist();
   updatePanelDesc();
 
-  await resumeAfterNavigation();
+  if (!navigationResumeState && getTabPlaybackState({ includeBackgroundPaused: true })?.pausedByBackground) {
+    void resumeAfterNavigation();
+  } else {
+    await resumeAfterNavigation();
+  }
 }
 
 export async function initBgmPlayer() {

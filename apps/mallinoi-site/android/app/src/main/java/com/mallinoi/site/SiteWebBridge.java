@@ -412,11 +412,21 @@ final class SiteWebBridge {
         fallbackPaused = false;
     }
 
+    private void announceBackgroundState(boolean backgrounded) {
+        if (currentPage() == null) return;
+        String event = backgrounded ? "mallin:app-backgrounded" : "mallin:app-foregrounded";
+        webView.evaluateJavascript(
+            "window.__MALLINOI_SITE_BACKGROUND__ = " + backgrounded
+                + "; window.dispatchEvent(new Event('" + event + "'));", null);
+    }
+
     void onPause() {
+        announceBackgroundState(true);
         if (pendingReply != null && !usesAuthTab) fallbackPaused = true;
     }
 
     void onResume() {
+        announceBackgroundState(false);
         if (fallbackPaused) main.postDelayed(abandonedBrowser, 500);
         pushRegistration.syncPermission();
         boolean allowed = SitePushRegistration.canShowNotifications(activity);

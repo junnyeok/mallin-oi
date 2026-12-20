@@ -85,6 +85,7 @@ export async function refreshCurrentPage({ fromPull = false } = {}) {
     // The calendar app and account forms have their own document initialization.
     if (typeof navigate !== 'function' || window.location.pathname.includes('/account/') ||
         document.body?.dataset.page === 'write') {
+      window.dispatchEvent(new Event('mallin:bgm-document-navigation'));
       window.location.assign(getRefreshUrl());
       return;
     }
@@ -94,6 +95,7 @@ export async function refreshCurrentPage({ fromPull = false } = {}) {
     const currentVersion = String(window.__SITE_VERSION__ || '').trim();
     if (latestVersion && currentVersion && latestVersion !== currentVersion) {
       // A new site release needs to load its new scripts; ordinary refreshes keep the audio alive.
+      window.dispatchEvent(new Event('mallin:bgm-document-navigation'));
       window.location.assign(getRefreshUrl(latestVersion));
       return;
     }

@@ -1,6 +1,6 @@
 import { syncLeafFrameSize } from './profile-leaf-frame.js';
 import { loadProfileLevel } from './profile-level.js';
-import { configureBgmPlaybackSession } from './bgm-audio-session.js';
+import { configureBgmPlaybackSession, isBgmPlaybackForeground } from './bgm-audio-session.js';
 import { loadItemOrder, getItemOrder, sortByItemOrder, appendItemOrderButton } from './inventory-order.js';
 import { initEmoticonInventoryReturn } from './emoticon-inventory-return.js';
 import { supabase } from './supabase-client.js';
@@ -243,7 +243,10 @@ function isProfilePageUrl(rawUrl = '') {
 }
 
 async function playProfileFeaturedBgm(state, { autoPlay = false } = {}) {
-  if (!state || profileFeaturedBgmState !== state) return false;
+  if (!state || profileFeaturedBgmState !== state || !isBgmPlaybackForeground() ||
+      (autoPlay && state.backgroundPaused)) return false;
+  if (!autoPlay) state.backgroundPaused = false;
+  const request = ++state.playRequest;
 
   profileFeaturedBgmResumeHandle = pauseBgmForExternalAudio(
     PROFILE_FEATURED_BGM_SOURCE,
@@ -252,8 +255,14 @@ async function playProfileFeaturedBgm(state, { autoPlay = false } = {}) {
   try {
     if (!autoPlay) configureBgmPlaybackSession(window);
     await state.audio.play();
+    if (profileFeaturedBgmState !== state || request !== state.playRequest ||
+        !isBgmPlaybackForeground() || state.backgroundPaused) {
+      if (!isBgmPlaybackForeground() || state.backgroundPaused) state.audio.pause();
+      return false;
+    }
     return true;
   } catch (error) {
+    if (profileFeaturedBgmState !== state || request !== state.playRequest) return false;
     if (profileFeaturedBgmState === state) {
       updateProfileFeaturedBgmUi({ track: state.track, isPlaying: false });
     }
@@ -325,6 +334,8 @@ async function initProfileFeaturedBgm(
     itemId,
     isOwnProfile,
     track,
+    playRequest: 0,
+    backgroundPaused: false,
   };
 
   profileFeaturedBgmState = state;
@@ -333,6 +344,10 @@ async function initProfileFeaturedBgm(
     'play',
     () => {
       if (profileFeaturedBgmState !== state) return;
+      if (!isBgmPlaybackForeground() || state.backgroundPaused) {
+        audio.pause();
+        return;
+      }
       updateProfileFeaturedBgmUi({ track, isPlaying: true });
     },
     { signal },
@@ -388,6 +403,18 @@ async function initProfileFeaturedBgm(
     { signal },
   );
 
+  const pauseFeaturedBgmForBackground = () => {
+    state.backgroundPaused = true;
+    state.playRequest += 1;
+    audio.pause();
+    updateProfileFeaturedBgmUi({ track, isPlaying: false });
+    void releaseProfileFeaturedBgmSession({ resume: false });
+  };
+  window.addEventListener('mallin:app-backgrounded', pauseFeaturedBgmForBackground, { signal });
+  document.addEventListener('visibilitychange', () => {
+    if (!isBgmPlaybackForeground()) pauseFeaturedBgmForBackground();
+  }, { signal });
+
   window.addEventListener(
     PERSONAL_BGM_PLAY_EVENT,
     () => {
@@ -422,9 +449,9 @@ async function initProfileFeaturedBgm(
   );
 
   const shouldAutoPlay = await shouldPlaySecondaryAudio(window);
-  if (profileFeaturedBgmState !== state || !shouldAutoPlay) return;
+  if (profileFeaturedBgmState !== state || !shouldAutoPlay || state.backgroundPaused || !isBgmPlaybackForeground()) return;
   await waitForBgmResumeCheck();
-  if (profileFeaturedBgmState !== state) return;
+  if (profileFeaturedBgmState !== state || state.backgroundPaused || !isBgmPlaybackForeground()) return;
   const { isPlaying, isStarting } = getBgmPlaybackState();
   if (isPlaying || isStarting) return;
 

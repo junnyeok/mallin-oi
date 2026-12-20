@@ -12,3 +12,8 @@ export function configureBgmPlaybackSession(windowRef = window) {
     return false;
   }
 }
+
+export function isBgmPlaybackForeground(windowRef = window, documentRef = document) {
+  return documentRef.visibilityState !== 'hidden' &&
+    windowRef.__MALLINOI_SITE_BACKGROUND__ !== true;
+}

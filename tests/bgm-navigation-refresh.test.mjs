@@ -13,6 +13,7 @@ const pickleSource = (await readFile('assets/js/modules/pickle-status.js', 'utf8
 function refreshHarness({ latest = async () => 'current', page = 'profile-history', router = true, navigate = async () => true } = {}) {
   const navigations = [];
   const assignments = [];
+  const dispatchedEvents = [];
   const timers = new Map();
   let timerId = 0;
   const location = new URL(`https://mallin-oi.com/${page}.html?tab=pickle#history`);
@@ -28,6 +29,7 @@ function refreshHarness({ latest = async () => 'current', page = 'profile-histor
   };
   const window = {
     location, __SITE_VERSION__: 'current',
+    dispatchEvent: event => dispatchedEvents.push(event.type),
     __mallinNavigate: router ? async (href, options) => {
       navigations.push({ href, ...options });
       return navigate();
@@ -43,9 +45,9 @@ function refreshHarness({ latest = async () => 'current', page = 'profile-histor
     } },
     getElementById: () => indicator,
   };
-  const context = vm.createContext({ window, document, URL, AbortController, Date, console, fetchLatestSiteVersion: latest });
+  const context = vm.createContext({ window, document, URL, AbortController, Date, Event, console, fetchLatestSiteVersion: latest });
   vm.runInContext(refreshSource, context);
-  return { refresh: context.refreshCurrentPage, navigations, assignments, attributes, textNode, classes, location };
+  return { refresh: context.refreshCurrentPage, navigations, assignments, dispatchedEvents, attributes, textNode, classes, location };
 }
 
 test('피클 팝업의 내역 링크가 팝업을 닫고 PJAX로 전파된다', () => {
@@ -78,6 +80,7 @@ test('사이트 일반 새로고침과 당겨서 새로고침은 BGM을 가진 �
     href: h.location.href, replace: true, scrollToTop: false, preserveHash: true, softRefresh: true,
   }));
   assert.deepEqual(h.assignments, []);
+  assert.deepEqual(h.dispatchedEvents, []);
   assert.equal(h.attributes.get('aria-hidden'), 'true');
   assert.equal(h.classes.has('is-pull-refreshing'), false);
 });
@@ -87,6 +90,7 @@ test('실제 새 사이트 버전이 출시되면 기존 버전 갱신 경로를
   await h.refresh();
   assert.deepEqual(h.navigations, []);
   assert.equal(h.assignments.length, 1);
+  assert.deepEqual(h.dispatchedEvents, ['mallin:bgm-document-navigation']);
   const url = new URL(h.assignments[0]);
   assert.equal(url.searchParams.get('_updated'), 'new-version');
   assert.equal(url.searchParams.get('tab'), 'pickle');
@@ -99,6 +103,7 @@ test('라우터가 없는 앱은 기존 새로고침 동작을 유지한다', as
   assert.equal(h.navigations.length, 0);
   assert.equal(h.assignments.length, 1);
   assert.equal(new URL(h.assignments[0]).searchParams.get('_updated'), 'current');
+  assert.deepEqual(h.dispatchedEvents, ['mallin:bgm-document-navigation']);
 });
 
 test('일시적인 새로고침 실패에도 문서 재로드 없이 다시 시도할 수 있다', async () => {

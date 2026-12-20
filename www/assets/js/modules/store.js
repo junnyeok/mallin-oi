@@ -1,4 +1,4 @@
-import { configureBgmPlaybackSession } from './bgm-audio-session.js';
+import { configureBgmPlaybackSession, isBgmPlaybackForeground } from './bgm-audio-session.js';
 
 let STORE_ITEMS;
 let getFeaturedStoreItems;
@@ -196,14 +196,27 @@ function bindStoreItemBgmPreview(item) {
   const stopPreview = () => {
     destroyStoreItemBgmPreview();
   };
+  let backgroundPaused = false;
+  let playRequest = 0;
+  const pausePreviewForBackground = () => {
+    backgroundPaused = true;
+    playRequest += 1;
+    audio.pause();
+    notifyStoreItemBgmPreview('stop');
+    updateStoreItemBgmPreviewUi(false, item.name);
+  };
 
   audio.addEventListener('play', () => {
+    if (!isBgmPlaybackForeground() || backgroundPaused) {
+      audio.pause();
+      return;
+    }
     updateStoreItemBgmPreviewUi(true, item.name);
-  });
+  }, { signal });
 
   audio.addEventListener('pause', () => {
     updateStoreItemBgmPreviewUi(false, item.name);
-  });
+  }, { signal });
 
   audio.addEventListener('ended', () => {
     try {
@@ -214,12 +227,13 @@ function bindStoreItemBgmPreview(item) {
 
     notifyStoreItemBgmPreview('stop');
     updateStoreItemBgmPreviewUi(false, item.name);
-  });
+  }, { signal });
 
   btn.addEventListener(
     'click',
     async () => {
-      if (!storeItemPreviewAudio) return;
+      if (storeItemPreviewAudio !== audio || !isBgmPlaybackForeground()) return;
+      const request = ++playRequest;
 
       if (!audio.paused) {
         try {
@@ -234,14 +248,21 @@ function bindStoreItemBgmPreview(item) {
         return;
       }
 
+      const resumePosition = backgroundPaused;
+      backgroundPaused = false;
       notifyStoreItemBgmPreview('start');
 
       try {
-        audio.currentTime = 0;
+        if (!resumePosition) audio.currentTime = 0;
         configureBgmPlaybackSession(window);
         await audio.play();
+        if (request !== playRequest || signal.aborted || !isBgmPlaybackForeground() || backgroundPaused) {
+          if (signal.aborted || !isBgmPlaybackForeground() || backgroundPaused) audio.pause();
+          return;
+        }
         updateStoreItemBgmPreviewUi(true, item.name);
       } catch (error) {
+        if (request !== playRequest || signal.aborted) return;
         console.error('[store] bgm preview play failed:', error);
         notifyStoreItemBgmPreview('stop');
         updateStoreItemBgmPreviewUi(false, item.name);
@@ -254,13 +275,12 @@ function bindStoreItemBgmPreview(item) {
   window.addEventListener('beforeunload', stopPreview, { signal });
   window.addEventListener('popstate', stopPreview, { signal });
   window.addEventListener(BEFORE_PJAX_SWAP_EVENT, stopPreview, { signal });
+  window.addEventListener('mallin:app-backgrounded', pausePreviewForBackground, { signal });
 
   document.addEventListener(
     'visibilitychange',
     () => {
-      if (document.visibilityState === 'hidden') {
-        stopPreview();
-      }
+      if (!isBgmPlaybackForeground()) pausePreviewForBackground();
     },
     { signal },
   );

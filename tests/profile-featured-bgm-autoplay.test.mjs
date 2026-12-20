@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
+import { isBgmPlaybackForeground } from '../assets/js/modules/bgm-audio-session.js';
 
 import {
   configureSecondaryAudioSession,
@@ -24,6 +25,13 @@ function createProfilePlayer({
   const personalPlayback = { isPlaying, isStarting };
   const calls = [];
   const featuredButton = new EventTarget();
+  const windowRef = new EventTarget();
+  const documentRef = Object.assign(new EventTarget(), {
+    body: { dataset: { page: 'profile' } },
+    visibilityState: 'visible',
+    hidden: false,
+  });
+  let activeAudio;
   let resolveExternalAudioCheck;
   const externalAudioCheck = new Promise((resolve) => {
     resolveExternalAudioCheck = resolve;
@@ -36,14 +44,28 @@ function createProfilePlayer({
     AbortController,
     Audio: class extends EventTarget {
       paused = true;
+      currentTime = 0;
+
+      constructor() {
+        super();
+        activeAudio = this;
+      }
+
+      pause() {
+        if (this.paused) return;
+        this.paused = true;
+        calls.push('pause featured BGM');
+        this.dispatchEvent(new Event('pause'));
+      }
 
       async play() {
         this.paused = false;
         calls.push('play featured BGM');
       }
     },
-    window: new EventTarget(),
-    document: { body: { dataset: { page: 'profile' } } },
+    window: windowRef,
+    document: documentRef,
+    isBgmPlaybackForeground: (win, doc) => isBgmPlaybackForeground(win ?? windowRef, doc ?? documentRef),
     $: (id) => id === 'profileFeaturedBgmBtn' ? featuredButton : new EventTarget(),
     profileFeaturedBgmState: null,
     profileFeaturedBgmResumeHandle: null,
@@ -62,9 +84,18 @@ function createProfilePlayer({
     configureSecondaryAudioSession: () => calls.push('configure audio session'),
     configureBgmPlaybackSession: () => calls.push('configure media audio session'),
     pauseBgmForExternalAudio: () => calls.push('pause personal BGM'),
+    releaseProfileFeaturedBgmSession: async ({ resume = true } = {}) => {
+      calls.push(resume ? 'restore personal BGM' : 'discard personal BGM resume');
+      return false;
+    },
   });
 
-  return { init, calls, resolveExternalAudioCheck, personalPlayback, featuredButton };
+  const setVisibility = state => {
+    documentRef.visibilityState = state;
+    documentRef.hidden = state === 'hidden';
+    documentRef.dispatchEvent(new Event('visibilitychange'));
+  };
+  return { init, calls, resolveExternalAudioCheck, personalPlayback, featuredButton, setVisibility, getAudio: () => activeAudio };
 }
 
 function createNativeWindow(isPlaying) {
@@ -216,4 +247,37 @@ test('iOS와 Android 네이티브 브리지가 외부 오디오를 감지한다'
 
   assert.match(iosPlugin, /session\.isOtherAudioPlaying/);
   assert.match(androidPlugin, /getAudioManager\(\)\.isMusicActive\(\)/);
+});
+
+
+test('대표 BGM 역시 앱을 벗어나면 같은 위치에서 멈추고 돌아온 뒤 자동 재생하지 않는다', async () => {
+  const profile = createProfilePlayer();
+  const ready = profile.init();
+  profile.resolveExternalAudioCheck(true);
+  await ready;
+  const audio = profile.getAudio();
+  assert.equal(audio.paused, false);
+  audio.currentTime = 23;
+  profile.setVisibility('hidden');
+  assert.equal(audio.paused, true);
+  assert.equal(audio.currentTime, 23);
+  profile.setVisibility('visible');
+  assert.equal(audio.paused, true);
+  profile.featuredButton.dispatchEvent(new Event('click'));
+  await Promise.resolve();
+  assert.equal(audio.paused, false);
+  assert.equal(audio.currentTime, 23);
+});
+
+test('대표 BGM 자동재생을 판별 중 앱에서 나가면 복귀한 뒤에도 자동 재생하지 않는다', async () => {
+  const profile = createProfilePlayer();
+  const ready = profile.init();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(profile.getAudio());
+  profile.setVisibility('hidden');
+  profile.setVisibility('visible');
+  profile.resolveExternalAudioCheck(true);
+  await ready;
+  assert.equal(profile.getAudio().paused, true);
+  assert.equal(profile.calls.includes('play featured BGM'), false);
 });

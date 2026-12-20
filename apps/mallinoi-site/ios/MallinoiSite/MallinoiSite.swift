@@ -184,13 +184,29 @@ final class SiteViewController: UIViewController {
         loadSite()
     }
 
+    private func announceBackgroundState(_ backgrounded: Bool) {
+        guard isViewLoaded else { return }
+        if let url = webView.url, SiteURLs.isSitePage(url) {
+            let event = backgrounded ? "mallin:app-backgrounded" : "mallin:app-foregrounded"
+            webView.evaluateJavaScript(
+                "window.__MALLINOI_SITE_BACKGROUND__ = \(backgrounded); window.dispatchEvent(new Event('\(event)'));",
+                completionHandler: nil
+            )
+        }
+        if backgrounded {
+            webView.pauseAllMediaPlayback(completionHandler: nil)
+        }
+    }
+
     func siteDidEnterBackground(at time: ContinuousClock.Instant = .now) {
+        announceBackgroundState(true)
         backgroundEnteredAt = time
         appUpdatePresentationRetry?.cancel()
         appUpdatePresentationRetry = nil
     }
 
     func siteDidBecomeActive(at time: ContinuousClock.Instant = .now) {
+        announceBackgroundState(false)
         let shouldStartAtHome = backgroundEnteredAt.map {
             $0.duration(to: time) >= Self.resumeHomeAfter
         } ?? false
