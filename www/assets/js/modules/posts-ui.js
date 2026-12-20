@@ -435,12 +435,18 @@ function bindCareerBestMedia(listEl, signal) {
     if (media.tagName === 'VIDEO') {
       const updateVideoState = () => {
         if (container.dataset.previewState !== 'loading' || media.readyState < 2 || media.seeking) return;
-        const captured = captureCareerBestVideoFrame(media);
         showReady();
-        if (captured) {
-          media.removeEventListener('error', showError);
-          releaseCareerBestVideo(media);
-        }
+        // WebKit은 준비된 영상이라도 화면 밖에서는 실제 프레임을 합성하지 않을 수 있다.
+        // 브라우저가 프레임을 표시한 뒤에만 정지 이미지로 바꾼다.
+        if (typeof media.requestVideoFrameCallback !== 'function') return;
+        const frameCallback = media.requestVideoFrameCallback(() => {
+          if (signal.aborted || !media.isConnected || media.hidden || media.seeking || media.readyState < 2) return;
+          if (captureCareerBestVideoFrame(media)) {
+            media.removeEventListener('error', showError);
+            releaseCareerBestVideo(media);
+          }
+        });
+        signal.addEventListener('abort', () => media.cancelVideoFrameCallback(frameCallback), { once: true });
       };
       ['loadeddata', 'seeked', 'canplay'].forEach((event) => {
         media.addEventListener(event, updateVideoState, { signal });

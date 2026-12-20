@@ -24,6 +24,7 @@ function mediaHarness(tagName, properties = {}) {
     complete: false,
     naturalWidth: 0,
     hidden: false,
+    isConnected: true,
     loadCalls: 0,
     load() { this.loadCalls++; },
     removeAttribute(name) { delete this[name]; },
@@ -159,6 +160,8 @@ test('첫 프레임을 카드 내부 이미지로 유지하고 영상 요청을 
     videoHeight: 1080,
     className: 'career-best-card__media-el',
     ownerDocument: { createElement: () => canvas },
+    requestVideoFrameCallback(callback) { this.frameCallback = callback; return 1; },
+    cancelVideoFrameCallback() {},
     replaceWith(element) { this.replacement = element; },
   });
   const { observer } = bindHarness([video]);
@@ -166,6 +169,9 @@ test('첫 프레임을 카드 내부 이미지로 유지하고 영상 요청을 
   video.media.readyState = 2;
   video.media.dispatchEvent(new Event('seeked'));
   assert.equal(video.container.dataset.previewState, 'ready');
+  assert.equal(video.media.replacement, undefined);
+  assert.ok(video.media.src);
+  video.media.frameCallback();
   assert.equal(video.media.replacement, canvas);
   assert.equal(canvas.width, 768);
   assert.equal(canvas.height, 432);
@@ -185,6 +191,8 @@ test('프레임 복사가 지원되지 않는 영상도 준비된 플레이어�
       setAttribute() {},
       getContext: () => ({ drawImage() { throw new Error('canvas draw failed'); } }),
     }) },
+    requestVideoFrameCallback(callback) { this.frameCallback = callback; return 1; },
+    cancelVideoFrameCallback() {},
     replaceWith() { assert.fail('실패한 캔버스는 표시하지 않는다'); },
   });
   const { observer, controller } = bindHarness([video]);
@@ -192,8 +200,28 @@ test('프레임 복사가 지원되지 않는 영상도 준비된 플레이어�
   video.media.readyState = 2;
   video.media.dispatchEvent(new Event('loadeddata'));
   assert.equal(video.container.dataset.previewState, 'ready');
+  video.media.frameCallback();
   assert.ok(video.media.src);
   controller.abort();
   assert.equal(video.media.src, undefined);
   assert.equal(video.media.loadCalls, 1);
+});
+
+
+test('실제 표시된 프레임 콜백이 없거나 페이지를 벗어난 경우 영상 미리보기를 비우지 않는다', () => {
+  const video = mediaHarness('VIDEO', {
+    requestVideoFrameCallback(callback) { this.frameCallback = callback; return 42; },
+    cancelVideoFrameCallback(id) { this.cancelledFrame = id; },
+    replaceWith() { assert.fail('표시되지 않은 프레임으로 교체하지 않는다'); },
+  });
+  const { observer, controller } = bindHarness([video]);
+  observer.callback([{ isIntersecting: true }]);
+  video.media.readyState = 2;
+  video.media.dispatchEvent(new Event('seeked'));
+  assert.equal(video.container.dataset.previewState, 'ready');
+  assert.ok(video.media.src);
+  controller.abort();
+  assert.equal(video.media.cancelledFrame, 42);
+  video.media.frameCallback();
+  assert.equal(video.media.src, undefined);
 });
