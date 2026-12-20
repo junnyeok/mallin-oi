@@ -178,7 +178,7 @@ function bindVideo(video, signal, getStoredPoster) {
   function releaseForBackground() {
     playbackRequest += 1;
     if (!sourceReleased) {
-      if (video.ended) resumeAt = null;
+      if (!playbackStarted || video.ended) resumeAt = null;
       else if (video.readyState >= 1 || resumeAt === null) resumeAt = video.currentTime || 0;
 
       // The unloaded media element would otherwise lose its aspect ratio and
