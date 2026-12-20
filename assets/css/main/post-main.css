@@ -2007,7 +2007,24 @@
   display: none;
 }
 
+.post-video-preview[data-preview-state="error"] {
+  display: grid;
+  place-items: center;
+  min-height: 150px;
+  width: min(100%, 760px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-muted);
+}
+
+.post-video-preview[data-preview-state="error"] video {
+  display: none;
+}
+
 .post-video-preview[data-preview-state="error"] .post-video-preview__status {
+  position: static;
+  transform: none;
+  margin: 12px auto;
   pointer-events: auto;
 }
 
