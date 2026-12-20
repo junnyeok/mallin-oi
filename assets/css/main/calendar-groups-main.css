@@ -35,6 +35,7 @@ body.calendar-group-modal-open {
 }
 
 .calendar-group-bar__switch {
+  position: relative;
   min-width: 0;
   max-width: 18rem;
 }
@@ -45,13 +46,19 @@ body.calendar-group-modal-open {
 }
 
 .calendar-group-bar__field {
-  position: relative;
   display: flex;
   min-width: 0;
   align-items: center;
   gap: var(--space-6);
   padding: 0 var(--space-8) 0 var(--space-12);
+  border: 0;
   border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .calendar-group-bar__name {
@@ -64,17 +71,80 @@ body.calendar-group-modal-open {
   flex: none;
 }
 
-/* Keep native touch and keyboard selection over the name and chevrons only. */
-.calendar-group-bar__select {
+.calendar-group-bar__field:focus {
+  outline: none;
+}
+
+.calendar-group-bar__field:focus-visible {
+  background: color-mix(in srgb, var(--color-primary) 16%, var(--color-surface));
+}
+
+.calendar-group-bar__menu {
   position: absolute;
-  inset: 0;
+  z-index: 100;
+  top: calc(100% + 6px);
+  left: 0;
+  display: grid;
+  width: min(18rem, calc(100vw - 24px));
+  max-height: min(20rem, 45vh);
+  padding: var(--space-6);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-card), 0 8px 24px rgb(0 0 0 / 12%);
+  box-sizing: border-box;
+}
+
+.calendar-group-bar__menu[hidden] {
+  display: none;
+}
+
+.calendar-group-bar__option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
   width: 100%;
-  height: 100%;
-  min-width: 0;
+  min-height: 44px;
   margin: 0;
-  font-size: 16px;
-  opacity: 0;
+  padding: var(--space-8) var(--space-12);
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.calendar-group-bar__option::before {
+  content: '✓';
+  flex: 0 0 1em;
+  visibility: hidden;
+}
+
+.calendar-group-bar__option[aria-checked="true"]::before {
+  visibility: visible;
+}
+
+.calendar-group-bar__option[aria-checked="true"],
+.calendar-group-bar__option:focus-visible {
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
+}
+
+.calendar-group-bar__option:focus {
+  outline: none;
+}
+
+@media (hover: hover) {
+  .calendar-group-bar__option:hover {
+    background: color-mix(in srgb, var(--color-primary) 16%, var(--color-surface));
+  }
 }
 
 .calendar-group-bar__toggle {
@@ -91,7 +161,6 @@ body.calendar-group-modal-open {
   cursor: pointer;
 }
 
-.calendar-group-bar__field:has(:focus-visible),
 .calendar-group-bar__toggle:focus-visible {
   outline: 2px solid var(--color-text);
   outline-offset: 2px;

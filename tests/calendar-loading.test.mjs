@@ -618,6 +618,7 @@ async function createCalendarViewFixture(groups, { legacyGroupId, native = true 
   const methods = [
     'getSelectedGroupId', 'setSelectedGroupId', 'clearSelectedGroup', 'isAllowed',
     'getAllowedGroups', 'prepareCalendarGroup', 'clearWidgetGroupParam', 'loadGroups', 'renderSelect',
+    'selectGroup',
   ].map((name) => {
     const match = source.match(new RegExp(
       '^( *)(?:export )?(?:async )?function ' + name + '\\([\\s\\S]*?^\\1}',
@@ -626,28 +627,28 @@ async function createCalendarViewFixture(groups, { legacyGroupId, native = true 
     assert.ok(match, name);
     return match[0].replace('export function', 'function');
   });
-  const selectHandler = source.match(/^  select\.addEventListener\('change', async \(\) => \{[\s\S]*?^  \}\);/m);
-  assert.ok(selectHandler);
-
   const selectedGroupKey = 'mallin:calendar:selected-group';
   const storage = new Map();
   if (legacyGroupId) storage.set(selectedGroupKey, legacyGroupId);
   let writesBlocked = false;
   const location = { href: '' };
   const calls = [];
-  const select = {
-    value: '',
-    options: [],
-    append(option) { this.options.push(option); },
-    addEventListener(type, listener) {
-      assert.equal(type, 'change');
-      this.change = listener;
-    },
+  const groupMenu = {
+    children: [],
+    append(option) { this.children.push(option); },
   };
   const context = {
-    URL, select, CALENDAR_LABELS: { study: '자기개발', work: '업무', event: '이벤트' },
-    Option: class {
-      constructor(text, value) { this.text = text; this.value = value; }
+    URL, groupMenu, CALENDAR_LABELS: { study: '자기개발', work: '업무', event: '이벤트' },
+    groupSelect: { setAttribute() {} },
+    document: {
+      createElement() {
+        const attributes = {};
+        return {
+          dataset: {},
+          setAttribute(name, value) { attributes[name] = value; },
+          getAttribute(name) { return attributes[name]; },
+        };
+      },
     },
     groupName: {},
     groupSwitch: { classList: { toggle() {} } },
@@ -675,9 +676,9 @@ async function createCalendarViewFixture(groups, { legacyGroupId, native = true 
     refreshCalendar: async () => {},
     loadGroupEvents: async () => {},
   };
-  const { prepare, load, clearSelectedGroup } = runInNewContext([
-    ...methods, selectHandler[0],
-    '({ prepare: prepareCalendarGroup, load: loadGroups, clearSelectedGroup });',
+  const { prepare, load, clearSelectedGroup, selectGroup } = runInNewContext([
+    ...methods,
+    '({ prepare: prepareCalendarGroup, load: loadGroups, clearSelectedGroup, selectGroup });',
   ].join('\n'), context);
 
   function calendarUrl(type, widgetGroup = null) {
@@ -687,7 +688,7 @@ async function createCalendarViewFixture(groups, { legacyGroupId, native = true 
   }
 
   async function reload() {
-    select.options = [];
+    groupMenu.children = [];
     context.state = { groupLoadId: 0, backupCheckId: 0, selectedGroup: null };
     context.initialGroup = prepare(context.calendarType, new Date(2026, 11, 1));
     await load();
@@ -700,8 +701,8 @@ async function createCalendarViewFixture(groups, { legacyGroupId, native = true 
     get controls() {
       return {
         label: context.groupName.textContent,
-        value: select.value,
-        choices: select.options.map(option => option.text),
+        value: groupMenu.children.find(option => option.getAttribute('aria-checked') === 'true')?.dataset.groupId,
+        choices: groupMenu.children.map(option => option.textContent),
         copyFrom: context.copyPaste.group?.id ?? null,
         canOrder: !context.widgetOrderButton.hidden,
       };
@@ -716,8 +717,7 @@ async function createCalendarViewFixture(groups, { legacyGroupId, native = true 
       return reload();
     },
     async select(groupId) {
-      select.value = groupId;
-      await select.change();
+      await selectGroup(groupId);
       return context.state.selectedGroup?.id ?? null;
     },
   };

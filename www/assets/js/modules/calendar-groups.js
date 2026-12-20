@@ -1115,17 +1115,19 @@ export async function initCalendarGroupBar({
   const panelTitleId = `${calendarType}CalendarGroupPanelTitle`;
   const panelStatusId = `${calendarType}CalendarGroupPanelStatus`;
   const widgetOrderId = `${calendarType}CalendarWidgetOrder`;
+  const menuId = `${calendarType}CalendarGroupMenu`;
   bar.innerHTML = `
     <div class="calendar-group-bar__actions">
       <div class="calendar-group-bar__switch" role="group" aria-label="그룹 캘린더">
-        <label class="calendar-group-bar__field">
+        <button class="calendar-group-bar__field" type="button" aria-label="연동 그룹 선택 · OFF"
+                aria-haspopup="menu" aria-expanded="false" aria-controls="${menuId}" disabled>
           <span class="calendar-group-bar__name" aria-hidden="true">OFF</span>
           <svg width="14" height="18" viewBox="0 0 14 18" fill="none" stroke="currentColor"
                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="m3.5 6.5 3.5-3.5 3.5 3.5m-7 5L7 15l3.5-3.5" />
           </svg>
-          <select class="calendar-group-bar__select" aria-label="연동 그룹 선택" disabled></select>
-        </label>
+        </button>
+        <div class="calendar-group-bar__menu" id="${menuId}" role="menu" aria-label="연동 그룹 선택" hidden></div>
         <button class="calendar-group-bar__toggle" type="button" aria-label="그룹 설정"
                 title="그룹 설정" aria-haspopup="dialog" aria-expanded="false" aria-controls="${panelId}">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -1200,7 +1202,8 @@ export async function initCalendarGroupBar({
   const dialog = panel.querySelector('.calendar-group-bar__dialog');
   const groupSwitch = bar.querySelector('.calendar-group-bar__switch');
   const groupName = bar.querySelector('.calendar-group-bar__name');
-  const select = bar.querySelector('.calendar-group-bar__select');
+  const groupSelect = bar.querySelector('.calendar-group-bar__field');
+  const groupMenu = bar.querySelector('.calendar-group-bar__menu');
   const status = panel.querySelector('.calendar-group-bar__status-main');
   const toggleButton = bar.querySelector('.calendar-group-bar__toggle');
   const closeButton = panel.querySelector('.calendar-group-bar__close');
@@ -1222,6 +1225,77 @@ export async function initCalendarGroupBar({
   let previousBodyTop = '';
   let previousFocusedElement = null;
   let widgetOrderRequest = 0;
+
+  function handleGroupMenuOutside(event) {
+    if (!groupSelect.contains(event.target) && !groupMenu.contains(event.target)) {
+      setGroupMenuOpen(false);
+    }
+  }
+
+  function setGroupMenuOpen(open, restoreFocus = false) {
+    if (open === !groupMenu.hidden || (open && groupSelect.disabled)) return;
+    groupMenu.hidden = !open;
+    groupSelect.setAttribute('aria-expanded', String(open));
+    if (open) {
+      document.addEventListener('pointerdown', handleGroupMenuOutside, true);
+      document.addEventListener('focusin', handleGroupMenuOutside);
+    } else {
+      document.removeEventListener('pointerdown', handleGroupMenuOutside, true);
+      document.removeEventListener('focusin', handleGroupMenuOutside);
+      if (restoreFocus) groupSelect.focus({ preventScroll: true });
+    }
+  }
+
+  function focusGroupOption(option) {
+    if (!option) return;
+    option.focus({ preventScroll: true });
+    option.scrollIntoView({ block: 'nearest' });
+  }
+
+  groupSelect.addEventListener('click', (event) => {
+    setGroupMenuOpen(groupMenu.hidden);
+    if (!groupMenu.hidden && event.detail === 0) {
+      focusGroupOption(groupMenu.querySelector('[aria-checked="true"]'));
+    }
+  });
+
+  groupSwitch.addEventListener('keydown', (event) => {
+    const fromMenu = groupMenu.contains(event.target);
+    if (event.target !== groupSelect && !fromMenu) return;
+
+    if (event.key === 'Escape' && !groupMenu.hidden) {
+      event.preventDefault();
+      setGroupMenuOpen(false, true);
+      return;
+    }
+    if (event.key === 'Tab' && !groupMenu.hidden) {
+      setGroupMenuOpen(false, fromMenu);
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    setGroupMenuOpen(true);
+    if (groupMenu.hidden) return;
+
+    const options = [...groupMenu.children];
+    const current = options.indexOf(document.activeElement);
+    if (event.key === 'Home') focusGroupOption(options[0]);
+    else if (event.key === 'End') focusGroupOption(options.at(-1));
+    else if (current === -1) {
+      focusGroupOption(groupMenu.querySelector('[aria-checked="true"]') || options[0]);
+    } else {
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      focusGroupOption(options[(current + step + options.length) % options.length]);
+    }
+  });
+
+  groupMenu.addEventListener('click', (event) => {
+    const option = event.target.closest('.calendar-group-bar__option');
+    if (!option || !groupMenu.contains(option)) return;
+    const groupId = option.dataset.groupId;
+    setGroupMenuOpen(false, groupMenu.contains(document.activeElement));
+    if (groupId !== (state.selectedGroup?.id || '')) void selectGroup(groupId);
+  });
 
   function closeWidgetOrder() {
     widgetOrderRequest += 1;
@@ -1351,6 +1425,7 @@ export async function initCalendarGroupBar({
     if (!dialog || !toggleButton || isOpen === !panel.hidden) return;
 
     if (isOpen) {
+      setGroupMenuOpen(false);
       previousFocusedElement =
         document.activeElement instanceof HTMLElement
           ? document.activeElement
@@ -1480,18 +1555,27 @@ export async function initCalendarGroupBar({
   }
 
   function renderSelect() {
-    // Keep the native picker intact during selection and background backup updates.
-    if (!select.options.length) {
-      select.append(new Option('OFF · 개인 캘린더', ''));
-      for (const group of getAllowedGroups(state.groups, calendarType)) {
-        select.append(new Option(group.name, group.id));
+    if (!groupMenu.children.length) {
+      const choices = [{ id: '', name: 'OFF · 개인 캘린더' }, ...getAllowedGroups(state.groups, calendarType)];
+      for (const group of choices) {
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.className = 'calendar-group-bar__option';
+        option.dataset.groupId = group.id;
+        option.setAttribute('role', 'menuitemradio');
+        option.tabIndex = -1;
+        option.textContent = group.name;
+        groupMenu.append(option);
       }
     }
 
     const selectedId = state.selectedGroup?.id || '';
-    select.value = selectedId;
     groupName.textContent = state.selectedGroup?.name || 'OFF';
-    select.title = state.selectedGroup?.name || '개인 캘린더';
+    groupSelect.title = state.selectedGroup?.name || '개인 캘린더';
+    groupSelect.setAttribute('aria-label', `연동 그룹 선택 · ${groupName.textContent}`);
+    for (const option of groupMenu.children) {
+      option.setAttribute('aria-checked', String(option.dataset.groupId === selectedId));
+    }
     groupSwitch.classList.toggle('is-active', Boolean(selectedId));
     copyPaste?.setGroup(state.selectedGroup);
     if (widgetOrderButton) {
@@ -1620,9 +1704,8 @@ export async function initCalendarGroupBar({
     await loadGroupEvents('initial-group', { isCurrent: isInitialLoadCurrent });
   }
 
-  select.addEventListener('change', async () => {
+  async function selectGroup(groupId) {
     closeWidgetOrder();
-    const groupId = select.value;
     state.selectedGroup = getAllowedGroups(state.groups, calendarType)
       .find((group) => group.id === groupId) || null;
     setSelectedGroupId(calendarType, state.selectedGroup?.id || '');
@@ -1640,7 +1723,7 @@ export async function initCalendarGroupBar({
         setStatus('그룹 일정을 불러오지 못했어. SQL 적용 여부를 확인해줘.');
       }
     }
-  });
+  }
 
   backupButton.addEventListener('click', async () => {
     if (
@@ -1701,7 +1784,8 @@ export async function initCalendarGroupBar({
     console.error('[calendar-groups] init bar failed:', error);
     setStatus('그룹 기능을 불러오지 못했어. Supabase SQL 적용이 필요해.');
   } finally {
-    select.disabled = false;
+    if (!groupMenu.children.length) renderSelect();
+    groupSelect.disabled = false;
   }
 
   return {
