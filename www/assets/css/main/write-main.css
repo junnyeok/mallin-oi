@@ -715,9 +715,10 @@
 }
 
 .write-editor-tools .emoticon-picker__pack-tab.is-active {
-  border-color: #b26bff;
-  background: #faf5ff;
-  box-shadow: 0 0 0 2px rgba(178, 107, 255, 0.12);
+  border-color: var(--color-primary);
+  background: var(--color-primary-sub);
+  box-shadow: 0 0 0 2px var(--color-primary-sub);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 24%, transparent);
 }
 
 .write-editor-tools .emoticon-picker__pack-icon {
@@ -766,8 +767,9 @@
 
 .write-editor-tools .emoticon-picker__item:hover {
   transform: translateY(-1px);
-  border-color: #b26bff;
-  box-shadow: 0 0 0 2px rgba(178, 107, 255, 0.1);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px var(--color-primary-sub);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 20%, transparent);
 }
 
 .write-editor-tools .emoticon-picker__img {

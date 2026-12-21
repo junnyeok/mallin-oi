@@ -102,3 +102,15 @@ test('조회 실패 후 다시 열면 재시도하고 페이지 이탈 후에는
   h.window.dispatch('focus');
   assert.equal(h.requests.length, 2);
 });
+
+
+test('본문·댓글·답글의 이모티콘 선택 색상은 공통 테마를 따른다', () => {
+  for (const name of ['write-main.css', 'post-main.css']) {
+    const path = `assets/css/main/${name}`;
+    const css = read(path);
+    assert.doesNotMatch(css, /#b26bff|#faf5ff|rgba\(178,\s*107,\s*255/i);
+    assert.match(css, /\.emoticon-picker__pack-tab\.is-active\s*\{[^}]*border-color:\s*var\(--color-primary\);[^}]*background:\s*var\(--color-primary-sub\);/);
+    assert.match(css, /\.emoticon-picker__item:hover\s*\{[^}]*border-color:\s*var\(--color-primary\);/);
+    assert.equal(css, read(`www/${path}`));
+  }
+});

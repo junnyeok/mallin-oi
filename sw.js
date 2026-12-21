@@ -1,6 +1,6 @@
 // sw.js
 
-const SITE_VERSION = '20261221-10';
+const SITE_VERSION = '20261222-01';
 
 const STATIC_CACHE = `mallin-static-${SITE_VERSION}`;
 const HTML_CACHE = `mallin-html-${SITE_VERSION}`;
