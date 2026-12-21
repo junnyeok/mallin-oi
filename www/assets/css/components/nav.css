@@ -408,7 +408,6 @@ body[data-page='post'] .logo #siteLogoImg {
 body {
   --bgm-ink: var(--color-text);
   --bgm-hover: var(--color-primary-sub);
-  --bgm-pressed: var(--color-primary-sub);
   --bgm-pressed-border: var(--color-primary);
   --bgm-selected-bg: var(--color-primary-sub);
   --bgm-rail-empty: var(--color-surface-muted);
@@ -422,7 +421,6 @@ body {
   body {
     --bgm-ink: color-mix(in srgb, var(--color-primary) 35%, var(--color-text));
     --bgm-hover: color-mix(in srgb, var(--color-primary-sub) 82%, var(--color-surface));
-    --bgm-pressed: color-mix(in srgb, var(--color-primary-sub) 83%, var(--color-text));
     --bgm-pressed-border: color-mix(in srgb, var(--color-primary) 74%, var(--color-text));
     --bgm-selected-bg: color-mix(in srgb, var(--color-primary) 13%, var(--color-surface));
     --bgm-rail-empty: color-mix(in srgb, var(--color-primary) 15%, var(--color-surface));
@@ -892,7 +890,7 @@ body {
   }
 }
 
-/* Compact transport controls shared by the panel and track rows. */
+/* Use the same theme color for all transport controls and playback states. */
 .bgm-panel__toggle.bgm-player-control,
 .bgm-item__action.bgm-player-control {
   display: inline-grid;
@@ -911,10 +909,6 @@ body {
 
 .bgm-panel__toggle.bgm-player-control { width: 36px; height: 36px; }
 .bgm-control-icon { display: block; width: 18px; height: 18px; fill: currentColor; }
-.bgm-player-control:not(:disabled):hover {
-  background: var(--bgm-hover);
-  border-color: var(--color-primary);
-}
 .bgm-player-control:focus-visible {
   outline: 2px solid var(--bgm-pressed-border);
   outline-offset: 2px;
@@ -922,14 +916,6 @@ body {
 .bgm-player-control:disabled { opacity: 0.4; cursor: default; }
 .bgm-item__controls { gap: var(--space-6); }
 .bgm-panel__title { white-space: nowrap; }
-
-/* A selected track or mode stays themed even if mobile Safari keeps :hover after a tap. */
-.bgm-panel__toggle.bgm-player-control[aria-pressed='true'],
-.bgm-item.is-active .bgm-item__action.bgm-player-control,
-.bgm-player-control:not(:disabled):active {
-  background: var(--bgm-pressed);
-  border-color: var(--bgm-pressed-border);
-}
 
 .bgm-item__seek {
   --bgm-progress: 0%;
