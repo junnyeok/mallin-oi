@@ -36,6 +36,7 @@ jobs:
           mkdir -p _site
           cp -R account assets images partials _site/
           cp ./*.html .nojekyll CNAME site.webmanifest sw.js _site/
+          node scripts/build-calendar-redirects.mjs
           # The database checks this catalog only after it is published with the store.
           node scripts/build-store-release-catalog.mjs _site/assets/store-release-catalog.json
           node scripts/build-profile-appearance-catalog.mjs _site/assets/profile-appearance-catalog.json

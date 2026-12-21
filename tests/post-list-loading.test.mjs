@@ -192,3 +192,26 @@ test('the home list renders links without waiting for their comments count', asy
   assert.match(list.innerHTML, /post-stat--comments[\s\S]*data-post-comment-count="25">–</);
   hydrated.resolve();
 });
+
+test('monthly best includes general and every legacy post category within the Korean month', async () => {
+  const source = await readModule('posts-ui');
+  const api = runInNewContext(source + '\n({ getKstMonthRange, selectCareerMonthlyBest })');
+  const month = api.getKstMonthRange(new Date('2026-12-20T12:00:00Z'));
+  const post = (id, category, views, overrides = {}) => ({
+    id, category, views, createdAt: '2026-12-05T00:00:00Z',
+    likesCount: 2, dislikesCount: 1, commentCount: 3, ...overrides,
+  });
+  const ranked = api.selectCareerMonthlyBest([
+    post(1, 'study', 15),
+    post(2, 'work', 20),
+    post(3, 'event', 10),
+    post(4, 'career', 5),
+    post(5, 'general', 30),
+    post(6, 'general', 99, { isPrivate: true }),
+    post(7, 'career', 99, { isDeleted: true }),
+    post(8, 'event', 99, { createdAt: '2026-11-30T14:59:59Z' }),
+    post(9, 'study', 99, { createdAt: '2026-12-31T15:00:00Z' }),
+  ], month);
+  assert.deepEqual(Array.from(ranked, p => p.id), [5, 2, 1, 3, 4]);
+  assert.deepEqual(Array.from(ranked, p => p.bestScore), [36, 26, 21, 16, 11]);
+});

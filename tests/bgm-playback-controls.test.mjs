@@ -380,11 +380,12 @@ test('current track is revealed in the list without extra space or repeated scro
   api.close();callback=null;api.revealCurrentTrack({force:true});assert.equal(callback,null);
 });
 
-test('header partial avoids Live Server SVG injection that truncates account and navigation links', async () => {
+test('header partial avoids Live Server SVG injection that truncates account and service menu links', async () => {
   const header = await readFile(new URL('../partials/header.html', import.meta.url),'utf8');
   assert.doesNotMatch(header, /<\/svg>/i, 'Live Server injects a script at each SVG close tag but counts its length only once');
   assert.match(header, /class="auth-links"/);
-  assert.match(header, /class="site-nav"/);
+  assert.match(header, /class="service-menu__panel"/);
+  assert.doesNotMatch(header, /class="site-nav"/);
 });
 
 

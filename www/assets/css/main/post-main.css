@@ -55,6 +55,10 @@
   flex: none;
 }
 
+#postPrivateBadge[hidden] {
+  display: none;
+}
+
 .post-meta__link:any-link,
 .post-reaction-btn__label:any-link {
   cursor: pointer;

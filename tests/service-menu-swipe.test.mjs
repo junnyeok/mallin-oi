@@ -34,13 +34,12 @@ function createHarness() {
     releasePointerCapture(id) { this.captures.delete(id); }
     querySelectorAll() { return []; }
   }
-  const ids = ['serviceMenu', 'serviceMenuBtn', 'serviceMenuPanel', 'serviceMenuCloseBtn', 'serviceMenuBackdrop', 'calendarManageBtn', 'calendarManagePanel', 'calendarManageBackdrop', 'calendarManageCloseBtn'];
+  const ids = ['serviceMenu', 'serviceMenuBtn', 'serviceMenuPanel', 'serviceMenuCloseBtn', 'serviceMenuBackdrop'];
   const elements = Object.fromEntries(ids.map(id => [id, new Element()]));
   const menu = elements.serviceMenu;
   const panel = elements.serviceMenuPanel;
   const button = elements.serviceMenuBtn;
   menu.contains = target => Object.values(elements).includes(target);
-  elements.calendarManagePanel.contains = target => target === elements.calendarManagePanel;
   const document = new EventTarget();
   document.body = new Element();
   document.documentElement = new Element();

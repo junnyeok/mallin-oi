@@ -63,3 +63,17 @@ test('navigation replaces versioned styles in the head even when the boot script
   assert.equal(headLinks.length, 1);
   assert.equal(bodyLinks.length, 0);
 });
+
+test('이전 캘린더 링크는 본문만 바꾸지 않고 전용 페이지의 이동 처리를 거친다', () => {
+  const getNextMain = runInNewContext(
+    router.replaceAll('export ', '') + '\ngetNextMain',
+  );
+  const main = {};
+  const doc = page => ({ body: { dataset: { page } }, querySelector: () => main });
+  for (const page of ['calendar-work', 'calendar-event', 'calendar-study', 'calendar-groups', 'app-calendar', 'app-calendar-settings']) {
+    assert.equal(getNextMain(doc(page)), null);
+  }
+  for (const page of ['home', 'study', 'work', 'event', 'mallin-plus']) {
+    assert.equal(getNextMain(doc(page)), main);
+  }
+});

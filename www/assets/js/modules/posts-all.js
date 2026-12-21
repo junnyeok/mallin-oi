@@ -70,16 +70,6 @@ function normalizeSearchType(raw) {
   return 'title';
 }
 
-function normalizeTab(raw) {
-  const tab = String(raw || 'all')
-    .trim()
-    .toLowerCase();
-
-  return ['all', 'study', 'work', 'event', 'career'].includes(tab)
-    ? tab
-    : 'all';
-}
-
 function normalizeFeatured(raw) {
   const value = String(raw || '')
     .trim()
@@ -91,20 +81,19 @@ function normalizeFeatured(raw) {
 function getState() {
   const sp = new URLSearchParams(window.location.search);
 
-  const tab = normalizeTab(sp.get('tab') || sp.get('category') || 'all');
   const q = (sp.get('q') || '').trim();
   const type = normalizeSearchType(sp.get('type') || 'title');
   const page = Math.max(1, Number(sp.get('page') || 1));
   const featured = normalizeFeatured(sp.get('rank') || '');
 
-  return { tab, q, type, page, featured };
+  return { q, type, page, featured };
 }
 
 function setState(nextState) {
   const sp = new URLSearchParams(window.location.search);
 
-  if (nextState.tab && nextState.tab !== 'all') sp.set('tab', nextState.tab);
-  else sp.delete('tab');
+  // Old links with a category still open the unified board.
+  sp.delete('tab');
 
   sp.delete('category');
 
@@ -135,19 +124,13 @@ function setState(nextState) {
   window.history.replaceState({}, '', nextUrl);
 }
 
-function filterPosts(posts, { tab, q, type }) {
-  let scoped = posts;
-
-  if (tab && tab !== 'all') {
-    scoped = scoped.filter((post) => post.category === tab);
-  }
-
-  if (!q) return scoped;
+function filterPosts(posts, { q, type }) {
+  if (!q) return posts;
 
   const query = q.toLowerCase();
 
   if (type === 'tag') {
-    return scoped.filter((post) =>
+    return posts.filter((post) =>
       (post.tags || []).some((tag) =>
         String(tag || '')
           .toLowerCase()
@@ -157,12 +140,12 @@ function filterPosts(posts, { tab, q, type }) {
   }
 
   if (type === 'author') {
-    return scoped.filter((post) =>
+    return posts.filter((post) =>
       getAuthorNickname(post).toLowerCase().includes(query),
     );
   }
 
-  return scoped.filter((post) => {
+  return posts.filter((post) => {
     const title = String(post.title || '').toLowerCase();
     const excerpt = String(post.excerpt || '').toLowerCase();
     return title.includes(query) || excerpt.includes(query);
@@ -297,7 +280,7 @@ function renderNoticeRow(post) {
         ${escapeHtml(post.isPrivate ? `🔒 ${post.title}` : post.title)}
       </span>
       <span class="post-row__meta">
-        ${formatMMDD(post.date)} · ${escapeHtml(getAuthorNickname(post))} · ${renderPostListStats(post, { views: getViews(post), reactions: getReactionCount(post) })} · ${escapeHtml(post.category)}
+        ${formatMMDD(post.date)} · ${escapeHtml(getAuthorNickname(post))} · ${renderPostListStats(post, { views: getViews(post), reactions: getReactionCount(post) })}
       </span>
     </a>
   `;
@@ -310,7 +293,7 @@ function renderRow(post) {
         ${escapeHtml(post.isPrivate ? `🔒 ${post.title}` : post.title)}
       </span>
       <span class="post-row__meta">
-        ${formatMMDD(post.date)} · ${escapeHtml(getAuthorNickname(post))} · ${renderPostListStats(post, { views: getViews(post), reactions: getReactionCount(post) })} · ${escapeHtml(post.category)}
+        ${formatMMDD(post.date)} · ${escapeHtml(getAuthorNickname(post))} · ${renderPostListStats(post, { views: getViews(post), reactions: getReactionCount(post) })}
       </span>
     </a>
   `;
@@ -326,27 +309,18 @@ function renderFeaturedRow(post, index) {
       <span class="post-row__meta">
         ${formatMMDD(post.date)} · ${escapeHtml(getAuthorNickname(post))} · ${renderPostListStats(post, {
           views: getViews(post), reactions: getReactionCount(post), commentCount: getCommentCount(post),
-        })} · ⭐ ${getFeaturedScore(post)} · ${escapeHtml(post.category)}
+        })} · ⭐ ${getFeaturedScore(post)}
       </span>
     </a>
   `;
 }
 
-function syncTabs(activeTab) {
-  document.querySelectorAll('[data-tab]').forEach((btn) => {
-    const tab = normalizeTab(btn.dataset.tab);
-    const active = tab === activeTab;
-    btn.classList.toggle('is-active', active);
-    btn.setAttribute('aria-selected', String(active));
-  });
-}
-
 function syncFeaturedTabs(activeFeatured) {
   document.querySelectorAll('[data-featured]').forEach((btn) => {
     const featured = normalizeFeatured(btn.dataset.featured);
-    const active = !!activeFeatured && featured === activeFeatured;
+    const active = featured === activeFeatured;
     btn.classList.toggle('is-active', active);
-    btn.setAttribute('aria-selected', String(active));
+    btn.setAttribute('aria-pressed', String(active));
   });
 }
 
@@ -370,7 +344,6 @@ export async function initPostsAll() {
     return;
   }
 
-  const main = rowsEl.closest('main');
   let allPosts = [];
 
   try {
@@ -486,8 +459,6 @@ export async function initPostsAll() {
   function render() {
     if (!rowsEl.isConnected) return;
     const version = ++renderVersion;
-    if (main) main.dataset.postStatsTheme = state.tab;
-    syncTabs(state.tab);
     syncFeaturedTabs(state.featured);
 
     if (state.featured) {
@@ -502,20 +473,11 @@ export async function initPostsAll() {
     setState(state);
   }
 
-  document.querySelectorAll('[data-tab]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      state.tab = normalizeTab(btn.dataset.tab);
-      state.featured = '';
-      state.page = 1;
-      render();
-    });
-  });
-
   document.querySelectorAll('[data-featured]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const selected = normalizeFeatured(btn.dataset.featured);
 
-      if (!selected) return;
+      if (!selected && btn.dataset.featured !== 'latest') return;
 
       state.featured = selected;
       state.page = 1;

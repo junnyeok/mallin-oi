@@ -353,6 +353,7 @@
             </button>
           </div>
 
+          <h3 class="service-menu__group-title">커뮤니티</h3>
           <div class="service-menu__list">
             <a
               class="service-menu__link write-btn write-btn--all write-btn--with-badge"
@@ -363,9 +364,9 @@
                 class="service-menu__icon"
                 data-src="__BASE__images/services/posts_button.webp"
                 decoding="async"
-                alt="전체게시글 아이콘"
+                alt=""
               />
-              <span class="service-menu__label">전체게시글</span>
+              <span class="service-menu__label">전체 글</span>
               <span
                 class="write-btn__badge"
                 id="allPostsBadge"
@@ -375,7 +376,6 @@
                 0
               </span>
             </a>
-
             <a
               class="service-menu__link write-btn"
               href="__BASE__write.html"
@@ -385,25 +385,26 @@
                 class="service-menu__icon"
                 data-src="__BASE__images/services/write_button.webp"
                 decoding="async"
-                alt="새글쓰기 아이콘"
+                alt=""
               />
-              <span class="service-menu__label">새글쓰기</span>
+              <span class="service-menu__label">글쓰기</span>
             </a>
-
             <a
               class="service-menu__link write-btn"
-              href="__BASE__mallin-plus.html"
-              aria-label="말오닷+ 페이지로 이동"
+              href="__BASE__community-members.html?view=members"
+              aria-label="회원 목록 페이지로 이동"
             >
               <img
                 class="service-menu__icon"
-                data-src="__BASE__images/services/plus.webp"
+                data-src="__BASE__images/services/members_button.webp"
                 decoding="async"
-                alt="말오닷+ 아이콘"
+                alt=""
               />
-              <span class="service-menu__label">말오닷+</span>
+              <span class="service-menu__label">회원 목록</span>
             </a>
-
+          </div>
+          <h3 class="service-menu__group-title">내 공간</h3>
+          <div class="service-menu__list">
             <a
               class="service-menu__link write-btn write-btn--profile"
               data-profile-btn
@@ -414,56 +415,10 @@
                 class="service-menu__icon service-menu__icon--profile"
                 data-src="__BASE__images/services/profile_button.webp"
                 decoding="async"
-                alt="내프로필 아이콘"
+                alt=""
               />
-              <span class="service-menu__label">내프로필</span>
+              <span class="service-menu__label">내 프로필</span>
             </a>
-
-            <button
-              class="service-menu__link write-btn"
-              id="calendarManageBtn"
-              type="button"
-              aria-haspopup="dialog"
-              aria-controls="calendarManagePanel"
-              aria-label="캘린더 관리 팝업 열기"
-            >
-              <img
-                class="service-menu__icon"
-                data-src="__BASE__images/services/calendar_button.webp"
-                decoding="async"
-                alt="캘린더 관리 아이콘"
-              />
-              <span class="service-menu__label">캘린더 관리</span>
-            </button>
-
-            <a
-              class="service-menu__link write-btn"
-              href="__BASE__store.html"
-              aria-label="상점 페이지로 이동"
-            >
-              <img
-                class="service-menu__icon"
-                data-src="__BASE__images/services/shop_button.webp"
-                decoding="async"
-                alt="상점가기 아이콘"
-              />
-              <span class="service-menu__label">상점가기</span>
-            </a>
-
-            <a
-              class="service-menu__link write-btn"
-              href="__BASE__community-members.html?view=members"
-              aria-label="회원목록 페이지로 이동"
-            >
-              <img
-                class="service-menu__icon"
-                data-src="__BASE__images/services/members_button.webp"
-                decoding="async"
-                alt="파프리카걸과 친구들이 수다 떠는 모습"
-              />
-              <span class="service-menu__label">회원목록</span>
-            </a>
-
             <a
               class="service-menu__link write-btn"
               id="savedArticlesLink"
@@ -475,9 +430,8 @@
                 decoding="async"
                 alt=""
               />
-              <span class="service-menu__label">저장된 게시글</span>
+              <span class="service-menu__label">저장한 글</span>
             </a>
-
             <a
               class="service-menu__link write-btn"
               href="__BASE__profile-history.html"
@@ -487,11 +441,53 @@
                 class="service-menu__icon"
                 data-src="__BASE__images/services/history_button.webp"
                 decoding="async"
-                alt="내역페이지 아이콘"
+                alt=""
               />
-              <span class="service-menu__label">내역페이지</span>
+              <span class="service-menu__label">활동 내역</span>
             </a>
-
+          </div>
+          <h3 class="service-menu__group-title">아이템과 앱</h3>
+          <div class="service-menu__list">
+            <a
+              class="service-menu__link write-btn"
+              href="__BASE__store.html"
+              aria-label="상점 페이지로 이동"
+            >
+              <img
+                class="service-menu__icon"
+                data-src="__BASE__images/services/shop_button.webp"
+                decoding="async"
+                alt=""
+              />
+              <span class="service-menu__label">상점</span>
+            </a>
+            <a
+              class="service-menu__link write-btn"
+              href="__BASE__inventory.html"
+            >
+              <img
+                class="service-menu__icon"
+                data-src="__BASE__images/services/inventory_button.webp"
+                decoding="async"
+                alt=""
+              />
+              <span class="service-menu__label">인벤토리</span>
+            </a>
+            <a
+              class="service-menu__link write-btn"
+              href="__BASE__mallin-plus.html"
+              aria-label="말오닷+ 페이지로 이동"
+            >
+              <img
+                class="service-menu__icon"
+                data-src="__BASE__images/services/plus.webp"
+                decoding="async"
+                alt=""
+              />
+              <span class="service-menu__label">말오닷+</span>
+            </a>
+          </div>
+          <div class="service-menu__list service-menu__list--help">
             <a
               class="service-menu__link write-btn"
               href="__BASE__suggestion.html"
@@ -501,11 +497,10 @@
                 class="service-menu__icon"
                 data-src="__BASE__images/services/suggestion_button.webp"
                 decoding="async"
-                alt="건의사항 아이콘"
+                alt=""
               />
               <span class="service-menu__label">건의사항</span>
             </a>
-
             <a
               class="service-menu__link write-btn"
               href="__BASE__qna.html"
@@ -515,83 +510,9 @@
                 class="service-menu__icon service-menu__icon--steady"
                 data-src="__BASE__images/services/qna_button.webp"
                 decoding="async"
-                alt="Q&amp;A 아이콘"
+                alt=""
               />
               <span class="service-menu__label">Q&amp;A</span>
-            </a>
-          </div>
-        </div>
-        <button
-          class="calendar-manage__backdrop"
-          id="calendarManageBackdrop"
-          type="button"
-          aria-label="캘린더 관리 닫기"
-          hidden
-        ></button>
-
-        <div
-          class="calendar-manage__panel"
-          id="calendarManagePanel"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="calendarManageTitle"
-          hidden
-        >
-          <div class="calendar-manage__head">
-            <h2 class="calendar-manage__title" id="calendarManageTitle">
-              캘린더 관리
-            </h2>
-            <button
-              class="calendar-manage__close"
-              id="calendarManageCloseBtn"
-              type="button"
-              aria-label="캘린더 관리 닫기"
-            >
-              ×
-            </button>
-          </div>
-
-          <div class="calendar-manage__list">
-            <a
-              class="calendar-manage__link"
-              href="__BASE__calendar-study.html"
-              aria-label="자기개발 캘린더로 이동"
-            >
-              <img
-                class="calendar-manage__logo calendar-manage__logo--study"
-                data-src="__BASE__images/services/calendar_study_logo.webp"
-                decoding="async"
-                alt=""
-              />
-              <span class="calendar-manage__label">자기개발</span>
-            </a>
-
-            <a
-              class="calendar-manage__link"
-              href="__BASE__calendar-work.html"
-              aria-label="업무 캘린더로 이동"
-            >
-              <img
-                class="calendar-manage__logo calendar-manage__logo--work"
-                data-src="__BASE__images/services/calendar_work_logo.webp"
-                decoding="async"
-                alt=""
-              />
-              <span class="calendar-manage__label">업무</span>
-            </a>
-
-            <a
-              class="calendar-manage__link"
-              href="__BASE__calendar-event.html"
-              aria-label="이벤트 캘린더로 이동"
-            >
-              <img
-                class="calendar-manage__logo calendar-manage__logo--event"
-                data-src="__BASE__images/services/calendar_event_logo.webp"
-                decoding="async"
-                alt=""
-              />
-              <span class="calendar-manage__label">이벤트</span>
             </a>
           </div>
         </div>
@@ -607,24 +528,4 @@
       마이페이지
     </a>
   </div>
-
-  <nav class="site-nav" aria-label="주요 메뉴">
-    <ul class="site-nav__list">
-      <li class="site-nav__item">
-        <a class="site-nav__link" href="__BASE__index.html">홈</a>
-      </li>
-      <li class="site-nav__item">
-        <a class="site-nav__link" href="__BASE__study.html">자기개발</a>
-      </li>
-      <li class="site-nav__item">
-        <a class="site-nav__link" href="__BASE__work.html">업무</a>
-      </li>
-      <li class="site-nav__item">
-        <a class="site-nav__link" href="__BASE__event.html">이벤트</a>
-      </li>
-      <li class="site-nav__item">
-        <a class="site-nav__link" href="__BASE__career.html">이력</a>
-      </li>
-    </ul>
-  </nav>
 </header>

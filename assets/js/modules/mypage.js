@@ -1,4 +1,5 @@
 // assets/js/modules/mypage.js
+import { isCalendarAppMode } from './app-calendar-mode.js';
 import { mfaEnabled, sessionAllowsAccess, sessionClaims } from './mfa-session.js';
 import { mountMfa, mountMfaSettings } from './mfa.js';
 import { checkPasswordWithoutReplacingSession, supabase } from './supabase-client.js';
@@ -20,16 +21,6 @@ function $(id) {
 
 function saveRedirectHere() {
   saveRedirect(`${window.location.pathname}${window.location.search}`);
-}
-
-function isCalendarAppMode() {
-  return (
-    new URLSearchParams(window.location.search || '').get('app') ===
-      'calendar' ||
-    document.body?.dataset?.appMode === 'calendar' ||
-    document.documentElement.classList.contains('is-calendar-app-mode') ||
-    window.Capacitor?.isNativePlatform?.() === true
-  );
 }
 
 function getWithdrawRedirectHref() {
@@ -154,7 +145,7 @@ function renderMyPostRow(post) {
         <div class="mypage-row__body">${escapeHtml(post.excerpt || '(요약 없음)')}</div>
       </div>
       <span class="mypage-row__meta">
-        ${formatMMDD(post.date)} · ${escapeHtml(post.category)}
+        ${formatMMDD(post.date)}
       </span>
     </a>
   `;
@@ -163,7 +154,6 @@ function renderMyPostRow(post) {
 function renderMyCommentRow(comment, postMap) {
   const post = postMap.get(Number(comment.post_id));
   const postTitle = post?.title || `게시물 #${comment.post_id}`;
-  const postCategory = post?.category || '-';
   const postUrl = `./post.html?id=${encodeURIComponent(comment.post_id)}`;
   const preview = trimCommentPreview(comment.body);
 
@@ -177,7 +167,7 @@ function renderMyCommentRow(comment, postMap) {
           })}
         </div>      </div>
       <span class="mypage-row__meta">
-        ${formatDateTime(comment.created_at)} · ${escapeHtml(postCategory)}
+        ${formatDateTime(comment.created_at)}
       </span>
     </a>
   `;
@@ -246,7 +236,7 @@ async function loadMyCommentsWithPosts(userId) {
   if (postIds.length) {
     const { data, error: postError } = await supabase
       .from('posts')
-      .select('id, title, category')
+      .select('id, title')
       .in('id', postIds);
 
     if (postError) throw postError;

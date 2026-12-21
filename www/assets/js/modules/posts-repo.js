@@ -1,7 +1,7 @@
 import { supabase } from './supabase-client.js';
 import { getBlockedMemberIds } from './community-safety.js';
 
-export const ALLOWED_CATEGORIES = new Set(['study', 'work', 'event', 'career']);
+export const ALLOWED_CATEGORIES = new Set(['general', 'study', 'work', 'event', 'career']);
 
 const LATEST_FIELDS = 'id, title, category, views, total_reactions_count, author_id, author_nickname, created_at, is_private';
 const SUMMARY_FIELDS = `${LATEST_FIELDS}, excerpt, tags, pinned, likes_count, dislikes_count, updated_at`;
@@ -13,7 +13,7 @@ function normalizeCategory(category) {
     .trim()
     .toLowerCase();
 
-  return ALLOWED_CATEGORIES.has(value) ? value : 'study';
+  return ALLOWED_CATEGORIES.has(value) ? value : 'general';
 }
 
 function normalizeTags(tags) {
@@ -264,7 +264,7 @@ export async function loadCareerMonthlyBest(awardMonth, limit = 5) {
         title: row.post_title,
         excerpt: '',
         body: '',
-        category: 'career',
+        category: row.category || 'general',
         created_at: row.created_at,
         views: row.views,
         likes_count: row.likes_count,

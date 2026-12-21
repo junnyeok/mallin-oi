@@ -77,10 +77,6 @@ function initHomeStore(root) {
 function preloadPageModules(page) {
   const paths = {
     home: ['./modules/posts-ui.js'],
-    study: ['./modules/posts-ui.js'],
-    work: ['./modules/posts-ui.js'],
-    event: ['./modules/posts-ui.js'],
-    career: ['./modules/posts-ui.js'],
     profile: ['./modules/profile.js'],
     'profile-setting': ['./modules/profile.js'],
     inventory: ['./modules/profile.js'],
@@ -120,19 +116,12 @@ async function initPageModules({ homeStoreStarted = false, isNavigationCurrent =
     if (isCurrentPage()) await module[method](...args);
   }, () => { if (isCurrentPage()) fallback?.(); });
 
-  if (page.startsWith('calendar-') && !document.documentElement.classList.contains('is-calendar-app-mode')) {
-    void init('./modules/calendar-app-download-popup.js', 'initCalendarAppDownloadPopup');
-  }
   const year = document.querySelector('#year');
   if (year) year.textContent = String(new Date().getFullYear());
 
   switch (page) {
     case 'home':
-    case 'index':
-    case 'study':
-    case 'work':
-    case 'event':
-    case 'career': {
+    case 'index': {
       const posts = document.querySelector('#latestList, #careerBestList')
         ? init('./modules/posts-ui.js', 'initPostsUI', () => {
           renderHomeFallback('#latestList', '최신 업로드를 불러오지 못했어.');
@@ -140,15 +129,6 @@ async function initPageModules({ homeStoreStarted = false, isNavigationCurrent =
         : undefined;
       if (!homeStoreStarted && document.getElementById('storeFeaturedGrid')) {
         void initHomeStore(root);
-      }
-      if (document.getElementById('studyCalendarPreview')) {
-        void init('./modules/study-calendar.js', 'initStudyCalendar');
-      }
-      if (document.getElementById('workCalendarPreview')) {
-        void init('./modules/work-calendar.js', 'initWorkCalendar');
-      }
-      if (document.getElementById('eventCalendarPreview')) {
-        void init('./modules/event-calendar.js', 'initEventCalendar');
       }
       return posts;
     }

@@ -5,8 +5,6 @@ export function initSearchNav({
   inputSelector = '#q',
   typeBtnSelector = '[data-type]',
 } = {}) {
-  const page = document.body?.dataset?.page || 'home';
-
   const form =
     document.querySelector(formSelector) ||
     document.querySelector('form.search');
@@ -37,23 +35,6 @@ export function initSearchNav({
     if (safeType === 'tag') return '태그';
     if (safeType === 'author') return '작성자';
     return '제목/요약';
-  }
-
-  function getTabFromPage() {
-    const p = String(page).trim().toLowerCase();
-
-    if (p === 'posts-all') {
-      const sp = new URLSearchParams(window.location.search);
-      return (sp.get('tab') || 'all').toLowerCase();
-    }
-
-    if (p === 'home') return 'all';
-    if (p === 'study') return 'study';
-    if (p === 'work') return 'work';
-    if (p === 'event') return 'event';
-    if (p === 'career') return 'career';
-
-    return 'all';
   }
 
   function getTypeFromUrl() {
@@ -152,11 +133,9 @@ export function initSearchNav({
     e.preventDefault();
 
     const q = (input.value || '').trim();
-    const tab = getTabFromPage();
     const type = getType();
 
     const params = new URLSearchParams();
-    params.set('tab', tab);
 
     if (type !== 'title') {
       params.set('type', type);
@@ -169,7 +148,8 @@ export function initSearchNav({
     input.value = '';
 
     const basePath = getSiteBasePath();
-    const nextUrl = `${basePath}${baseUrl}?${params.toString()}`;
+    const query = params.toString();
+    const nextUrl = `${basePath}${baseUrl}${query ? `?${query}` : ''}`;
 
     const pjaxNavigate = window.__mallinNavigate;
 

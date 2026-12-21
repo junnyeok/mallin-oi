@@ -7,6 +7,7 @@ import {
   supabase,
 } from './supabase-client.js';
 
+import { isCalendarAppMode } from './app-calendar-mode.js';
 import { sessionAllowsAccess, restoreSecondFactor, safeMfaReturn, sessionClaims, usesEmailMfa } from './mfa-session.js';
 
 export const SUPABASE_AUTH_STORAGE_KEY = 'sb-tfztkeihdqkfzwpilyky-auth-token';
@@ -14,7 +15,6 @@ export const REDIRECT_KEY = 'authRedirectTo';
 export const MYPAGE_VERIFY_KEY = 'mypageVerified_v1';
 export const AUTH_POLICY_KEY = 'mallinAuthPolicy_v2';
 export const AUTO_LOGIN_POLICY_KEY = AUTH_POLICY_KEY;
-const CALENDAR_APP_MODE_KEY = 'mallin:calendar-app-mode';
 const APP_MODE_PARAM = 'app';
 const APP_MODE_VALUE = 'calendar';
 const AUTH_STATE_KEY = '__mallinAuthStoreState';
@@ -182,46 +182,6 @@ async function enforceLoginPolicy() {
 
 function normalizePath(path) {
   return String(path || '').replace(/^\.?\//, '');
-}
-
-function hasCalendarAppQuery() {
-  return (
-    new URLSearchParams(window.location.search || '').get(APP_MODE_PARAM) ===
-    APP_MODE_VALUE
-  );
-}
-
-function getSessionValue(key) {
-  try {
-    return sessionStorage.getItem(key) || '';
-  } catch {
-    return '';
-  }
-}
-
-function hasStoredCalendarAppMode() {
-  return getSessionValue(CALENDAR_APP_MODE_KEY) === APP_MODE_VALUE;
-}
-
-function hasCalendarRedirect() {
-  return [REDIRECT_KEY, 'redirectAfterLogin'].some((key) =>
-    getSessionValue(key).includes('app=calendar'),
-  );
-}
-
-function isNativeCapacitor() {
-  return window.Capacitor?.isNativePlatform?.() === true;
-}
-
-function isCalendarAppMode() {
-  return (
-    document.body?.dataset?.appMode === APP_MODE_VALUE ||
-    document.documentElement.classList.contains('is-calendar-app-mode') ||
-    hasCalendarAppQuery() ||
-    hasStoredCalendarAppMode() ||
-    hasCalendarRedirect() ||
-    isNativeCapacitor()
-  );
 }
 
 function withCalendarAppParam(href) {

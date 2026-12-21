@@ -15,7 +15,7 @@
     - 최신 업로드 패널이 없으면 마지막 콘텐츠 또는 페이지 하단
 
   [posts-all.html]
-  - TOP / END(카테고리 탭)
+  - TOP / END(게시물 정렬)
 
   [write.html]
   - TOP / 본문 / END(등록 버튼)
@@ -210,11 +210,8 @@ function getPostTargets() {
 
 function getPostsAllTargets() {
   const bottomScrollEl =
-    document.querySelector('.posts-all__tabs') ||
-    document.querySelector('.posts-all-tabs') ||
-    document.querySelector('[data-posts-all-tabs]') ||
-    document.querySelector('.posts-tabs') ||
-    document.querySelector('.category-tabs') ||
+    document.querySelector('.posts-all__featured-tabs') ||
+    document.querySelector('.posts-all__list') ||
     null;
 
   return {
@@ -424,7 +421,7 @@ export function initScrollButtons(options = {}) {
     bottomScrollEl = postsAllTargets.bottomScrollEl;
 
     if (bottomScrollEl) {
-      btnBottom.setAttribute('aria-label', '카테고리 목록으로 이동');
+      btnBottom.setAttribute('aria-label', '게시물 목록으로 이동');
     } else {
       btnBottom.setAttribute('aria-label', '하단으로 이동');
     }

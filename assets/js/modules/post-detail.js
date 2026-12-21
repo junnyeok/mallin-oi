@@ -158,18 +158,8 @@ function navigateWithPjax(url) {
   tempLink.remove();
 }
 
-function getPostListHref(category = 'home') {
-  const normalized = normalizeCategory(category);
-
-  if (normalized === 'home') {
-    return './posts-all.html';
-  }
-
-  return `./posts-all.html?tab=${encodeURIComponent(normalized)}`;
-}
-
-function redirectToPostList(category = 'home') {
-  window.location.replace(getPostListHref(category));
+function redirectToPostList() {
+  window.location.replace('./posts-all.html');
 }
 
 function escapeHtml(str) {
@@ -199,94 +189,22 @@ function emitPostAccessState(post, secretPassword = '', postId = post?.id) {
   THEME SYNC
 ========================= */
 
-function normalizeCategory(category) {
-  const value = String(category || '')
-    .trim()
-    .toLowerCase();
-
-  if (value === 'study') return 'study';
-  if (value === 'work') return 'work';
-  if (value === 'event') return 'event';
-  if (value === 'career') return 'career';
-  return 'home';
-}
-
-function getThemeLogoSrc(category, base = './') {
-  const safeBase = String(base || './');
-
-  const map = {
-    home: `${safeBase}images/logo-home.png`,
-    study: `${safeBase}images/logo-study.png`,
-    work: `${safeBase}images/logo-work.png`,
-    event: `${safeBase}images/logo-event.png`,
-    career: `${safeBase}images/logo-career.png`,
-  };
-
-  return map[normalizeCategory(category)] || map.home;
-}
-
-function getPageHrefByCategory(category, base = './') {
-  const safeBase = String(base || './');
-  const normalized = normalizeCategory(category);
-
-  const map = {
-    home: `${safeBase}index.html`,
-    study: `${safeBase}study.html`,
-    work: `${safeBase}work.html`,
-    event: `${safeBase}event.html`,
-    career: `${safeBase}career.html`,
-  };
-
-  return map[normalized] || map.home;
-}
-
-function syncThemeByCategory(category) {
-  const normalized = normalizeCategory(category);
+function syncHomeTheme() {
   const body = document.body;
   if (!body) return;
 
-  body.classList.remove(
-    'theme-home',
-    'theme-study',
-    'theme-work',
-    'theme-event',
-    'theme-career',
-  );
-  body.classList.add(`theme-${normalized}`);
+  body.classList.remove('theme-study', 'theme-work', 'theme-event', 'theme-career');
+  body.classList.add('theme-home');
 
   const base = body.dataset.base || './';
-
-  const logoSrc = getThemeLogoSrc(normalized, base);
-  const currentHref = getPageHrefByCategory(normalized, base);
-
-  const headerLogo = document.getElementById('siteLogoImg');
-  if (headerLogo) {
-    headerLogo.src = logoSrc;
+  const logoSrc = `${base}images/logo-home.png`;
+  for (const id of ['siteLogoImg', 'footerLogoImg']) {
+    const logo = document.getElementById(id);
+    if (logo) logo.src = logoSrc;
   }
-
-  const footerLogo = document.getElementById('footerLogoImg');
-  if (footerLogo) {
-    footerLogo.src = logoSrc;
-  }
-
-  const navLinks = document.querySelectorAll('.site-nav__link');
-  navLinks.forEach((link) => {
-    link.removeAttribute('aria-current');
-    link.classList.remove('is-active');
-
-    const href = link.getAttribute('href') || '';
-    if (href === currentHref) {
-      link.setAttribute('aria-current', 'page');
-      link.classList.add('is-active');
-    }
-  });
 
   const listBtn = document.getElementById('postListBtn');
-  if (listBtn) {
-    // 게시물 상세 페이지의 "목록" 버튼은 게시물 카테고리와 상관없이
-    // 항상 전체게시물 페이지의 "전체" 탭으로 이동시킨다.
-    listBtn.href = `${base}posts-all.html`;
-  }
+  if (listBtn) listBtn.href = `${base}posts-all.html`;
 }
 
 /* =========================
@@ -868,7 +786,7 @@ async function bindOwnerActions(post) {
         }
 
         alert('게시물이 삭제됐어.');
-        redirectToPostList(post.category);
+        redirectToPostList();
       };
     }
   } catch (err) {
@@ -982,11 +900,11 @@ function bindCommentShortcut() {
 }
 
 function applyPost(post, secretPassword = null) {
-  syncThemeByCategory(post.category || 'home');
+  syncHomeTheme();
 
   const titleEl = $('postTitle');
   const excerptEl = $('postExcerpt');
-  const categoryEl = $('postCategory');
+  const privateBadge = $('postPrivateBadge');
   const viewsEl = $('postViews');
   const reactionMetaEl = $('postReactionMeta');
   const commentMetaEl = $('postCommentMeta');
@@ -994,11 +912,7 @@ function applyPost(post, secretPassword = null) {
   if (titleEl) titleEl.textContent = post.title || '';
   if (excerptEl) excerptEl.textContent = post.excerpt || '';
 
-  if (categoryEl) {
-    categoryEl.textContent = post.isPrivate
-      ? `${post.category || ''} · 비밀글`
-      : post.category || '';
-  }
+  if (privateBadge) privateBadge.hidden = !post.isPrivate;
 
   if (viewsEl) {
     viewsEl.textContent = String(getDisplayViews(post));
@@ -1038,7 +952,7 @@ function applyPost(post, secretPassword = null) {
     compact: true,
     id: post.isPrivate && !post.isUnlocked ? null : post.id,
     secretPassword,
-    onBlock: () => redirectToPostList(post.category),
+    onBlock: () => redirectToPostList(),
   })]).catch((error) => console.error('[post-detail] post extras failed:', error));
 }
 
@@ -1258,7 +1172,7 @@ export async function initPostDetail({ isNavigationCurrent = () => true } = {}) 
 
   if (!postId) {
     alert('잘못된 접근이야. 전체 게시물로 이동할게.');
-    redirectToPostList('home');
+    redirectToPostList();
     return;
   }
 
@@ -1275,7 +1189,7 @@ export async function initPostDetail({ isNavigationCurrent = () => true } = {}) 
   if (!post) {
     emitPostAccessState(null, '', postId);
     alert('지금 볼 수 없는 글이야. 전체 게시물로 이동할게.');
-    redirectToPostList('home');
+    redirectToPostList();
     return;
   }
 

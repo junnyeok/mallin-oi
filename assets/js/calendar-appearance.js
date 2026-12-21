@@ -2,10 +2,22 @@
 (() => {
   const key = 'mallin:calendar-appearance';
   const native = window.Capacitor?.isNativePlatform?.() === true;
+  // Capacitor can expose its local origin before the bridge is injected on cold start.
+  const packagedApp = location.host === 'localhost' &&
+    (location.protocol === 'capacitor:' || location.protocol === 'https:');
   const localPreview = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
-    && (new URLSearchParams(location.search).get('app') === 'calendar'
-      || /\/app-calendar(?:-settings)?\.html$/.test(location.pathname));
-  const available = native || localPreview;
+    && new URLSearchParams(location.search).get('app') === 'calendar';
+  const available = native || packagedApp || localPreview;
+
+  // Old website bookmarks must leave the app-only document before its calendar boots.
+  const calendarPage = /\/(?:calendar-(study|work|event|groups)|app-calendar(?:-settings)?)(?:\.html)?$/i
+    .exec(decodeURI(location.pathname));
+  if (calendarPage && !available) {
+    window.stop();
+    location.replace('./mallin-plus.html#calendar');
+    return;
+  }
+
   const normalize = value => value === 'dark' ? 'dark' : 'light';
   let appearance = 'light';
   try { appearance = normalize(localStorage.getItem(key)); } catch { /* 기본 라이트 모드 */ }

@@ -39,22 +39,33 @@ test('일정이 없는 계정은 빈 상태이며 가상 데이터를 채우지 
   });
 });
 
-test('페이지별 요약·빈 상태·오류 연결과 상세 페이지 스타일 격리를 유지한다', () => {
-  for (const kind of ['study', 'work', 'event']) {
+test('퇴역한 웹 카테고리 페이지는 전체게시글로 이동하고 앱 일정은 보존한다', () => {
+  const header = read('partials/header.html');
+  assert.doesNotMatch(header, /calendarManage|calendar-manage|class="site-nav"/);
+  assert.doesNotMatch(read('assets/js/main.js'), /getElementById\(['"](?:study|work|event)CalendarPreview['"]\)/);
+  for (const kind of ['study', 'work', 'event', 'career']) {
     const html = read(kind + '.html');
-    assert.match(html, /section-dashboard/);
-    assert.ok(html.includes('data-calendar-summary="' + kind + '"'));
-    assert.ok(html.includes('data-calendar-upcoming="' + kind + '"'));
-    assert.match(html, /section-landing.css/);
+    assert.match(html, /http-equiv="refresh" content="0;url=\.\/posts-all\.html"/);
+    assert.match(html, /href="\.\/posts-all\.html"/);
+    assert.doesNotMatch(html, /data-calendar-(?:summary|upcoming)|CalendarPreview|section-calendar|careerBestList/);
+  }
+  for (const kind of ['study', 'work', 'event']) {
     assert.doesNotMatch(read('calendar-' + kind + '.html'), /section-landing.css/);
     const module = read('assets/js/modules/' + kind + '-calendar.js');
     assert.match(module, /status: 'signed-out'/);
     assert.match(module, /status: 'error'/);
     assert.equal(read('www/assets/js/modules/' + kind + '-calendar.js'), module);
   }
-  assert.match(read('career.html'), /careerBestList/);
-  assert.match(read('career.html'), /careerGuideTitle/);
-  assert.match(read('career.html'), /id="latestList"/);
+});
+
+test('웹 바로가기는 전체게시글과 프로필, 앱 바로가기는 기존 캘린더를 유지한다', () => {
+  const webRoutes = JSON.parse(read('site.webmanifest')).shortcuts.map(shortcut => shortcut.url);
+  assert.deepEqual(webRoutes, ['./posts-all.html', './profile.html']);
+  const appRoutes = JSON.parse(read('www/site.webmanifest')).shortcuts.map(shortcut => shortcut.url);
+  assert.deepEqual(appRoutes, [
+    './posts-all.html', './calendar-study.html', './calendar-work.html',
+    './calendar-event.html', './profile.html',
+  ]);
 });
 
 test('추가 공유 자산의 원본과 www 사본이 일치한다', () => {
@@ -65,10 +76,13 @@ test('추가 공유 자산의 원본과 www 사본이 일치한다', () => {
 
 test('홈은 기존 상품·게시물 연결을 보존하고 실제 페이지로 연결한다', () => {
   const html = read('index.html');
-  for (const id of ['featuredStoreSection', 'storePrevBtn', 'storeNextBtn', 'storeFeaturedViewport', 'storeFeaturedGrid', 'storeFeaturedStatus', 'latestUploadSection', 'latestList']) {
+  for (const id of ['featuredStoreSection', 'storePrevBtn', 'storeNextBtn', 'storeFeaturedViewport', 'storeFeaturedGrid', 'storeFeaturedStatus', 'latestUploadSection', 'latestList', 'careerBestTitle', 'careerBestList']) {
     assert.equal((html.match(new RegExp('id="' + id + '"', 'g')) || []).length, 1);
   }
-  for (const page of ['study', 'work', 'event', 'career', 'write', 'profile', 'inventory', 'store']) {
+  assert.doesNotMatch(html, /home-destination|href="\.\/(?:study|work|event|career)\.html"/);
+  assert.ok(html.indexOf('id="featuredStoreSection"') < html.indexOf('id="careerBestTitle"'));
+  assert.ok(html.indexOf('id="careerBestList"') < html.indexOf('id="latestUploadSection"'));
+  for (const page of ['posts-all', 'write', 'profile', 'inventory', 'store']) {
     assert.ok(html.includes('href="./' + page + '.html"'));
     assert.ok(read(page + '.html'));
   }

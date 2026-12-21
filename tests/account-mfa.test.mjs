@@ -134,8 +134,37 @@ test('public controls mount while protected page initialization still waits for 
   }
 });
 
+const appModeSource = (await readFile(new URL('../assets/js/modules/app-calendar-mode.js', import.meta.url), 'utf8'))
+  .replace(/^export /gm, '');
+
 const authSource = (await readFile(new URL('../assets/js/modules/auth-store.js', import.meta.url), 'utf8'))
   .replace(/^import[\s\S]*?from '[^']+';\n/gm, '').replace(/^export /gm, '');
+
+function calendarModeFor(window) {
+  return runInNewContext(appModeSource + '\nisCalendarAppMode', { window, URLSearchParams });
+}
+
+test('stale calendar state cannot take over site login, while app sign-in keeps its own destinations', () => {
+  const staleStorage = { getItem: () => 'calendar' };
+  for (const [url, app] of [
+    ['https://mallin-oi.com/login.html?app=calendar', false],
+    ['https://mallin-oi.com/mypage.html', false],
+    ['capacitor://localhost/login.html', true],
+    ['https://localhost/account/mfa.html?app=calendar', true],
+    ['http://127.0.0.1:5500/account/mfa.html?app=calendar', true],
+  ]) {
+    const location = new URL(url);
+    const window = { location, addEventListener() {} };
+    if (location.protocol === 'capacitor:') window.Capacitor = { isNativePlatform: () => true };
+    const routes = runInNewContext(authSource + '\n({ homeHref, loginHref, mypageHref })', {
+      window, URL, URLSearchParams, sessionStorage: staleStorage,
+      isCalendarAppMode: calendarModeFor(window),
+    });
+    assert.equal(routes.homeHref(), app ? '/app-calendar.html?app=calendar' : '/index.html');
+    assert.equal(routes.loginHref(), app ? '/login.html?app=calendar' : '/login.html');
+    assert.equal(routes.mypageHref(), app ? '/mypage.html?app=calendar' : '/mypage.html');
+  }
+});
 
 test('startup MFA routing does not interrupt an email login submitted during recovery', async () => {
   for (const submitted of [true, false]) {
@@ -148,6 +177,7 @@ test('startup MFA routing does not interrupt an email login submitted during rec
     const getLoginForm = selector => ['loginForm', '#loginForm'].includes(selector) ? form : null;
     const route = runInNewContext(authSource + '\nroutePendingSecondFactor', {
       location, URL, URLSearchParams,
+      isCalendarAppMode: calendarModeFor({ location }),
       window: { location, addEventListener() {} },
       document: {
         body: { dataset: { page: 'login' } },

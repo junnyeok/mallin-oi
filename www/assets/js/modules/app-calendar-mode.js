@@ -1,6 +1,5 @@
 // assets/js/modules/app-calendar-mode.js
 
-const CALENDAR_APP_MODE_KEY = 'mallin:calendar-app-mode';
 const APP_MODE_PARAM = 'app';
 const APP_MODE_VALUE = 'calendar';
 const CALENDAR_LABELS = {
@@ -30,10 +29,6 @@ function getPageName() {
     .toLowerCase();
 }
 
-function getSearchParams() {
-  return new URLSearchParams(window.location.search || '');
-}
-
 function toAppModeHref(href) {
   const url = new URL(href, window.location.href);
   url.searchParams.set(APP_MODE_PARAM, APP_MODE_VALUE);
@@ -41,56 +36,14 @@ function toAppModeHref(href) {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
-function isNativeCapacitor() {
-  return window.Capacitor?.isNativePlatform?.() === true;
-}
-
-function hasCalendarAppQuery() {
-  return getSearchParams().get(APP_MODE_PARAM) === APP_MODE_VALUE;
-}
-
-function storeCalendarAppMode() {
-  try {
-    sessionStorage.setItem(CALENDAR_APP_MODE_KEY, APP_MODE_VALUE);
-  } catch {
-    // sessionStorage가 막힌 환경이면 무시
-  }
-}
-
-function getSessionValue(key) {
-  try {
-    return sessionStorage.getItem(key) || '';
-  } catch {
-    return '';
-  }
-}
-
-function hasStoredCalendarAppMode() {
-  return getSessionValue(CALENDAR_APP_MODE_KEY) === APP_MODE_VALUE;
-}
-
-function hasCalendarRedirect() {
-  return ['authRedirectTo', 'redirectAfterLogin'].some((key) =>
-    getSessionValue(key).includes('app=calendar'),
-  );
-}
-
+// A copied link or an old browser session must not turn the website into the app.
 export function isCalendarAppMode() {
-  const page = getPageName();
-
-  if (hasCalendarAppQuery()) {
-    storeCalendarAppMode();
+  if (window.Capacitor?.isNativePlatform?.() === true || window.CalendarAppearance?.available) {
     return true;
   }
-
-  if (!CALENDAR_PAGES.has(page)) return false;
-
-  if (hasStoredCalendarAppMode() || hasCalendarRedirect()) {
-    storeCalendarAppMode();
-    return true;
-  }
-
-  return isNativeCapacitor();
+  // Standalone account steps such as MFA do not load calendar-appearance.js.
+  return ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) &&
+    new URLSearchParams(window.location.search).get(APP_MODE_PARAM) === APP_MODE_VALUE;
 }
 
 function removeWebsiteShellHosts() {
@@ -264,7 +217,7 @@ function keepCalendarLinksInAppMode() {
 }
 
 export function initCalendarAppMode() {
-  if (!isCalendarAppMode()) return false;
+  if (!CALENDAR_PAGES.has(getPageName()) || !isCalendarAppMode()) return false;
 
   document.documentElement.classList.add('is-calendar-app-mode');
 
@@ -272,7 +225,6 @@ export function initCalendarAppMode() {
     document.body.dataset.appMode = APP_MODE_VALUE;
   }
 
-  storeCalendarAppMode();
   removeWebsiteShellHosts();
   createCalendarAppShell();
   keepCalendarLinksInAppMode();

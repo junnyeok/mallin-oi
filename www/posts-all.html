@@ -47,7 +47,7 @@
     <link rel="stylesheet" href="./assets/css/main/posts-all-main.css" />
   </head>
 
-  <body data-page="posts-all">
+  <body class="theme-home" data-page="posts-all">
     <div class="page">
       <div data-include="header"></div>
 
@@ -72,57 +72,21 @@
               <div class="posts-all__notice-list" id="postsAllNoticeList"></div>
             </section>
 
-            <!-- 탭 -->
-            <nav class="posts-all__tabs" aria-label="게시물 분류 탭">
-              <button
-                type="button"
-                class="tab-btn is-active"
-                data-tab="all"
-                aria-selected="true"
-              >
-                전체
-              </button>
-              <button
-                type="button"
-                class="tab-btn"
-                data-tab="study"
-                aria-selected="false"
-              >
-                자기개발
-              </button>
-              <button
-                type="button"
-                class="tab-btn"
-                data-tab="work"
-                aria-selected="false"
-              >
-                업무
-              </button>
-              <button
-                type="button"
-                class="tab-btn"
-                data-tab="event"
-                aria-selected="false"
-              >
-                이벤트
-              </button>
-              <button
-                type="button"
-                class="tab-btn"
-                data-tab="career"
-                aria-selected="false"
-              >
-                이력
-              </button>
-            </nav>
-
             <!-- 주요게시물 탭 -->
-            <nav class="posts-all__featured-tabs" aria-label="주요게시물 탭">
+            <nav class="posts-all__featured-tabs" aria-label="게시물 정렬">
+              <button
+                type="button"
+                class="featured-tab-btn is-active"
+                data-featured="latest"
+                aria-pressed="true"
+              >
+                최신
+              </button>
               <button
                 type="button"
                 class="featured-tab-btn"
                 data-featured="best"
-                aria-selected="false"
+                aria-pressed="false"
               >
                 베스트
               </button>
@@ -130,7 +94,7 @@
                 type="button"
                 class="featured-tab-btn"
                 data-featured="month"
-                aria-selected="false"
+                aria-pressed="false"
               >
                 월간
               </button>
@@ -138,7 +102,7 @@
                 type="button"
                 class="featured-tab-btn"
                 data-featured="week"
-                aria-selected="false"
+                aria-pressed="false"
               >
                 주간
               </button>
@@ -146,7 +110,7 @@
                 type="button"
                 class="featured-tab-btn"
                 data-featured="day"
-                aria-selected="false"
+                aria-pressed="false"
               >
                 일일
               </button>

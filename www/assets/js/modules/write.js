@@ -13,7 +13,6 @@ import { playPickleBurst } from './pickle-burst.js';
 import { captureVideoPoster, isVideoPosterDataUrl } from './video-upload-poster.js';
 import { bindWriteMediaLifecycle, cloneWriteEditorContent, getWriteEditorHtml } from './write-media-lifecycle.js';
 
-const ALLOWED_CATEGORIES = new Set(['study', 'work', 'event', 'career']);
 const STORAGE_BUCKET = 'post-assets';
 const R2_VIDEO_EXTENSION_TYPES = {
   mp4: 'video/mp4',
@@ -60,7 +59,6 @@ function createWriteLeaveGuard(form) {
     '#excerpt',
     '#tags',
     '#body',
-    '#category',
     '#isPrivate',
     '#privatePassword',
     '#pinned',
@@ -310,14 +308,6 @@ async function hasPostCreatePickleReward(userId, postId) {
 
 function escapeAttr(value) {
   return escapeHtml(value).replaceAll('`', '&#96;');
-}
-
-function normalizeCategory(value) {
-  const v = String(value || '')
-    .trim()
-    .toLowerCase();
-
-  return ALLOWED_CATEGORIES.has(v) ? v : 'study';
 }
 
 function parseTags(input) {
@@ -2854,7 +2844,6 @@ function fillWriteForm(post, isAdmin) {
   const excerptEl = $('#excerpt');
   const bodyEl = $('#body');
   const editorEl = getBodyEditor();
-  const categoryEl = $('#category');
   const tagsEl = $('#tags');
   const pinnedEl = $('#pinned');
   const isPrivateEl = $('#isPrivate');
@@ -2871,7 +2860,6 @@ function fillWriteForm(post, isAdmin) {
     updateEditorEmptyState(editorEl);
   }
 
-  if (categoryEl) categoryEl.value = normalizeCategory(post.category);
   if (tagsEl) {
     tagsEl.value = Array.isArray(post.tags) ? post.tags.join(', ') : '';
   }
@@ -3001,7 +2989,6 @@ export async function initWrite() {
     const title = $('#title')?.value?.trim() || '';
     const excerpt = $('#excerpt')?.value?.trim() || '';
     const body = syncBodyFromEditor().trim();
-    const category = normalizeCategory($('#category')?.value || 'study');
     const tags = parseTags($('#tags')?.value || '');
     const pinned = isAdmin ? !!$('#pinned')?.checked : false;
     const isPrivate = !!$('#isPrivate')?.checked;
@@ -3079,7 +3066,6 @@ export async function initWrite() {
           title,
           excerpt,
           body: finalBody,
-          category,
           tags,
           pinned,
           media_items: mediaItems,
@@ -3125,7 +3111,7 @@ export async function initWrite() {
         title,
         excerpt,
         body: finalBody,
-        category,
+        category: 'general',
         tags,
         pinned,
         media_items: mediaItems,

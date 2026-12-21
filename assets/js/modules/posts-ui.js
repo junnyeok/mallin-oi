@@ -29,10 +29,6 @@ const kstDateFormatter = new Intl.DateTimeFormat('en-US', {
   day: '2-digit',
 });
 
-function getPageCategory() {
-  return document.body.dataset.page || 'home';
-}
-
 function escapeHtml(value) {
   return String(value ?? '')
     .replaceAll('&', '&amp;')
@@ -120,7 +116,6 @@ export function selectCareerMonthlyBest(
       const createdTime = getCreatedTime(post);
 
       return (
-        String(post?.category || '').toLowerCase() === 'career' &&
         !post?.isPrivate &&
         !post?.isDeleted &&
         !post?.deletedAt &&
@@ -179,33 +174,6 @@ function getAuthorNickname(post) {
 
 function getReactionCount(post) {
   return Number(post?.totalReactionsCount || 0);
-}
-
-function getCategoryLabel(category) {
-  const map = {
-    study: 'study',
-    work: 'work',
-    event: 'event',
-    career: 'career',
-  };
-
-  return map[String(category || '').toLowerCase()] || 'study';
-}
-
-function getEmptyMessage(pageCategory) {
-  if (pageCategory === 'career') {
-    return '등록된 이력 게시물이 아직 없어. 첫 이력을 남겨봐!';
-  }
-
-  return '등록된 게시물이 아직 없어.';
-}
-
-function getLoadErrorMessage(pageCategory) {
-  if (pageCategory === 'career') {
-    return '이력 게시물을 불러오지 못했어. 잠시 후 다시 시도해줘.';
-  }
-
-  return '최신 업로드를 불러오지 못했어.';
 }
 
 function getSafePreviewUrl(value) {
@@ -281,7 +249,7 @@ function getRankLabel(rank) {
 
 function renderCareerBestMedia(post) {
   const preview = getCareerBestPreview(post);
-  const safeTitle = escapeHtml(post.title || '이력 게시물');
+  const safeTitle = escapeHtml(post.title || '게시물');
   const fallbackIcon = preview.isVideo
     ? '🎬'
     : preview.kind === 'image'
@@ -292,7 +260,7 @@ function renderCareerBestMedia(post) {
   const previewKind = preview.isVideo ? 'video-thumbnail' : preview.kind;
   const previewState = preview.kind === 'none' ? 'empty' : 'loading';
   const fallbackText =
-    preview.kind === 'none' ? '미디어 없는 이력' : '미리보기를 불러오는 중이야.';
+    preview.kind === 'none' ? '미디어 없는 게시물' : '미리보기를 불러오는 중이야.';
 
   let mediaHtml = '';
 
@@ -335,13 +303,13 @@ function renderCareerBestMedia(post) {
 }
 
 function renderCareerBestCard(post, index) {
-  const rank = index + 1;
+  const rank = post.rankNo > 0 ? post.rankNo : index + 1;
   const rankClass = rank <= 3 ? ` career-best-card--top-${rank}` : '';
   const author = getAuthorNickname(post);
   const date = formatKstDate(post.createdAt);
   const href =
     post.url || `./post.html?id=${encodeURIComponent(String(post.id || ''))}`;
-  const accessibleTitle = `${rank}위 ${post.title || '제목 없는 이력'}, 합산 점수 ${post.bestScore}`;
+  const accessibleTitle = `${rank}위 ${post.title || '제목 없는 게시물'}, 합산 점수 ${post.bestScore}`;
 
   return `
     <a
@@ -843,7 +811,7 @@ function initCareerBestCarousel(listEl) {
   reducedMotionMedia.addEventListener('change', applyResponsiveMode);
 
   listEl.setAttribute('role', 'region');
-  listEl.setAttribute('aria-label', '이번 달 베스트 이력');
+  listEl.setAttribute('aria-label', '이번 달 베스트 게시물');
   listEl.setAttribute('aria-live', 'off');
   careerBestCarouselCleanup = destroy;
   applyResponsiveMode();
@@ -868,7 +836,7 @@ function renderCareerBest(
     listEl.setAttribute('aria-live', 'polite');
     listEl.innerHTML = `
       <p class="panel__desc career-best__state">
-        아직 이번 달의 베스트 이력이 없어. 첫 번째 주인공이 되어봐!
+        아직 이번 달의 베스트 게시물이 없어. 첫 번째 주인공이 되어봐!
       </p>
     `;
     return;
@@ -885,14 +853,14 @@ function renderCareerBest(
         type="button"
         class="career-best__nav"
         data-career-best-prev
-        aria-label="이전 베스트 이력 보기"
+        aria-label="이전 베스트 게시물 보기"
       >‹</button>
       <span class="career-best__status" data-career-best-status></span>
       <button
         type="button"
         class="career-best__nav"
         data-career-best-next
-        aria-label="다음 베스트 이력 보기"
+        aria-label="다음 베스트 게시물 보기"
       >›</button>
     </div>
   `;
@@ -910,16 +878,14 @@ function renderCareerBestError(listEl) {
   listEl.setAttribute('aria-busy', 'false');
   listEl.innerHTML = `
     <p class="panel__desc career-best__state">
-      이번 달 베스트 이력을 불러오지 못했어. 잠시 후 다시 시도해줘.
+      이번 달 베스트 게시물을 불러오지 못했어. 잠시 후 다시 시도해줘.
     </p>
   `;
 }
 
-function renderLatestList(posts, listEl, pageCategory) {
+function renderLatestList(posts, listEl) {
   if (!posts.length) {
-    listEl.innerHTML = `<p class="panel__desc">${getEmptyMessage(
-      pageCategory
-    )}</p>`;
+    listEl.innerHTML = '<p class="panel__desc">등록된 게시물이 아직 없어.</p>';
     return;
   }
 
@@ -936,7 +902,7 @@ function renderLatestList(posts, listEl, pageCategory) {
         <span class="mini__meta">
           ${escapeHtml(formatMMDD(p.date))} · ${escapeHtml(
         getAuthorNickname(p)
-      )} · ${renderPostListStats(p, { views: getViews(p), reactions: getReactionCount(p) })} · ${escapeHtml(getCategoryLabel(p.category))}
+      )} · ${renderPostListStats(p, { views: getViews(p), reactions: getReactionCount(p) })}
         </span>
       </a>
     `
@@ -944,16 +910,15 @@ function renderLatestList(posts, listEl, pageCategory) {
     .join('');
 }
 
-async function loadLatestSection(listEl, pageCategory) {
-  const category = ['home', 'index', 'post'].includes(pageCategory) ? undefined : pageCategory;
+async function loadLatestSection(listEl) {
   try {
-    const posts = await loadLatestPosts({ category });
+    const posts = await loadLatestPosts();
     if (!listEl.isConnected) return;
-    renderLatestList(posts, listEl, pageCategory);
+    renderLatestList(posts, listEl);
     void updatePostListCommentCounts(posts, listEl);
   } catch (error) {
     console.error('[posts-ui] latest posts failed:', error);
-    listEl.innerHTML = `<p class="panel__desc">${getLoadErrorMessage(pageCategory)}</p>`;
+    listEl.innerHTML = '<p class="panel__desc">최신 업로드를 불러오지 못했어.</p>';
   }
 }
 
@@ -983,14 +948,13 @@ export async function initPostsUI() {
 
   if (!latestEl && !careerBestEl) return;
 
-  const pageCategory = getPageCategory();
   let monthRange = null;
 
   if (careerBestEl) {
     try {
       monthRange = getKstMonthRange();
       if (careerBestTitleEl) {
-        careerBestTitleEl.textContent = `🏆 ${monthRange.month}월 베스트 이력`;
+        careerBestTitleEl.textContent = `🏆 ${monthRange.month}월 베스트 게시물`;
       }
     } catch (error) {
       console.error('[posts-ui] KST month range failed:', error);
@@ -999,7 +963,7 @@ export async function initPostsUI() {
   }
 
   await Promise.all([
-    latestEl && loadLatestSection(latestEl, pageCategory),
+    latestEl && loadLatestSection(latestEl),
     careerBestEl && monthRange && loadCareerBestSection(careerBestEl, monthRange),
   ]);
 }

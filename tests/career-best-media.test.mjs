@@ -76,7 +76,7 @@ test('영상 미리보기는 불러오는 중으로 표시하고 첫 프레임�
   assert.doesNotMatch(video, /autoplay|미리보기를 표시할 수 없어/);
   const empty = context.renderCareerBestMedia({ title: '글', mediaItems: [] });
   assert.match(empty, /data-preview-state="empty"/);
-  assert.match(empty, /미디어 없는 이력/);
+  assert.match(empty, /미디어 없는 게시물/);
   assert.doesNotMatch(empty, /미리보기를 불러오는 중/);
 });
 

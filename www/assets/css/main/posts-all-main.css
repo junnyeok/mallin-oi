@@ -84,45 +84,11 @@
 }
 
 /* =========================
-  2) 탭
-========================= */
-
-.posts-all__tabs {
-  margin-top: var(--space-16);
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  flex-wrap: wrap;
-}
-
-/* 탭 버튼(침하하 느낌: 심플, pill) */
-.tab-btn {
-  height: 34px;
-  padding: 0 var(--space-12);
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font-size: var(--text-small);
-  cursor: pointer;
-}
-
-.tab-btn:hover {
-  filter: brightness(0.98);
-}
-
-.tab-btn.is-active,
-.tab-btn[aria-selected='true'] {
-  border-color: var(--color-primary);
-  background: var(--color-primary-sub);
-}
-
-/* =========================
-  2-1) 주요게시물 탭
+  2) 게시물 정렬
 ========================= */
 
 .posts-all__featured-tabs {
-  margin-top: var(--space-8);
+  margin-top: var(--space-16);
   display: flex;
   align-items: center;
   gap: var(--space-8);
@@ -147,7 +113,7 @@
 }
 
 .featured-tab-btn.is-active,
-.featured-tab-btn[aria-selected='true'] {
+.featured-tab-btn[aria-pressed='true'] {
   background: var(--color-primary-sub);
   border-color: var(--color-primary);
   color: var(--color-text);

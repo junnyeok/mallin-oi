@@ -182,7 +182,6 @@ function isTouchTargetExcluded(target) {
       '[contenteditable=""]',
       '[role="dialog"]',
       '.service-menu__panel',
-      '.calendar-manage__panel',
       '.notification-panel',
       '.bgm-panel',
       '.pickle-panel',

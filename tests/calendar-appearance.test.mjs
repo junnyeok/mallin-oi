@@ -8,21 +8,27 @@ function start({ native = false, url = 'https://mallin-oi.com/calendar-study.htm
   const values = new Map([['mallin:calendar-appearance', stored]]);
   const events = [];
   const document = { documentElement: { dataset: {} } };
-  const window = { dispatchEvent: event => events.push(event.detail) };
+  const navigation = [];
+  const location = new URL(url);
+  location.replace = href => navigation.push(new URL(href, url).href);
+  const window = {
+    dispatchEvent: event => events.push(event.detail),
+    stop: () => navigation.push('stop'),
+  };
   if (native) window.Capacitor = { isNativePlatform: () => true, registerPlugin: () => plugin };
   vm.runInNewContext(source, {
-    window, document, location: new URL(url), URLSearchParams,
+    window, document, location, URLSearchParams,
     CustomEvent: class { constructor(type, { detail }) { this.type = type; this.detail = detail; } },
     localStorage: {
       getItem: key => { if (failStorage) throw Error('disabled'); return values.get(key); },
       setItem: (key, value) => { if (failStorage) throw Error('disabled'); values.set(key, value); },
     },
   });
-  return { api: window.CalendarAppearance, dataset: document.documentElement.dataset, values, events };
+  return { api: window.CalendarAppearance, dataset: document.documentElement.dataset, values, events, navigation };
 }
 
 test('일반 사이트는 앱의 저장된 다크 설정과 app 쿼리에 영향받지 않는다', async () => {
-  for (const url of ['https://mallin-oi.com/calendar-work.html?app=calendar', 'http://127.0.0.1:5500/calendar-work.html']) {
+  for (const url of ['https://mallin-oi.com/login.html?app=calendar', 'http://127.0.0.1:5500/mypage.html']) {
     const { api, dataset, values } = start({ url, stored: 'dark' });
     assert.equal(api.available, false);
     assert.equal(api.get(), 'light');
@@ -95,7 +101,40 @@ test('구버전 플러그인과 잘못된 저장값은 화면을 중단시키지
 });
 
 test('로컬 미리보기 저장 실패는 성공처럼 표시하지 않는다', async () => {
-  const app = start({ url: 'http://localhost/app-calendar.html', failStorage: true });
+  const app = start({ url: 'http://localhost/app-calendar.html?app=calendar', failStorage: true });
   await assert.rejects(app.api.set('dark'), /저장할 수 없어요/);
   assert.equal(app.api.get(), 'light');
+});
+
+test('사이트의 예전 캘린더 주소는 앱 쿼리가 있어도 일정 화면을 시작하기 전에 이동한다', () => {
+  const routes = {
+    'calendar-study': 'mallin-plus.html#calendar',
+    'calendar-work': 'mallin-plus.html#calendar',
+    'calendar-event': 'mallin-plus.html#calendar',
+    'calendar-groups': 'mallin-plus.html#calendar',
+    'app-calendar': 'mallin-plus.html#calendar',
+    'app-calendar-settings': 'mallin-plus.html#calendar',
+  };
+  for (const [page, destination] of Object.entries(routes)) {
+    const html = readFileSync(new URL(`../${page}.html`, import.meta.url), 'utf8');
+    assert.match(html, /<head>\s*<meta charset="UTF-8" \/>\s*<script src="\.\/assets\/js\/calendar-appearance\.js"/);
+    for (const [base, query] of [
+      ['https://mallin-oi.com/', '?app=calendar&widgetGroup=42#private'],
+      ['http://127.0.0.1:5500/', ''],
+    ]) {
+      const app = start({ url: `${base}${page}.html${query}` });
+      assert.deepEqual(app.navigation, ['stop', base + destination]);
+      assert.equal(app.api, undefined);
+    }
+  }
+});
+
+test('네이티브 연결 전에도 앱의 로컬 주소와 위젯 진입은 유지한다', () => {
+  for (const origin of ['capacitor://localhost', 'https://localhost']) {
+    for (const page of ['index.html', 'app-calendar.html', 'calendar-work.html?app=calendar&widgetGroup=42', 'calendar-groups.html']) {
+      const app = start({ url: `${origin}/${page}` });
+      assert.deepEqual(app.navigation, []);
+      assert.equal(app.api.available, true);
+    }
+  }
 });

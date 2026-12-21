@@ -197,6 +197,8 @@ function getCurrentMain(selector = DEFAULT_MAIN_SELECTOR) {
 }
 
 function getNextMain(nextDoc, selector = DEFAULT_MAIN_SELECTOR) {
+  // Old calendar links need a document navigation so the app-only redirect runs in <head>.
+  if (/^(?:calendar-|app-calendar)/.test(nextDoc.body?.dataset.page)) return null;
   return nextDoc.querySelector(selector);
 }
 

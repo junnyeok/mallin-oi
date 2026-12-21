@@ -16,7 +16,6 @@ import { waitForCalendarPaint } from './calendar-loading.js';
 import { orderWidgetMembers, readWidgetMemberOrder, saveWidgetMemberOrder } from './calendar-widget-member-order.js';
 import { appendKoreanHolidayBadge } from './calendar-holidays.js';
 import { appendCalendarDayMemo } from './calendar-day-memo.js';
-import { openCalendarManagePopup } from './service-menu.js';
 
 let calendarCopyPasteModulePromise = null;
 
@@ -35,7 +34,6 @@ const CALENDAR_MODES = Object.freeze({ PERSONAL: 'personal', SHARED_GROUP: 'shar
 const getCalendarMode = (group) => group?.id ? CALENDAR_MODES.SHARED_GROUP : CALENDAR_MODES.PERSONAL;
 
 const SELECTED_GROUP_KEY = 'mallin:calendar:selected-group';
-let calendarManagePopupOpening = false;
 const CALENDAR_LABELS = {
   study: '자기개발',
   work: '업무',
@@ -184,49 +182,6 @@ function getAllowedGroups(groups, calendarType) {
 function makeAppHref(path, params = {}) {
   const query = new URLSearchParams(isCalendarAppMode() ? { app: 'calendar', ...params } : params).toString();
   return query ? `${path}?${query}` : path;
-}
-
-function getCalendarSelectHref() {
-  return isCalendarAppMode()
-    ? './app-calendar.html?app=calendar'
-    : './calendar-study.html';
-}
-
-function openCalendarManagePopupFromGroupPage() {
-  const menu = document.getElementById('serviceMenu');
-  if (calendarManagePopupOpening) return true;
-  if (menu?.classList.contains('is-calendar-manage-open')) return true;
-
-  calendarManagePopupOpening = true;
-
-  if (openCalendarManagePopup() === true) {
-    requestAnimationFrame(() => {
-      calendarManagePopupOpening = false;
-    });
-    return true;
-  }
-
-  const panel = document.getElementById('calendarManagePanel');
-  const backdrop = document.getElementById('calendarManageBackdrop');
-  if (!menu || !panel || !backdrop) {
-    calendarManagePopupOpening = false;
-    return false;
-  }
-
-  panel.hidden = false;
-  backdrop.hidden = false;
-
-  requestAnimationFrame(() => {
-    menu.classList.add('is-calendar-manage-open');
-    document.body.classList.add('calendar-manage-open');
-    document
-      .getElementById('calendarManageBtn')
-      ?.setAttribute('aria-expanded', 'true');
-    document.getElementById('calendarManageCloseBtn')?.focus();
-    calendarManagePopupOpening = false;
-  });
-
-  return true;
 }
 
 function normalizeComparable(value) {
@@ -2102,32 +2057,7 @@ export async function initCalendarGroupsPage() {
   joinNoticeClose?.addEventListener('click', dismissJoinNotice);
 
   const backLink = page.querySelector('.calendar-groups-page__back');
-  if (backLink) {
-    if (isCalendarAppMode()) {
-      backLink.setAttribute('href', getCalendarSelectHref());
-    } else {
-      backLink.removeAttribute('href');
-      backLink.setAttribute('role', 'button');
-      backLink.setAttribute('tabindex', '0');
-      backLink.setAttribute('aria-haspopup', 'dialog');
-      backLink.setAttribute('aria-controls', 'calendarManagePanel');
-
-      const openCalendarManage = (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        event.stopImmediatePropagation?.();
-        openCalendarManagePopupFromGroupPage();
-      };
-
-      backLink.addEventListener('click', openCalendarManage, {
-        capture: true,
-      });
-      backLink.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        openCalendarManage(event);
-      }, { capture: true });
-    }
-  }
+  backLink?.setAttribute('href', './app-calendar.html?app=calendar');
 
   function setCreatePanelOpen(isOpen) {
     if (!createToggle || !createPanel) return;

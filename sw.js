@@ -1,6 +1,6 @@
 // sw.js
 
-const SITE_VERSION = '20261221-06';
+const SITE_VERSION = '20261221-07';
 
 const STATIC_CACHE = `mallin-static-${SITE_VERSION}`;
 const HTML_CACHE = `mallin-html-${SITE_VERSION}`;
@@ -10,15 +10,12 @@ const OFFLINE_URL = './offline.html';
 const APP_SHELL_FILES = [
   './',
   './index.html',
+  './posts-all.html',
+  './mallin-plus.html',
   './privacy.html',
-  './app-calendar.html',
   './prev-mypage.html',
   './mypage.html',
   './notifications.html',
-  './calendar-study.html',
-  './calendar-work.html',
-  './calendar-event.html',
-  './calendar-groups.html',
   './offline.html',
   './saved-articles.html',
 
@@ -44,19 +41,13 @@ const APP_SHELL_FILES = [
   './assets/css/components/app-update-popup.css',
   './assets/css/components/refresh-control.css',
   './assets/css/components/saved-articles.css',
-  './assets/css/components/calendar-entry-sheet.css',
-  './assets/css/components/calendar-loading.css',
 
   './assets/css/main/main.css',
+  './assets/css/main/section-landing.css',
   './assets/css/main/mypage-main.css',
   './assets/css/main/notifications-main.css',
   './assets/css/main/privacy-main.css',
   './assets/css/main/store-main.css',
-  './assets/css/main/calendar-study-main.css',
-  './assets/css/main/calendar-work-main.css',
-  './assets/css/main/calendar-event-main.css',
-  './assets/css/main/app-calendar-main.css',
-  './assets/css/main/calendar-groups-main.css',
 
   './assets/js/boot.js',
   './assets/js/main.js',
@@ -67,15 +58,7 @@ const APP_SHELL_FILES = [
   './assets/js/modules/refresh-control.js',
   './assets/js/modules/saved-articles.js',
   './assets/js/modules/saved-articles-page.js',
-  './assets/js/modules/calendar-native-widgets.js',
   './assets/js/modules/profile-appearance.js',
-  './assets/js/modules/calendar-widget-data.js',
-  './assets/js/modules/calendar-groups.js',
-  './assets/js/modules/calendar-entry-sheet.js',
-  './assets/js/modules/calendar-time.js',
-  './assets/js/modules/calendar-copy-buffer.js',
-  './assets/js/modules/calendar-group-copy-paste.js',
-  './assets/js/modules/calendar-loading.js',
 
   './images/favicon.ico',
   './images/favicon-16x16.png',
@@ -88,9 +71,6 @@ const APP_SHELL_FILES = [
   './images/logo-study.png',
   './images/logo-work.png',
   './images/logo-event.png',
-  './assets/images/calendar/logo-study.png',
-  './assets/images/calendar/logo-work.png',
-  './assets/images/calendar/logo-event.png',
 ];
 
 function isSupabaseRequest(url) {
@@ -252,6 +232,17 @@ self.addEventListener('fetch', (event) => {
 
   if (url.origin !== self.location.origin) {
     return;
+  }
+
+  // Redirect retired website pages before consulting older offline caches.
+  if (request.mode === 'navigate') {
+    const calendarPage = /\/(?:calendar-(?:study|work|event|groups)|app-calendar(?:-settings)?)\.html$/i.test(url.pathname);
+    const categoryPage = /\/(?:study|work|event|career)\.html$/i.test(url.pathname);
+    if (calendarPage || categoryPage) {
+      const destination = calendarPage ? './mallin-plus.html#calendar' : './posts-all.html';
+      event.respondWith(Promise.resolve(Response.redirect(new URL(destination, url).href)));
+      return;
+    }
   }
 
   if (url.pathname.endsWith('/assets/version.json')) {

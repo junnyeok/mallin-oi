@@ -151,6 +151,26 @@ function copyFile(relativePath) {
   fs.copyFileSync(src, dest);
 }
 
+// The app bundles calendar documents, not the website's topic pages.
+function prepareCalendarShortcuts() {
+  const file = path.join(outDir, 'site.webmanifest');
+  const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+  manifest.description = '게시글, 프로필, 상점, 캘린더를 앱처럼 사용할 수 있는 말린오이닷컴';
+  const calendarShortcuts = [
+    ['study', '자기개발'],
+    ['work', '업무'],
+    ['event', '이벤트'],
+  ].map(([kind, label]) => ({
+    name: `${label} 캘린더`,
+    short_name: label,
+    description: `${label} 캘린더 열기`,
+    url: `./calendar-${kind}.html`,
+    icons: [{ src: `./images/logo-${kind}.png`, sizes: '512x512', type: 'image/png' }],
+  }));
+  manifest.shortcuts.splice(1, 0, ...calendarShortcuts);
+  fs.writeFileSync(file, JSON.stringify(manifest, null, 2) + '\n');
+}
+
 function copyCalendarLauncherAsIndex() {
   const src = path.join(rootDir, calendarLauncherFile);
   const dest = path.join(outDir, 'index.html');
@@ -379,6 +399,7 @@ assertRequiredFiles();
 cleanOutDir();
 
 filesToCopy.forEach(copyFile);
+prepareCalendarShortcuts();
 copyCalendarLauncherAsIndex();
 filesToCopyIfExists.forEach(copyFile);
 dirsToCopy.forEach((relativePath) => {

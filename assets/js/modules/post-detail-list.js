@@ -43,7 +43,7 @@ function renderRow(post, currentId) {
       </span>
 
       <span class="post-row__meta post-detail-row__meta">
-        ${formatMMDD(post.date)} · ${escapeHtml(getAuthorNickname(post))} · ${renderPostListStats(post, { views: getViews(post), reactions: getReactionCount(post) })} · ${escapeHtml(post.category)}
+        ${formatMMDD(post.date)} · ${escapeHtml(getAuthorNickname(post))} · ${renderPostListStats(post, { views: getViews(post), reactions: getReactionCount(post) })}
       </span>
     </a>
   `;

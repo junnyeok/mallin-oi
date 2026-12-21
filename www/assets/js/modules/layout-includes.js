@@ -21,13 +21,7 @@ function detectBasePath() {
 }
 
 function getLayoutPage() {
-  const body = document.body;
-  const page = String(body?.dataset?.page || '').trim().toLowerCase();
-  if (page !== 'post') return page;
-
-  // The post may have applied its category before the layout finished loading.
-  return ['study', 'work', 'event', 'career']
-    .find(category => body.classList.contains(`theme-${category}`)) || page;
+  return String(document.body?.dataset?.page || '').trim().toLowerCase();
 }
 
 async function fetchPartial(url) {
@@ -61,13 +55,9 @@ function getLogoSrcByPage(page, base) {
   const map = {
     home: `${base}images/logo-home.png`,
     index: `${base}images/logo-home.png`,
-    study: `${base}images/logo-study.png`,
     'calendar-study': `${base}images/logo-study.png`,
-    work: `${base}images/logo-work.png`,
     'calendar-work': `${base}images/logo-work.png`,
-    event: `${base}images/logo-event.png`,
     'calendar-event': `${base}images/logo-event.png`,
-    career: `${base}images/logo-career.png`,
     login: `${base}images/logo-home.png`,
     signup: `${base}images/logo-home.png`,
     profile: `${base}images/logo-home.png`,
@@ -111,81 +101,16 @@ function applyLayoutBase(base) {
   setHref('.site-header [data-auth-link]', `${base}login.html`);
   setHref('.site-header [data-mypage-link]', `${base}prev-mypage.html`);
 
-  setHref(
-    '.site-header .site-nav__link[href*="index.html"]',
-    `${base}index.html`,
-  );
-  setHref(
-    '.site-header .site-nav__link[href*="study.html"]',
-    `${base}study.html`,
-  );
-  setHref(
-    '.site-header .site-nav__link[href*="work.html"]',
-    `${base}work.html`,
-  );
-  setHref(
-    '.site-header .site-nav__link[href*="event.html"]',
-    `${base}event.html`,
-  );
-  setHref(
-    '.site-header .site-nav__link[href*="career.html"]',
-    `${base}career.html`,
-  );
-
   const wordmark = document.getElementById('siteLogoWord');
   const wordmarkSrc = `${base}images/logo-word.png`;
   if (wordmark && wordmark.getAttribute('src') !== wordmarkSrc) wordmark.src = wordmarkSrc;
 
   // footer
   setHref('.site-footer .footer-brand__logo', `${base}index.html`);
-  setHref('.site-footer .footer-link[href*="study.html"]', `${base}study.html`);
-  setHref('.site-footer .footer-link[href*="work.html"]', `${base}work.html`);
-  setHref('.site-footer .footer-link[href*="event.html"]', `${base}event.html`);
-  setHref(
-    '.site-footer .footer-link[href*="career.html"]',
-    `${base}career.html`,
-  );
-
-}
-
-/* ================= nav 활성화 ================= */
-
-function getNavHrefByPage(page, base) {
-  const map = {
-    home: `${base}index.html`,
-    index: `${base}index.html`,
-    study: `${base}study.html`,
-    'calendar-study': `${base}study.html`,
-    work: `${base}work.html`,
-    'calendar-work': `${base}work.html`,
-    event: `${base}event.html`,
-    'calendar-event': `${base}event.html`,
-    career: `${base}career.html`,
-  };
-
-  return map[page] || '';
-}
-
-function applyCurrentNav(base) {
-  const currentHref = getNavHrefByPage(getLayoutPage(), base);
-  const links = document.querySelectorAll('.site-nav__link');
-
-  if (!links.length) return;
-
-  links.forEach((link) => {
-    link.removeAttribute('aria-current');
-    link.classList.remove('is-active');
-  });
-
-  if (!currentHref) return;
-
-  links.forEach((link) => {
-    const href = link.getAttribute('href') || '';
-    if (href === currentHref) {
-      link.setAttribute('aria-current', 'page');
-      link.classList.add('is-active');
-    }
-  });
+  setHref('.site-footer .footer-link[href*="index.html"]', `${base}index.html`);
+  setHref('.site-footer .footer-link[href*="posts-all.html"]', `${base}posts-all.html`);
+  setHref('.site-footer .footer-link[href*="store.html"]', `${base}store.html`);
+  setHref('.site-footer .footer-link[href*="mallin-plus.html"]', `${base}mallin-plus.html`);
 }
 
 function applyYear() {
@@ -333,7 +258,6 @@ export async function refreshLayoutState() {
 
   applyLayoutBase(base);
   applyPageLogos(base);
-  applyCurrentNav(base);
   applyYear();
   initGlobalFloatingModalState();
 }

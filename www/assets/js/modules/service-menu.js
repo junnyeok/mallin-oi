@@ -1,11 +1,5 @@
 // assets/js/modules/service-menu.js
 
-let calendarManageController = null;
-
-export function openCalendarManagePopup() {
-  return calendarManageController?.open() === true;
-}
-
 function loadMenuImages(panel) {
   panel.querySelectorAll('img[data-src]').forEach((image) => {
     image.src = image.dataset.src;
@@ -25,16 +19,6 @@ export function initServiceMenu() {
   const closeBtn = document.getElementById('serviceMenuCloseBtn');
   const backdrop = document.getElementById('serviceMenuBackdrop');
   const links = menu.querySelectorAll('.service-menu__link[href]');
-
-  const calendarManageBtn = document.getElementById('calendarManageBtn');
-  const calendarManagePanel = document.getElementById('calendarManagePanel');
-  const calendarManageBackdrop = document.getElementById(
-    'calendarManageBackdrop',
-  );
-  const calendarManageCloseBtn = document.getElementById(
-    'calendarManageCloseBtn',
-  );
-  const calendarManageLinks = menu.querySelectorAll('.calendar-manage__link');
 
   if (!button || !panel || !closeBtn) return;
 
@@ -278,60 +262,10 @@ export function initServiceMenu() {
     resetSwipeGesture();
   };
 
-  const isCalendarManageOpen = () => {
-    return menu.classList.contains('is-calendar-manage-open');
-  };
-
-  const openCalendarManage = () => {
-    if (!calendarManagePanel || !calendarManageBackdrop) return false;
-
-    closeMenu();
-
-    loadMenuImages(calendarManagePanel);
-    calendarManagePanel.hidden = false;
-    calendarManageBackdrop.hidden = false;
-
-    requestAnimationFrame(() => {
-      menu.classList.add('is-calendar-manage-open');
-      document.body.classList.add('calendar-manage-open');
-      calendarManageBtn?.setAttribute('aria-expanded', 'true');
-      calendarManageCloseBtn?.focus();
-    });
-
-    return true;
-  };
-
-  const closeCalendarManage = ({ restoreFocus = false } = {}) => {
-    if (!calendarManagePanel || !calendarManageBackdrop) return;
-
-    menu.classList.remove('is-calendar-manage-open');
-    document.body.classList.remove('calendar-manage-open');
-    calendarManageBtn?.setAttribute('aria-expanded', 'false');
-
-    window.setTimeout(() => {
-      if (!isCalendarManageOpen()) {
-        calendarManagePanel.hidden = true;
-        calendarManageBackdrop.hidden = true;
-      }
-    }, 180);
-
-    if (restoreFocus) {
-      calendarManageBtn?.focus();
-    }
-  };
-
-  calendarManageController = {
-    open: openCalendarManage,
-  };
-
   const toggleMenu = () => {
     if (menu.classList.contains('is-open')) {
       closeMenu({ restoreFocus: true });
       return;
-    }
-
-    if (isCalendarManageOpen()) {
-      closeCalendarManage();
     }
 
     openMenu();
@@ -381,54 +315,17 @@ export function initServiceMenu() {
     });
   });
 
-  calendarManageBtn?.addEventListener('click', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    openCalendarManage();
-  });
-
-  calendarManageCloseBtn?.addEventListener('click', (event) => {
-    event.stopPropagation();
-    closeCalendarManage({ restoreFocus: true });
-  });
-
-  calendarManageBackdrop?.addEventListener('click', (event) => {
-    event.stopPropagation();
-    closeCalendarManage();
-  });
-
-  calendarManageLinks.forEach((link) => {
-    link.addEventListener('click', () => {
-      closeCalendarManage();
-    });
-  });
-
   document.addEventListener('click', (event) => {
     const target = event.target;
     if (!(target instanceof Node)) return;
 
     if (menu.classList.contains('is-open') && !menu.contains(target)) {
       closeMenu();
-      return;
-    }
-
-    if (
-      isCalendarManageOpen() &&
-      calendarManagePanel &&
-      !calendarManagePanel.contains(target) &&
-      target !== calendarManageBackdrop
-    ) {
-      closeCalendarManage();
     }
   });
 
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
-
-    if (isCalendarManageOpen()) {
-      closeCalendarManage({ restoreFocus: true });
-      return;
-    }
 
     if (!menu.classList.contains('is-open')) return;
 

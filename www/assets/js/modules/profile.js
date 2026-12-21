@@ -927,7 +927,7 @@ function renderMyPostRow(post) {
         )}</div>
       </div>
       <span class="profile-row__meta">
-        ${formatMMDD(post.date)} · ${escapeHtml(post.category)}
+        ${formatMMDD(post.date)}
       </span>
     </a>
   `;
@@ -936,7 +936,6 @@ function renderMyPostRow(post) {
 function renderMyCommentRow(comment, postMap) {
   const post = postMap.get(Number(comment.post_id));
   const postTitle = post?.title || `게시물 #${comment.post_id}`;
-  const postCategory = post?.category || '-';
   const postUrl = `./post.html?id=${encodeURIComponent(comment.post_id)}`;
   const isPrivatePost = !!post?.is_private;
 
@@ -954,7 +953,7 @@ function renderMyCommentRow(comment, postMap) {
           })}
         </div>      </div>
       <span class="profile-row__meta">
-        ${formatDateTime(comment.created_at)} · ${escapeHtml(postCategory)}
+        ${formatDateTime(comment.created_at)}
       </span>
     </a>
   `;
@@ -3285,7 +3284,7 @@ async function loadCommentsWithPostsByAuthorId(userId) {
   if (postIds.length) {
     const { data, error: postError } = await supabase
       .from('posts')
-      .select('id, title, category, is_private')
+      .select('id, title, is_private')
       .in('id', postIds);
 
     if (postError) throw postError;

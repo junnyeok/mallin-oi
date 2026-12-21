@@ -1231,6 +1231,7 @@
 ./images/services/calendar_work_logo.webp
 ./images/services/history_button.png
 ./images/services/history_button.webp
+./images/services/inventory_button.webp
 ./images/services/members_button.webp
 ./images/services/plus.webp
 ./images/services/posts_button.png
@@ -1555,6 +1556,7 @@
 ./supabase-SQLEditor/20261110-eggplant-character.sql
 ./supabase-SQLEditor/20261110-inquiry-notifications.sql
 ./supabase-SQLEditor/20261113-autumn-leaves-character-effect.sql
+./supabase-SQLEditor/20261221-monthly-post-awards.sql
 ./supabase-SQLEditor/99_all_backup.sql
 ./supabase-SQLEditor/account-delete.sql
 ./supabase-SQLEditor/calendar-event.sql
@@ -1653,6 +1655,7 @@
 ./tests/calendar-home-navigation.test.mjs
 ./tests/calendar-loading.test.mjs
 ./tests/calendar-preview-summary.test.mjs
+./tests/calendar-redirects.test.mjs
 ./tests/calendar-schedule-order.test.mjs
 ./tests/calendar-shared-personal-readonly.test.mjs
 ./tests/calendar-time-settings.test.mjs
@@ -1676,10 +1679,12 @@
 ./tests/free-emoticon-equipment.test.mjs
 ./tests/home-app-launch.test.mjs
 ./tests/inventory-order.test.mjs
+./tests/monthly-post-awards-sql.test.mjs
 ./tests/new-character-skins.test.mjs
 ./tests/paprikagirl-character.test.mjs
 ./tests/pixel-heart-bgm.test.mjs
 ./tests/policeboy-skin.test.mjs
+./tests/post-category-unified.test.mjs
 ./tests/post-list-loading.test.mjs
 ./tests/post-video-worker.test.mjs
 ./tests/profile-auth-permissions-integration.mjs
@@ -1978,6 +1983,7 @@
 ./www/images/services/calendar_work_logo.webp
 ./www/images/services/history_button.png
 ./www/images/services/history_button.webp
+./www/images/services/inventory_button.webp
 ./www/images/services/members_button.webp
 ./www/images/services/plus.webp
 ./www/images/services/posts_button.png
@@ -2161,6 +2167,7 @@
 ./tests/pjax-stylesheets.test.mjs
 ./assets/js/modules/profile-appearance.js
 ./www/assets/js/modules/profile-appearance.js
+./scripts/build-calendar-redirects.mjs
 ./scripts/build-profile-appearance-catalog.mjs
 ./tests/profile-appearance-catalog.test.mjs
 ./tests/profile-appearance-client.test.mjs
@@ -2173,3 +2180,4 @@
 ./images/BGM/Stay a Little.png
 ./supabase-SQLEditor/20261221-stay-a-little-bgm.sql
 ./supabase/migrations/20261221010000_stay_a_little_bgm.sql
+./supabase/migrations/20261221020000_monthly_post_awards.sql

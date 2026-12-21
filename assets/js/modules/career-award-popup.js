@@ -84,12 +84,12 @@ function createPopupElements(award) {
   const claimBtn = root.querySelector('[data-career-award-claim]');
 
   imageEl.src = resolveSitePath(CAREER_AWARD_IMAGES[award.rank]);
-  imageEl.alt = `매달 베스트 이력 ${award.rank}위 시상 이미지`;
+  imageEl.alt = `매달 베스트 게시물 ${award.rank}위 시상 이미지`;
   imageEl.addEventListener('error', () => {
     imageEl.hidden = true;
   }, { once: true });
   monthEl.textContent = month.label;
-  titleEl.textContent = `매달 베스트 이력 ${award.rank}위`;
+  titleEl.textContent = `매달 베스트 게시물 ${award.rank}위`;
   rewardEl.textContent = `${award.rewardAmount.toLocaleString('ko-KR')}피클`;
 
   document.body.appendChild(root);

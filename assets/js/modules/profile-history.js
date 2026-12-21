@@ -44,10 +44,6 @@ function formatDateOnly(dateStr) {
   return dateStr ? getSeoulDateKey(dateStr) : '';
 }
 
-function getHistoryCategoryLabel(category) {
-  return { study: '자기개발', work: '업무', event: '이벤트', career: '이력' }[category] || category || '-';
-}
-
 function trimCommentPreview(text, max = 100) {
   const clean = String(text || '')
     .replace(/\s+/g, ' ')
@@ -190,7 +186,6 @@ function renderPostRow(post, selectedKeys) {
           <div class="history-row__body">${escapeHtml(post.excerpt || '(요약 없음)')}</div>
         </div>
         <span class="history-row__meta">
-          <span>${escapeHtml(getHistoryCategoryLabel(post.category))}</span>
           <span>${formatDateTime(post.createdAt || post.date)}</span>
         </span>
       </a>
@@ -201,7 +196,6 @@ function renderPostRow(post, selectedKeys) {
 function renderCommentRow(comment, postMap, selectedKeys) {
   const post = postMap.get(Number(comment.post_id));
   const postTitle = post?.title || `게시물 #${comment.post_id}`;
-  const postCategory = post?.category || '-';
   const postUrl = `./post.html?id=${encodeURIComponent(comment.post_id)}`;
   const isPrivatePost = !!post?.is_private;
   const isReply =
@@ -230,7 +224,6 @@ function renderCommentRow(comment, postMap, selectedKeys) {
           </div>
         </div>
         <span class="history-row__meta">
-          <span>${escapeHtml(getHistoryCategoryLabel(postCategory))}</span>
           <span>${formatDateTime(comment.created_at)}</span>
         </span>
       </a>
@@ -258,7 +251,7 @@ async function loadMyPostsByAuthorId(authorId) {
   const { data, error } = await supabase
     .from('posts')
     .select(
-      'id, title, excerpt, body, category, tags, pinned, views, media_items, author_id, author_nickname, created_at, updated_at, is_private',
+      'id, title, excerpt, body, tags, pinned, views, media_items, author_id, author_nickname, created_at, updated_at, is_private',
     )
     .eq('author_id', authorId)
     .order('created_at', { ascending: false })
@@ -271,7 +264,6 @@ async function loadMyPostsByAuthorId(authorId) {
     title: String(row?.title || ''),
     excerpt: String(row?.excerpt || ''),
     body: String(row?.body || ''),
-    category: String(row?.category || 'study'),
     date: formatDateOnly(row?.created_at),
     createdAt: row?.created_at,
     updatedAt: row?.updated_at,
@@ -306,7 +298,7 @@ async function loadCommentsWithPostsByAuthorId(userId) {
   if (postIds.length) {
     const { data, error: postError } = await supabase
       .from('posts_public_list')
-      .select('id, title, category, is_private')
+      .select('id, title, is_private')
       .in('id', postIds);
 
     if (postError) throw postError;
