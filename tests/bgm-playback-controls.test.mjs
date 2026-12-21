@@ -78,6 +78,9 @@ function harness({ session = {}, local = {}, playing = true, audioSession, media
     if (enableVideoWatcher) bindPostVideoWatcher();
     ({pauseTrack, handleTrackAction, playAdjacentTrack, playNextTrack, togglePlaybackMode, seekTrack, previewSeek, renderRows,
       bindRetryOnUserGesture, resumeAfterNavigation, waitForBgmResumeCheck, setAuthenticatedUser,
+      getPreferredIndex, syncPlaylistWithSelection,
+      setCurrentTrackId: id => {currentTrackId=id;},
+      setOwnedBgmList: tracks => {loadOwnedBgmList=async()=>tracks;},
       getAdjacentTrackIndex, getBgmPlaybackState, mode: () => playbackMode, setIndex: i => {currentIndex=i;currentTrackId=playlist[i].id;},
       reorder: () => { const id=getCurrentTrack().id; playlist.reverse(); currentIndex=playlist.findIndex(t=>t.id===id); }});
   `, context);
@@ -290,6 +293,37 @@ test('another tab, a paused track, a different account and an unavailable track 
     assert.equal(player.paused, true);
     assert.equal(player.currentTime, 0);
   }
+});
+
+test('retired BGM playback and paused-position state cannot resume after a catalog refresh', async () => {
+  const retiredId = 'mallin-oi-eggplant-01';
+  const fresh = harness({
+    playing: false,
+    local: { mallin_bgm_selected_track_id_v1: retiredId, mallin_bgm_selected_v1: '2' },
+    session: {[playbackKey]: playbackSnapshot({ trackId: retiredId })},
+  });
+  assert.equal(fresh.api.getPreferredIndex(), 0);
+  await fresh.api.resumeAfterNavigation();
+  await fresh.api.waitForBgmResumeCheck();
+  assert.equal(fresh.player.paused, true);
+  assert.equal(fresh.stored.has(playbackKey), false);
+
+  const paused = harness({
+    playing: false,
+    session: {[playbackKey]: playbackSnapshot({ trackId: retiredId, wasPlaying: false, pausedByBackground: true, resumeOnForeground: true })},
+  });
+  await paused.api.resumeAfterNavigation();
+  assert.equal(paused.player.paused, true);
+  assert.equal(paused.stored.has(playbackKey), false);
+
+  const active = harness();
+  active.api.setCurrentTrackId(retiredId);
+  active.player.src = retiredId + '.mp3';
+  active.api.setOwnedBgmList([{ id: 'track-1', title: 'Track 1' }]);
+  await active.api.syncPlaylistWithSelection({ autoPlay: false });
+  assert.equal(active.player.paused, true);
+  assert.equal(active.player.src, '');
+  assert.equal(active.api.getBgmPlaybackState().trackId, 'track-1');
 });
 
 test('autoplay blocked on document navigation keeps the same song until a tap', async () => {

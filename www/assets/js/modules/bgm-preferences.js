@@ -3,11 +3,22 @@ import { supabase } from './supabase-client.js';
 const BGM_TRACK_ID_STORAGE_KEY = 'mallin_bgm_selected_track_id_v1';
 const BGM_TRACK_IDS_STORAGE_KEY = 'mallin_bgm_selected_track_ids_v1';
 const DEFAULT_BGM_TRACK_ID = 'mallin-oi-welcome';
+const RETIRED_BGM_TRACK_ID = 'mallin-oi-eggplant-01';
+const RETIRED_BGM_STORE_ITEM_ID = 'bgm-eggplant-01';
 const STORE_ITEM_ID_PATTERN = /^(?:[a-zA-Z0-9_-]{1,100}|bgm-cucumbergirl&grilledegg-01)$/;
+
+function isRetiredTrackId(id) {
+  return id === RETIRED_BGM_TRACK_ID || id === RETIRED_BGM_STORE_ITEM_ID;
+}
+
+function normalizeTrackId(value) {
+  const id = String(value || '').trim();
+  return isRetiredTrackId(id) ? '' : id;
+}
 
 function normalizeTrackIds(trackIds = []) {
   const safe = [...new Set(trackIds)]
-    .map((value) => String(value || '').trim())
+    .map(normalizeTrackId)
     .filter(Boolean);
 
   return safe;
@@ -18,10 +29,11 @@ export function getDefaultBgmTrackId() {
 }
 
 export function getLocalCurrentBgmTrackId() {
-  return (
-    String(localStorage.getItem(BGM_TRACK_ID_STORAGE_KEY) || '').trim() ||
-    DEFAULT_BGM_TRACK_ID
-  );
+  const storedId = String(localStorage.getItem(BGM_TRACK_ID_STORAGE_KEY) || '').trim();
+  if (isRetiredTrackId(storedId)) {
+    return [...getLocalSelectedBgmTrackIds()][0] || DEFAULT_BGM_TRACK_ID;
+  }
+  return storedId || DEFAULT_BGM_TRACK_ID;
 }
 
 export function getLocalSelectedBgmTrackIds() {
@@ -49,7 +61,7 @@ export function getLocalSelectedBgmTrackIds() {
   ).trim();
 
   if (legacyTrackId) {
-    return new Set([legacyTrackId]);
+    return new Set(normalizeTrackIds([legacyTrackId]));
   }
 
   return new Set([DEFAULT_BGM_TRACK_ID]);
@@ -60,7 +72,7 @@ export function applyBgmPreferencesToLocal({
   currentTrackId = '',
 } = {}) {
   const safeTrackIds = normalizeTrackIds(selectedTrackIds);
-  const safeCurrentTrackId = String(currentTrackId || '').trim();
+  const safeCurrentTrackId = normalizeTrackId(currentTrackId);
 
   localStorage.setItem(BGM_TRACK_IDS_STORAGE_KEY, JSON.stringify(safeTrackIds));
 
@@ -138,30 +150,31 @@ export function getBgmPreferencesFromProfileRow(profileRow = null) {
     return { selectedTrackIds: [], currentTrackId: '' };
   }
 
-  let selectedTrackIds = [];
+  let rawTrackIds = [];
 
   if (Array.isArray(rawSelected)) {
-    selectedTrackIds = normalizeTrackIds(rawSelected);
+    rawTrackIds = rawSelected;
   } else if (typeof rawSelected === 'string') {
     try {
       const parsed = JSON.parse(rawSelected);
-      selectedTrackIds = Array.isArray(parsed)
-        ? normalizeTrackIds(parsed)
-        : normalizeTrackIds([rawSelected]);
+      rawTrackIds = Array.isArray(parsed) ? parsed : [rawSelected];
     } catch (error) {
-      selectedTrackIds = normalizeTrackIds([rawSelected]);
+      rawTrackIds = [rawSelected];
     }
   }
 
+  let selectedTrackIds = normalizeTrackIds(rawTrackIds);
   if (!selectedTrackIds.length) {
+    if (rawTrackIds.some((id) => isRetiredTrackId(String(id || '').trim()))) {
+      return { selectedTrackIds: [], currentTrackId: '' };
+    }
     selectedTrackIds = [DEFAULT_BGM_TRACK_ID];
   }
 
-  const currentTrackId = String(
-    profileRow?.bgm_current_track_id ||
+  const currentTrackId =
+    normalizeTrackId(profileRow?.bgm_current_track_id) ||
       selectedTrackIds[0] ||
-      DEFAULT_BGM_TRACK_ID,
-  ).trim();
+      DEFAULT_BGM_TRACK_ID;
 
   return {
     selectedTrackIds,
@@ -194,7 +207,7 @@ export async function saveRemoteBgmPreferences(
 
   const safeTrackIds = normalizeTrackIds(selectedTrackIds);
   const syncedCurrentTrackId =
-    String(currentTrackId || '').trim() || safeTrackIds[0] || '';
+    normalizeTrackId(currentTrackId) || safeTrackIds[0] || '';
 
   const patch = {
     bgm_selected_track_ids: safeTrackIds,
@@ -221,6 +234,9 @@ export async function saveMyProfileFeaturedBgm(itemId = null) {
   const normalizedItemId =
     itemId === null ? null : String(itemId || '').trim() || null;
 
+  if (normalizedItemId === RETIRED_BGM_STORE_ITEM_ID) {
+    throw new Error('판매 종료된 BGM이야.');
+  }
   if (normalizedItemId && !STORE_ITEM_ID_PATTERN.test(normalizedItemId)) {
     throw new Error('대표 BGM 상품 정보가 올바르지 않아.');
   }

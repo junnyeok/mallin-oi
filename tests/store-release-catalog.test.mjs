@@ -78,7 +78,7 @@ test('the Christmas BGM leads New items, followed by the Christmas pack and othe
   const featured = catalog.getFeaturedStoreItems();
   assert.equal(featured.length, 15);
   assert.deepEqual(featured.slice(0, 8).map(({ id }) => id), [
-    'bgm-cristmas-01', 'emo-cristmas-01', 'BF-04', 'BG-08', 'skin-broccoli-convenience-01', 'bgm-eggplant-01', 'bgm-paprikegirl-01', 'skin-paprikagirl-01',
+    'bgm-cristmas-01', 'emo-cristmas-01', 'BF-04', 'BG-08', 'skin-broccoli-convenience-01', 'bgm-paprikegirl-01', 'skin-paprikagirl-01', 'bgm-cucumbergirl&grilledegg-01',
   ]);
   const [, pack, frame, gym, skin] = featured;
   assert.deepEqual(buildStoreReleaseCatalog([pack, frame]).items, [
@@ -126,17 +126,16 @@ test('Paprika Girl cheerleader precedes older featured skins and uses the parent
     { id: item.id, name: '치어리더 파프리카걸', price: 544 });
 });
 
-test('the December 2 featured BGM tracks lead earlier BGM and share the same media in the shop and inventory', async () => {
+test('the remaining December 2 featured BGM leads earlier BGM and shares media in the shop and inventory', async () => {
   globalThis.window = { __SITE_VERSION__: 'test', location: new URL('https://mallin-oi.com/') };
   const catalog = await import('../assets/js/modules/store-data.js');
   const specs = [
-    { id: 'bgm-eggplant-01', name: 'Where the Streetlights Quit', price: 532, description: '가지소년의 첫번째 곡이야.' },
     { id: 'bgm-paprikegirl-01', name: "Shop's Closed", price: 578, description: '파프리카걸의 취미생활은 치어리딩이야.' },
   ];
   const featuredBgm = catalog.getFeaturedStoreItems().filter(
     ({ category, releaseDate }) => category === 'bgm' && releaseDate <= '2026-12-02',
   );
-  assert.deepEqual(featuredBgm.slice(0, 2).map(({ id }) => id), specs.map(({ id }) => id));
+  assert.deepEqual(featuredBgm.slice(0, specs.length).map(({ id }) => id), specs.map(({ id }) => id));
   const released = buildStoreReleaseCatalog(catalog.STORE_ITEMS).items;
   for (const { id, name, price, description } of specs) {
     const item = catalog.getStoreItemById(id);
@@ -158,6 +157,19 @@ test('the December 2 featured BGM tracks lead earlier BGM and share the same med
       assert.ok((await readFile('.' + actual)).length > 0);
     }
   }
+});
+
+test('the retired Eggplant Boy BGM is absent from the shop, detail, featured, inventory and playback catalogs', async () => {
+  globalThis.window = { __SITE_VERSION__: 'test', location: new URL('https://mallin-oi.com/') };
+  const catalog = await import('../assets/js/modules/store-data.js');
+  const retiredItemId = 'bgm-eggplant-01';
+  const retiredTrackId = 'mallin-oi-eggplant-01';
+  assert.equal(catalog.getStoreItemById(retiredItemId), null);
+  assert.equal(catalog.STORE_ITEMS.some(item => item.id === retiredItemId), false);
+  assert.equal(catalog.getFeaturedStoreItems(catalog.STORE_ITEMS.length).some(item => item.id === retiredItemId), false);
+  assert.equal(buildStoreReleaseCatalog(catalog.STORE_ITEMS).items.some(item => item.id === retiredItemId), false);
+  assert.equal(catalog.BGM_CATALOG.some(track => track.storeItemId === retiredItemId || track.id === retiredTrackId), false);
+  assert.equal(catalog.BGM_CATALOG.find(track => track.storeItemId === 'bgm-paprikegirl-01').title, "Shop's Closed");
 });
 
 test('Christmas BGM preserves the requested product data and uses identical audio and cover in the shop and inventory', async () => {
@@ -244,5 +256,53 @@ test('the representative BGM request accepts the festival ID and rejects unrelat
 
   assert.equal((await saveMyProfileFeaturedBgm(id)).itemId, id);
   await assert.rejects(saveMyProfileFeaturedBgm('other&bgm'), /상품 정보가 올바르지 않아/);
+  await assert.rejects(saveMyProfileFeaturedBgm('bgm-eggplant-01'), /판매 종료된 BGM/);
   assert.deepEqual(calls, [{ name: 'set_my_profile_featured_bgm', args: { p_item_id: id } }]);
+});
+
+test('stale BGM preferences never reselect a retired track or discard the remaining songs', async () => {
+  const source = await readFile(new URL('../assets/js/modules/bgm-preferences.js', import.meta.url), 'utf8');
+  const stubbedSource = source.replace(
+    "import { supabase } from './supabase-client.js';",
+    `export const stored = new Map();
+    const localStorage = {
+      getItem: key => stored.get(key) ?? null,
+      setItem: (key, value) => stored.set(key, value),
+      removeItem: key => stored.delete(key),
+    };
+    const supabase = { from: () => ({ update: () => ({ eq: async () => ({}) }) }) };`,
+  );
+  const {
+    stored,
+    getLocalCurrentBgmTrackId,
+    getLocalSelectedBgmTrackIds,
+    applyBgmPreferencesToLocal,
+    getBgmPreferencesFromProfileRow,
+    saveRemoteBgmPreferences,
+  } = await import(`data:text/javascript,${encodeURIComponent(stubbedSource)}`);
+
+  const retired = 'mallin-oi-eggplant-01';
+  const other = 'mallin-oi-paprikegirl-01';
+  const selectedKey = 'mallin_bgm_selected_track_ids_v1';
+  const currentKey = 'mallin_bgm_selected_track_id_v1';
+  stored.set(selectedKey, JSON.stringify([retired, other]));
+  stored.set(currentKey, retired);
+  assert.deepEqual([...getLocalSelectedBgmTrackIds()], [other]);
+  assert.equal(getLocalCurrentBgmTrackId(), other);
+  assert.deepEqual(getBgmPreferencesFromProfileRow({
+    bgm_selected_track_ids: [retired, other],
+    bgm_current_track_id: retired,
+  }), { selectedTrackIds: [other], currentTrackId: other });
+  assert.deepEqual(getBgmPreferencesFromProfileRow({
+    bgm_selected_track_ids: JSON.stringify([retired]),
+    bgm_current_track_id: retired,
+  }), { selectedTrackIds: [], currentTrackId: '' });
+  assert.deepEqual(applyBgmPreferencesToLocal({ selectedTrackIds: [retired, other], currentTrackId: retired }),
+    { selectedTrackIds: [other], currentTrackId: other });
+  const saved = await saveRemoteBgmPreferences('user', { selectedTrackIds: [other, retired], currentTrackId: retired });
+  assert.deepEqual(saved.bgm_selected_track_ids, [other]);
+  assert.equal(saved.bgm_current_track_id, other);
+  stored.delete(selectedKey);
+  stored.set(currentKey, retired);
+  assert.deepEqual([...getLocalSelectedBgmTrackIds()], []);
 });

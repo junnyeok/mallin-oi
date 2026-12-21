@@ -7,6 +7,12 @@ export function normalizeOrder(ids) {
   return [...new Set((Array.isArray(ids) ? ids : []).filter(id =>
     typeof id === 'string' && /^[\w-]{1,100}$/.test(id)))];
 }
+function normalizeInventoryOrder(ids, type) {
+  const order = normalizeOrder(ids);
+  return type === 'bgm'
+    ? order.filter(id => id !== 'mallin-oi-eggplant-01' && id !== 'bgm-eggplant-01')
+    : order;
+}
 export function sortByItemOrder(items, ids, key = item => item.id) {
   const ranks = new Map(normalizeOrder(ids).map((id, index) => [id, index]));
   return [...items].sort((a, b) =>
@@ -28,7 +34,7 @@ export async function loadItemOrder(userId, type) {
   try {
     const { data, error } = await supabase.auth.getUser();
     if (error || data?.user?.id !== userId) return getItemOrder(userId, type);
-    const ids = normalizeOrder(data.user.user_metadata?.[metadataKey(type)]);
+    const ids = normalizeInventoryOrder(data.user.user_metadata?.[metadataKey(type)], type);
     cache.set(cacheKey(userId, type), ids);
     return ids;
   } catch {
@@ -39,7 +45,10 @@ export async function saveItemOrder(userId, type, visibleIds) {
   if (!['bgm', 'emoticon'].includes(type)) throw new Error('잘못된 순서 종류');
   const { data: current, error: authError } = await supabase.auth.getUser();
   if (authError || !userId || current?.user?.id !== userId) throw new Error('로그인을 확인해줘.');
-  const ids = mergeVisibleOrder(current.user.user_metadata?.[metadataKey(type)], visibleIds);
+  const ids = normalizeInventoryOrder(
+    mergeVisibleOrder(current.user.user_metadata?.[metadataKey(type)], visibleIds),
+    type,
+  );
   const { error } = await supabase.auth.updateUser({ data: { [metadataKey(type)]: ids } });
   if (error) throw error;
   cache.set(cacheKey(userId, type), ids);

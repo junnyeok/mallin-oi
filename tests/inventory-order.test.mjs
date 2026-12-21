@@ -48,6 +48,13 @@ test('다른 계정의 순서를 저장할 수 없고 캐시가 섞이지 않는
  await assert.rejects(saveItemOrder('u2','bgm',['a']));
  assert.deepEqual(getItemOrder('u2','bgm'),[]);
 });
+test('판매 종료된 BGM의 기존 순서 값만 제거하고 다른 곡은 유지한다',async()=>{
+ user.user_metadata.mallin_bgm_order_v1=['b','mallin-oi-eggplant-01','a','bgm-eggplant-01'];
+ assert.deepEqual(await loadItemOrder('u1','bgm'),['b','a']);
+ assert.deepEqual(await saveItemOrder('u1','bgm',['b','a']),['b','a']);
+ assert.deepEqual(user.user_metadata.mallin_bgm_order_v1,['b','a']);
+ assert.deepEqual(user.user_metadata.mallin_emoticon_order_v1,['emo-basic-01']);
+});
 
 
 // Exercise pointer capture, cancellation and drop with the real event handlers.

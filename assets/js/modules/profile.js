@@ -2530,9 +2530,12 @@ function renderBgmSection({
   const bgmPreferenceUserId = String(
     currentUser?.id || profileRow?.id || '',
   ).trim();
-  let featuredBgmItemId = String(
+  const savedFeaturedBgmItemId = String(
     profileRow?.profile_featured_bgm_item_id || '',
   ).trim();
+  let featuredBgmItemId = bgmRows.some(
+    (track) => track.is_owned && track.storeItemId === savedFeaturedBgmItemId,
+  ) ? savedFeaturedBgmItemId : '';
   let isFeaturedBgmSaving = false;
   let pendingSelectedTrackIds = null;
 

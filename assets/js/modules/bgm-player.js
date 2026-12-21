@@ -21,6 +21,7 @@ const BGM_TRACK_ID_STORAGE_KEY = 'mallin_bgm_selected_track_id_v1';
 const BGM_TRACK_IDS_STORAGE_KEY = 'mallin_bgm_selected_track_ids_v1';
 const BGM_STATE_STORAGE_KEY = 'mallin_bgm_play_state_v3';
 const BGM_STATE_STORAGE_LEGACY_KEY = 'mallin_bgm_play_state_v2';
+const RETIRED_BGM_TRACK_ID = 'mallin-oi-eggplant-01';
 const STORE_BGM_PREVIEW_EVENT = 'mallin:store-bgm-preview';
 export const PERSONAL_BGM_PLAY_EVENT = 'mallin:personal-bgm-play';
 const BGM_RELOAD_NOTICE_ID = 'bgmReloadResumeNotice';
@@ -182,6 +183,8 @@ function getPreferredIndex() {
       (track) => track.id === savedTrackId,
     );
     if (matchedIndex >= 0) return matchedIndex;
+    // The retired track's stale index belongs to the old playlist.
+    if (savedTrackId === RETIRED_BGM_TRACK_ID) return 0;
   }
 
   return getSavedIndex();
@@ -799,6 +802,14 @@ async function syncPlaylistWithSelection({ autoPlay = false } = {}) {
   if (shouldResetTrack) {
     clearSavedPlaybackState();
 
+    if (restoreTargetTrackId === RETIRED_BGM_TRACK_ID) {
+      stopAndResetPlayback();
+      updatePanelDesc();
+      renderPlaylist();
+      if (autoPlay) await playTrack(currentIndex, { startTime: 0, autoPlay: true });
+      return;
+    }
+
     if (autoPlay) {
       await playTrack(currentIndex, { startTime: 0, autoPlay: true });
       return;
@@ -818,7 +829,10 @@ async function syncPlaylistWithSelection({ autoPlay = false } = {}) {
 function restoreBackgroundPausedPosition(savedState) {
   if (!savedState || savedState.userId !== authenticatedUserId) return;
   const index = playlist.findIndex((track) => track.id === savedState.trackId);
-  if (index < 0) return;
+  if (index < 0) {
+    if (savedState.trackId === RETIRED_BGM_TRACK_ID) clearSavedPlaybackState();
+    return;
+  }
   backgroundPaused = !isBgmPlaybackForeground();
   currentIndex = index;
   currentTrackId = savedState.trackId;
