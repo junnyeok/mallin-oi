@@ -48,7 +48,7 @@ const localPostgres = {
   skip: !PGlite && 'Set PGLITE_MODULE_PATH or install @electric-sql/pglite for local PostgreSQL validation',
 };
 
-async function fixture(t) {
+async function fixture(t, purchaseDefinition = purchaseSql) {
   const db = new PGlite();
   t.after(() => db.close());
   await db.exec(`
@@ -104,7 +104,7 @@ async function fixture(t) {
   grant update(bgm_selected_track_ids,bgm_current_track_id,updated_at) on public.profiles to authenticated;
   grant usage on schema auth to authenticated;
  `);
-  await db.exec(purchaseSql);
+  await db.exec(purchaseDefinition);
   await db.exec(featuredSql);
   await db.exec(`
     revoke all on function public.purchase_store_item(text) from public, anon;
@@ -282,4 +282,95 @@ test('BGM retirement without purchasers only clears stale preferences', localPos
   assert.equal((await rpc(db, 1, 'purchase_store_item', retired)).success, false);
   await db.exec(migration);
   assert.equal(await count(db, 'public.user_notifications'), 0);
+});
+
+const stayRelease = await readFile('supabase/migrations/20261221010000_stay_a_little_bgm.sql', 'utf8');
+const stayEditor = await readFile('supabase-SQLEditor/20261221-stay-a-little-bgm.sql', 'utf8');
+const stayAdditions = Array.from(
+  stayRelease.match(/purchase_additions constant text\[\] := array\[([\s\S]*?)\n  \];/)[1]
+    .matchAll(/\$(\w+)\$([\s\S]*?)\$\1\$/g),
+  (match) => match[2],
+);
+
+test('Stay a Little release migration matches both SQL mirrors and adds just its five purchase branches', () => {
+  assert.equal(stayRelease, stayEditor);
+  assert.ok(backup.includes(stayRelease));
+  assert.equal(stayAdditions.length, 5);
+  for (const addition of stayAdditions) assert.equal(canonicalFunction.split(addition).length, 2);
+});
+
+test('releasing Stay a Little preserves the old settlement and charges exactly 527 pickles', localPostgres, async (t) => {
+  const newItem = 'bgm-eggplant-02';
+  const newTrack = 'mallin-oi-eggplant-02';
+  // Simulate the genuine pre-retirement function before either operation.
+  const baseline = stayAdditions.reduce((source, addition) => source.replace(addition, ''), purchaseSql);
+  const db = await fixture(t, baseline);
+  assert.equal((await rpc(db, 1, 'purchase_store_item', retired)).success, true);
+  assert.equal((await rpc(db, 1, 'set_my_profile_featured_bgm', retired)).success, true);
+  await prefs(db, 1, [track], track);
+  assert.equal((await profile(db, 1)).pickles, 1468);
+  await db.exec(migration);
+  assert.deepEqual(await profile(db, 1), expectedProfile(2000, [], null));
+  const archiveBefore = await read(db, 'select * from private.retired_store_bgm_settlements');
+  const ledgerBefore = await read(db, 'select * from public.pickle_ledger order by id');
+  const noticesBefore = await read(db, 'select * from public.user_notifications order by id');
+  assert.equal(archiveBefore.length, 1);
+  assert.equal(noticesBefore.length, 1);
+  assert.deepEqual(ledgerBefore.map((row) => row.amount), [-532, 532]);
+  assert.equal((await rpc(db, 1, 'purchase_store_item', newItem)).success, false);
+
+  await db.exec(stayRelease);
+  const buyer = await rpc(db, 1, 'purchase_store_item', newItem);
+  assert.equal(buyer.success, true);
+  assert.equal(buyer.balance, 1473);
+  assert.match(buyer.message, /527피클/);
+  const owned = await read(db, 'select item_id, item_name, item_category, purchase_price from public.user_store_items where user_id=$1', [id(1)]);
+  assert.deepEqual(owned, [{
+    item_id: newItem, item_name: 'Stay a Little', item_category: 'bgm', purchase_price: 527,
+  }]);
+  const ledgerNew = await read(db, 'select user_id, amount, reason_code, reason_label, description from public.pickle_ledger order by id desc limit 1');
+  assert.deepEqual(ledgerNew, [{
+    user_id: id(1), amount: -527, reason_code: 'store_purchase', reason_label: '상점 구매', description: 'Stay a Little 구매',
+  }]);
+  assert.equal((await rpc(db, 2, 'set_my_profile_featured_bgm', newItem)).success, false);
+  assert.equal((await rpc(db, 1, 'set_my_profile_featured_bgm', newItem)).success, true);
+  await prefs(db, 1, [retired, newTrack, track], newTrack);
+  assert.deepEqual(await profile(db, 1), {
+    ...expectedProfile(1473, [newTrack], newTrack), profile_featured_bgm_item_id: newItem,
+  });
+
+  const duplicate = await rpc(db, 1, 'purchase_store_item', newItem);
+  assert.equal(duplicate.success, false);
+  assert.equal(duplicate.balance, 1473);
+  // Verify normal insufficient balance and the admin/explicit bypass exception.
+  await db.exec(`
+    create or replace function public.is_auto_topup_admin_user(uuid) returns boolean
+      language sql as $$ select $1 = '${id(3)}'::uuid $$;
+    update public.profiles set pickles = 526 where id in ('${id(2)}', '${id(3)}');
+    update public.profiles set pickles = 527 where id = '${id(4)}';
+    insert into public.store_purchase_test_permissions values ('${id(3)}', true);
+  `);
+  for (const n of [2, 3]) {
+    const insufficient = await rpc(db, n, 'purchase_store_item', newItem);
+    assert.equal(insufficient.success, false);
+    assert.equal(insufficient.balance, 526);
+  }
+  const exact = await rpc(db, 4, 'purchase_store_item', newItem);
+  assert.equal(exact.success, true);
+  assert.equal(exact.balance, 0);
+  assert.equal((await rpc(db, 1, 'purchase_store_item', retired)).success, false);
+  assert.equal((await rpc(db, 1, 'set_my_profile_featured_bgm', retired)).success, false);
+  assert.equal(await count(db, 'public.pickle_ledger', "reason_code='store_purchase' and amount=-527"), 2);
+  assert.equal(await count(db, 'public.user_store_items', `item_id='${newItem}' and purchase_price=527`), 2);
+
+  await db.exec(stayRelease);
+  await db.exec(migration);
+  assert.deepEqual(await read(db, 'select * from private.retired_store_bgm_settlements'), archiveBefore);
+  assert.deepEqual(await read(db, 'select * from public.pickle_ledger order by id limit 2'), ledgerBefore);
+  assert.deepEqual(await read(db, 'select * from public.user_notifications order by id'), noticesBefore);
+  assert.equal(await count(db, 'private.mallinoi_push_events'), 1);
+  assert.equal((await profile(db, 1)).pickles, 1473);
+  assert.equal((await profile(db, 1)).profile_featured_bgm_item_id, newItem);
+  assert.equal((await rpc(db, 5, 'purchase_store_item', shop)).success, true);
+  assert.equal((await profile(db, 5)).pickles, 1422);
 });

@@ -72,15 +72,15 @@ test('the deployment command exports the actual store catalog to JSON', async (t
   });
 });
 
-test('the Christmas BGM leads New items, followed by the Christmas pack and other recent products', async () => {
+test('Stay a Little leads New items, followed by the Christmas BGM and other recent products', async () => {
   globalThis.window = { __SITE_VERSION__: 'test', location: new URL('https://mallin-oi.com/') };
   const catalog = await import('../assets/js/modules/store-data.js');
   const featured = catalog.getFeaturedStoreItems();
   assert.equal(featured.length, 15);
-  assert.deepEqual(featured.slice(0, 8).map(({ id }) => id), [
-    'bgm-cristmas-01', 'emo-cristmas-01', 'BF-04', 'BG-08', 'skin-broccoli-convenience-01', 'bgm-paprikegirl-01', 'skin-paprikagirl-01', 'bgm-cucumbergirl&grilledegg-01',
+  assert.deepEqual(featured.slice(0, 9).map(({ id }) => id), [
+    'bgm-eggplant-02', 'bgm-cristmas-01', 'emo-cristmas-01', 'BF-04', 'BG-08', 'skin-broccoli-convenience-01', 'bgm-paprikegirl-01', 'skin-paprikagirl-01', 'bgm-cucumbergirl&grilledegg-01',
   ]);
-  const [, pack, frame, gym, skin] = featured;
+  const [, , pack, frame, gym, skin] = featured;
   assert.deepEqual(buildStoreReleaseCatalog([pack, frame]).items, [
     { id: 'BF-04', name: '크리스마스가 왔오이', price: 627 },
     { id: 'emo-cristmas-01', name: '크리스마스가 왔오이 이모티콘팩', price: 698 },
@@ -169,7 +169,56 @@ test('the retired Eggplant Boy BGM is absent from the shop, detail, featured, in
   assert.equal(catalog.getFeaturedStoreItems(catalog.STORE_ITEMS.length).some(item => item.id === retiredItemId), false);
   assert.equal(buildStoreReleaseCatalog(catalog.STORE_ITEMS).items.some(item => item.id === retiredItemId), false);
   assert.equal(catalog.BGM_CATALOG.some(track => track.storeItemId === retiredItemId || track.id === retiredTrackId), false);
+  assert.equal(catalog.getStoreItemById('bgm-eggplant-02').name, 'Stay a Little');
   assert.equal(catalog.BGM_CATALOG.find(track => track.storeItemId === 'bgm-paprikegirl-01').title, "Shop's Closed");
+});
+
+test('Stay a Little uses a new product and track ID with the requested price, description, cover and audio', async () => {
+  globalThis.window = { __SITE_VERSION__: 'test', location: new URL('https://mallin-oi.com/') };
+  const catalog = await import('../assets/js/modules/store-data.js');
+  const id = 'bgm-eggplant-02';
+  const item = catalog.getStoreItemById(id);
+  const tracks = catalog.BGM_CATALOG.filter(track => track.storeItemId === id);
+  assert.equal(tracks.length, 1);
+  const [track] = tracks;
+  assert.equal(catalog.getFeaturedStoreItems()[0].id, id);
+  assert.equal(catalog.STORE_ITEMS.toSorted((a, b) => b.releaseDate.localeCompare(a.releaseDate))[0].id, id);
+  assert.deepEqual(buildStoreReleaseCatalog(catalog.STORE_ITEMS).items.find(entry => entry.id === id), {
+    id, name: 'Stay a Little', price: 527,
+  });
+  assert.equal(item.category, 'bgm');
+  assert.equal(item.badge, 'BGM');
+  assert.equal(item.icon, '🍆🎵');
+  assert.equal(item.state, '판매 중');
+  assert.equal(item.description, '가지소년의 첫번째 곡이야');
+  assert.equal(item.detailDescription, '구매하면 내프로필의 인벤토리에 추가되고, 장착 후 상단 BGM 버튼 팝업에서 재생할 수 있어.');
+  assert.equal(item.releaseDate, '2026-12-21');
+  assert.equal(item.isPurchasable, true);
+  assert.equal(item.previewImages.length, 1);
+  assert.equal(item.previewImages[0].code, 'bgm-eggplant-02-lp');
+  assert.equal(item.previewImages[0].label, 'Stay a Little LP');
+  assert.equal(track.id, 'mallin-oi-eggplant-02');
+  assert.equal(track.title, item.name);
+  assert.equal(track.coverPath, item.thumbImagePath);
+  assert.equal(track.coverPath, item.previewImages[0].imagePath);
+  assert.equal(track.audioPath, item.previewAudioPath);
+  assert.equal(track.isDefault, false);
+  assert.equal(track.displayOrder, 22);
+  assert.equal(catalog.getStoreItemDetailHref(id), './store-item.html?id=bgm-eggplant-02');
+  for (const [asset, expected] of [
+    [track.audioPath, '/assets/mp3/Stay a Little.mp3'],
+    [track.coverPath, '/images/BGM/Stay a Little.png'],
+  ]) {
+    const url = new URL(asset, 'https://mallin-oi.com/');
+    assert.equal(url.searchParams.get('v'), 'test');
+    const actual = decodeURIComponent(url.pathname);
+    assert.equal(actual, expected);
+    assert.ok((await readFile('.' + actual)).length > 0);
+  }
+  assert.equal(
+    await readFile('assets/js/modules/store-data.js', 'utf8'),
+    await readFile('www/assets/js/modules/store-data.js', 'utf8'),
+  );
 });
 
 test('Christmas BGM preserves the requested product data and uses identical audio and cover in the shop and inventory', async () => {
@@ -178,7 +227,7 @@ test('Christmas BGM preserves the requested product data and uses identical audi
   const id = 'bgm-cristmas-01';
   const item = catalog.getStoreItemById(id);
   const track = catalog.BGM_CATALOG.find(entry => entry.storeItemId === id);
-  assert.equal(catalog.getFeaturedStoreItems()[0].id, id);
+  assert.equal(catalog.getFeaturedStoreItems()[1].id, id);
   assert.deepEqual(buildStoreReleaseCatalog(catalog.STORE_ITEMS).items.find(entry => entry.id === id), {
     id, name: '크리스마스가 왔오이', price: 629,
   });
@@ -236,7 +285,7 @@ test('the festival BGM leads previously released tracks and shares its preview m
   assert.equal(new URL(catalog.getStoreItemDetailHref(id), 'https://mallin-oi.com/').searchParams.get('id'), id);
 });
 
-test('the representative BGM request accepts the festival ID and rejects unrelated ampersand IDs', async () => {
+test('the representative BGM request accepts the festival and new Eggplant Boy IDs and rejects invalid or retired IDs', async () => {
   const moduleUrl = new URL('../assets/js/modules/bgm-preferences.js', import.meta.url);
   const source = await readFile(moduleUrl, 'utf8');
   const stubbedSource = source.replace(
@@ -255,9 +304,13 @@ test('the representative BGM request accepts the festival ID and rejects unrelat
   const id = 'bgm-cucumbergirl&grilledegg-01';
 
   assert.equal((await saveMyProfileFeaturedBgm(id)).itemId, id);
+  assert.equal((await saveMyProfileFeaturedBgm('bgm-eggplant-02')).itemId, 'bgm-eggplant-02');
   await assert.rejects(saveMyProfileFeaturedBgm('other&bgm'), /상품 정보가 올바르지 않아/);
   await assert.rejects(saveMyProfileFeaturedBgm('bgm-eggplant-01'), /판매 종료된 BGM/);
-  assert.deepEqual(calls, [{ name: 'set_my_profile_featured_bgm', args: { p_item_id: id } }]);
+  assert.deepEqual(calls, [
+    { name: 'set_my_profile_featured_bgm', args: { p_item_id: id } },
+    { name: 'set_my_profile_featured_bgm', args: { p_item_id: 'bgm-eggplant-02' } },
+  ]);
 });
 
 test('stale BGM preferences never reselect a retired track or discard the remaining songs', async () => {

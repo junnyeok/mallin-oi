@@ -189,6 +189,18 @@ const CHRISTMAS_BGM_PREVIEW = [
   },
 ];
 
+const STAY_A_LITTLE_BGM_ITEM_ID = 'bgm-eggplant-02';
+const STAY_A_LITTLE_BGM_TITLE = 'Stay a Little';
+const STAY_A_LITTLE_BGM_AUDIO = withAssetVersion('./assets/mp3/Stay a Little.mp3');
+const STAY_A_LITTLE_BGM_PREVIEW = [
+  {
+    code: 'bgm-eggplant-02-lp',
+    label: `${STAY_A_LITTLE_BGM_TITLE} LP`,
+    imagePath: withAssetVersion('./images/BGM/Stay a Little.png'),
+    displayOrder: 1,
+  },
+];
+
 export const BGM_CATALOG = [
   {
     id: 'mallin-oi-welcome',
@@ -391,6 +403,16 @@ export const BGM_CATALOG = [
     coverPath: CHRISTMAS_BGM_PREVIEW[0].imagePath,
     isDefault: false,
     displayOrder: 21,
+  },
+  {
+    id: 'mallin-oi-eggplant-02',
+    storeItemId: STAY_A_LITTLE_BGM_ITEM_ID,
+    title: STAY_A_LITTLE_BGM_TITLE,
+    artist: '말린오이닷컴',
+    audioPath: STAY_A_LITTLE_BGM_AUDIO,
+    coverPath: STAY_A_LITTLE_BGM_PREVIEW[0].imagePath,
+    isDefault: false,
+    displayOrder: 22,
   },
 ];
 
@@ -2744,6 +2766,23 @@ export const STORE_ITEMS = [
     releaseDate: '2026-12-15',
     isPurchasable: true,
   },
+  {
+    id: STAY_A_LITTLE_BGM_ITEM_ID,
+    name: STAY_A_LITTLE_BGM_TITLE,
+    category: 'bgm',
+    badge: 'BGM',
+    icon: '🍆🎵',
+    thumbImagePath: STAY_A_LITTLE_BGM_PREVIEW[0].imagePath,
+    previewAudioPath: STAY_A_LITTLE_BGM_AUDIO,
+    price: 527,
+    state: '판매 중',
+    description: '가지소년의 첫번째 곡이야',
+    detailDescription:
+      '구매하면 내프로필의 인벤토리에 추가되고, 장착 후 상단 BGM 버튼 팝업에서 재생할 수 있어.',
+    previewImages: STAY_A_LITTLE_BGM_PREVIEW,
+    releaseDate: '2026-12-21',
+    isPurchasable: true,
+  },
 ].map((item, index) => ({
   ...item,
   // 정확한 출시일 데이터가 없어서 현재 등록 순서를 기준으로 임시값 부여
@@ -2753,6 +2792,7 @@ export const STORE_ITEMS = [
 }));
 
 const FEATURED_STORE_ITEM_PRIORITY = [
+  STAY_A_LITTLE_BGM_ITEM_ID,
   CHRISTMAS_BGM_ITEM_ID,
   'emo-cristmas-01',
   christmasFrame.itemId,
