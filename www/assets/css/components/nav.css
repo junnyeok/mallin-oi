@@ -701,6 +701,41 @@ body {
 }
 .item-order-dragging { opacity: 0.3; }
 .item-order-drop-target { outline: 3px dashed var(--color-primary); outline-offset: -3px; }
+
+/* Slide real BGM rows around the floating card, keeping the original DOM order. */
+.bgm-panel__list > .bgm-item {
+  translate: 0 var(--item-order-shift, 0px);
+  transition:
+    transform 0.18s ease,
+    translate 0.18s ease-out,
+    border-color 0.18s ease,
+    background-color 0.18s ease;
+}
+
+.item-order-sliding > .bgm-item {
+  transform: none;
+  transition-property: translate, border-color, background-color;
+}
+
+.item-order-sliding > .item-order-dragging {
+  opacity: 1;
+  border-color: var(--color-primary);
+  outline: 2px dashed var(--color-primary);
+  outline-offset: -2px;
+  background: var(--bgm-selected-bg);
+  box-shadow: none;
+}
+
+.item-order-sliding > .item-order-dragging > * {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bgm-panel__list > .bgm-item {
+    transition: none;
+  }
+}
+
 .item-order-ghost[data-order-item-id] {
   position: fixed;
   z-index: 10000;
@@ -850,7 +885,7 @@ body {
 }
 
 @media (max-width: 700px) and (max-height: 440px) {
-  .bgm-menu:has(.bgm-panel:not([hidden])) {
+  .bgm-menu:has(.bgm-panel:not([hidden]), .bgm-panel.floating-panel--closing) {
     --bgm-panel-gap: var(--space-8);
     z-index: 1101;
   }
@@ -1392,10 +1427,29 @@ body:is(.theme-study, .theme-work, .theme-event, .theme-career) .site-stats__ite
     bottom: calc(var(--space-8) - 2 * var(--mobile-header-button-step));
   }
 
-  .notification-menu:has(.notification-panel:not([hidden])),
-  .pickle-menu:has(.pickle-panel:not([hidden])) {
+  .notification-menu:has(.notification-panel:not([hidden]), .notification-panel.floating-panel--closing),
+  .pickle-menu:has(.pickle-panel:not([hidden]), .pickle-panel.floating-panel--closing) {
     z-index: 1101;
   }
+}
+
+/* A logically closed global panel can paint only until its downward slide ends. */
+.notification-panel.floating-panel--closing[hidden] {
+  display: block !important;
+}
+
+.bgm-panel.floating-panel--closing[hidden],
+.pickle-panel.floating-panel--closing[hidden] {
+  display: flex !important;
+}
+
+:is(.notification-panel, .bgm-panel, .pickle-panel).floating-panel--closing {
+  pointer-events: none;
+}
+
+/* Let a newly opened panel and the other menu buttons stay above the exit. */
+:is(.notification-menu, .bgm-menu, .pickle-menu):has(> .floating-panel--closing) {
+  z-index: 1099;
 }
 
 body.has-global-floating-modal .notification-menu,

@@ -1,5 +1,6 @@
 // assets/js/modules/pickle-status.js
 
+import { setFloatingPanelExpanded } from './floating-panel-motion.js';
 import { formatPickleChange, formatPickleNumber, loadPickleWallet } from './pickle-wallet.js';
 
 const PICKLE_LOAD_TIMEOUT_MS = 8000;
@@ -30,8 +31,7 @@ function closePicklePanel() {
 
   if (!btn || !panel) return;
 
-  panel.hidden = true;
-  btn.setAttribute('aria-expanded', 'false');
+  setFloatingPanelExpanded(panel, btn, false);
 }
 
 function openPicklePanel() {
@@ -40,8 +40,7 @@ function openPicklePanel() {
 
   if (!btn || !panel) return;
 
-  panel.hidden = false;
-  btn.setAttribute('aria-expanded', 'true');
+  setFloatingPanelExpanded(panel, btn, true);
 }
 
 function renderPickleStatus({ balance = null, today = null } = {}) {

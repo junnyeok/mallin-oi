@@ -1,3 +1,4 @@
+import { setFloatingPanelExpanded } from './floating-panel-motion.js';
 import { supabase } from './supabase-client.js';
 import {
   getCurrentUser,
@@ -173,8 +174,7 @@ export function closeNotificationPanel() {
   const panel = $('notificationPanel');
   if (!button || !panel) return;
 
-  panel.hidden = true;
-  button.setAttribute('aria-expanded', 'false');
+  setFloatingPanelExpanded(panel, button, false);
   panelOpen = false;
 }
 
@@ -347,8 +347,7 @@ function openPanel() {
   const panel = $('notificationPanel');
   if (!button || !panel) return;
 
-  panel.hidden = false;
-  button.setAttribute('aria-expanded', 'true');
+  setFloatingPanelExpanded(panel, button, true);
   panelOpen = true;
 }
 
@@ -448,10 +447,8 @@ export async function refreshNotifications({ keepPanelOpen = false } = {}) {
   if (requestId !== refreshRequestId) return;
 
   if (keepPanelOpen && panelOpen) {
-    panel.hidden = false;
+    setFloatingPanelExpanded(panel, $('notificationBtn'), true);
     panelOpen = true;
-    const button = $('notificationBtn');
-    if (button) button.setAttribute('aria-expanded', 'true');
   }
 }
 

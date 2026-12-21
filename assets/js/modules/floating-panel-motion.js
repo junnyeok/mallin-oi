@@ -1,0 +1,49 @@
+const activeMotions = new WeakMap();
+const CLOSING_CLASS = 'floating-panel--closing';
+const openFrame = { transform: 'translateY(0)', opacity: 1 };
+const closedFrame = { transform: 'translateY(42px)', opacity: 0 };
+
+// Keep the real hidden/expanded state in sync immediately. Only the closing
+// animation is allowed to paint a hidden panel, and its controls stay inert.
+export function setFloatingPanelExpanded(panel, button, expanded) {
+  if (!panel) return;
+  button?.setAttribute('aria-expanded', String(expanded));
+  if (panel.hidden === !expanded) return;
+
+  const view = panel.ownerDocument?.defaultView;
+  const canAnimate = typeof panel.animate === 'function' && view &&
+    !view.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const previous = activeMotions.get(panel);
+  let from = expanded ? closedFrame : openFrame;
+  if (previous && canAnimate) {
+    const style = view.getComputedStyle(panel);
+    from = { transform: style.transform, opacity: style.opacity };
+  }
+  previous?.();
+
+  panel.inert = !expanded;
+  if (canAnimate && !expanded) panel.classList.add(CLOSING_CLASS);
+  panel.hidden = !expanded;
+  if (!canAnimate || !panel.getClientRects().length) {
+    panel.classList?.remove(CLOSING_CLASS);
+    return;
+  }
+
+  const duration = expanded ? 220 : 200;
+  const animation = panel.animate([from, expanded ? openFrame : closedFrame], {
+    duration,
+    easing: expanded ? 'cubic-bezier(.2,.75,.25,1)' : 'ease-in',
+    fill: 'both',
+  });
+  const cleanup = () => {
+    if (activeMotions.get(panel) !== cleanup) return;
+    activeMotions.delete(panel);
+    view.clearTimeout(timer);
+    panel.classList.remove(CLOSING_CLASS);
+    animation.cancel();
+  };
+  // A removed/hidden page may not finish painting its WAAPI animation.
+  const timer = view.setTimeout(cleanup, duration + 80);
+  activeMotions.set(panel, cleanup);
+  animation.finished.then(cleanup, cleanup);
+}

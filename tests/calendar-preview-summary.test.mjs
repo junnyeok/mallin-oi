@@ -80,8 +80,8 @@ test('홈은 기존 상품·게시물 연결을 보존하고 실제 페이지로
     assert.equal((html.match(new RegExp('id="' + id + '"', 'g')) || []).length, 1);
   }
   assert.doesNotMatch(html, /home-destination|href="\.\/(?:study|work|event|career)\.html"/);
-  assert.ok(html.indexOf('id="featuredStoreSection"') < html.indexOf('id="careerBestTitle"'));
-  assert.ok(html.indexOf('id="careerBestList"') < html.indexOf('id="latestUploadSection"'));
+  assert.ok(html.indexOf('id="careerBestTitle"') < html.indexOf('id="latestUploadSection"'));
+  assert.ok(html.indexOf('id="latestUploadSection"') < html.indexOf('id="featuredStoreSection"'));
   for (const page of ['posts-all', 'write', 'profile', 'inventory', 'store']) {
     assert.ok(html.includes('href="./' + page + '.html"'));
     assert.ok(read(page + '.html'));

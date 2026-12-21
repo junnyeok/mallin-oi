@@ -900,9 +900,8 @@ function renderLatestList(posts, listEl) {
       >
         <span class="mini__title">${escapeHtml(getTitle(p))}</span>
         <span class="mini__meta">
-          ${escapeHtml(formatMMDD(p.date))} · ${escapeHtml(
-        getAuthorNickname(p)
-      )} · ${renderPostListStats(p, { views: getViews(p), reactions: getReactionCount(p) })}
+          <span class="mini__byline">${escapeHtml(formatMMDD(p.date))} · ${escapeHtml(getAuthorNickname(p))}</span>
+          ${renderPostListStats(p, { views: getViews(p), reactions: getReactionCount(p) })}
         </span>
       </a>
     `

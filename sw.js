@@ -1,6 +1,6 @@
 // sw.js
 
-const SITE_VERSION = '20261221-07';
+const SITE_VERSION = '20261221-08';
 
 const STATIC_CACHE = `mallin-static-${SITE_VERSION}`;
 const HTML_CACHE = `mallin-html-${SITE_VERSION}`;
@@ -42,6 +42,7 @@ const APP_SHELL_FILES = [
   './assets/css/components/refresh-control.css',
   './assets/css/components/saved-articles.css',
 
+  './assets/css/main/home-landing.css',
   './assets/css/main/main.css',
   './assets/css/main/section-landing.css',
   './assets/css/main/mypage-main.css',
@@ -53,6 +54,7 @@ const APP_SHELL_FILES = [
   './assets/js/main.js',
   './assets/js/modules/app-update-popup.js',
   './assets/js/modules/mypage.js',
+  './assets/js/modules/floating-panel-motion.js',
   './assets/js/modules/notifications.js',
   './assets/js/modules/notifications-page.js',
   './assets/js/modules/refresh-control.js',
@@ -66,6 +68,7 @@ const APP_SHELL_FILES = [
   './images/apple-touch-icon.png',
   './images/android-chrome-192x192.png',
   './images/android-chrome-512x512.png',
+  './images/home-village-welcome.webp',
   './images/logo-home.png',
   './images/logo-word.png',
   './images/logo-study.png',

@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import vm from 'node:vm';
+import { setFloatingPanelExpanded } from '../assets/js/modules/floating-panel-motion.js';
 
 const refreshSource = (await readFile('assets/js/modules/refresh-control.js', 'utf8'))
   .replace(/^import[^\n]+\n/m, '')
   .replace(/^export /gm, '');
 const pickleSource = (await readFile('assets/js/modules/pickle-status.js', 'utf8'))
-  .replace(/^import[^\n]+\n/m, '')
+  .replace(/^import[^\n]+\n/gm, '')
   .replace(/^export /gm, '');
 
 function refreshHarness({ latest = async () => 'current', page = 'profile-history', router = true, navigate = async () => true } = {}) {
@@ -59,6 +60,7 @@ test('피클 팝업의 내역 링크가 팝업을 닫고 PJAX로 전파된다', 
   const context = vm.createContext({
     document: { getElementById: id => elements[id], addEventListener() {} },
     window: { addEventListener: (name, fn) => { windowHandlers[name] = fn; } },
+    setFloatingPanelExpanded,
   });
   vm.runInContext(pickleSource, context);
   context.bindGlobalPanelEvents();
@@ -137,4 +139,84 @@ test('피클 내역 초기화 중에 뒤로 이동하면 늦은 로그인 응답
   resolveUser(null);
   await pending;
   assert.equal(navigations, 0);
+});
+
+
+function panelMotionHarness({ reducedMotion = false } = {}) {
+  const animations = [];
+  const classes = new Set();
+  const timers = new Map();
+  let timerId = 0;
+  let style = { transform: 'none', opacity: '1' };
+  const view = {
+    matchMedia: () => ({ matches: reducedMotion }),
+    getComputedStyle: () => style,
+    setTimeout: fn => { timers.set(++timerId, fn); return timerId; },
+    clearTimeout: id => timers.delete(id),
+  };
+  const panel = {
+    hidden: true,
+    classList: { add: name => classes.add(name), remove: name => classes.delete(name) },
+    ownerDocument: { defaultView: view },
+    getClientRects: () => [1],
+    animate(frames, options) {
+      let resolve, reject;
+      const finished = new Promise((yes, no) => { resolve = yes; reject = no; });
+      const animation = { frames, options, finished, finish: resolve, cancel: reject };
+      animations.push(animation);
+      return animation;
+    },
+  };
+  const button = { setAttribute: (name, value) => { button[name] = value; } };
+  return { panel, button, animations, classes, timers, sample: value => { style = value; } };
+}
+
+test('팝업 슬라이드 실행 중 상태는 즉시 바뀌고 중단된 지점에서 반대로 이어진다', async () => {
+  const { panel, button, animations, classes, sample } = panelMotionHarness();
+  setFloatingPanelExpanded(panel, button, true);
+  assert.equal(panel.hidden, false);
+  assert.equal(button['aria-expanded'], 'true');
+  assert.deepEqual(animations[0].frames, [
+    { transform: 'translateY(42px)', opacity: 0 }, { transform: 'translateY(0)', opacity: 1 },
+  ]);
+  sample({ transform: 'matrix(1, 0, 0, 1, 0, 20)', opacity: '0.6' });
+  setFloatingPanelExpanded(panel, button, false);
+  assert.equal(panel.hidden, true);
+  assert.equal(panel.inert, true);
+  assert.equal(button['aria-expanded'], 'false');
+  assert.ok(classes.has('floating-panel--closing'));
+  assert.equal(animations[1].frames[0].opacity, '0.6');
+  sample({ transform: 'translateY(30px)', opacity: '0.4' });
+  setFloatingPanelExpanded(panel, button, true);
+  assert.equal(panel.hidden, false);
+  assert.equal(panel.inert, false);
+  assert.ok(!classes.size);
+  assert.equal(animations[2].frames[0].transform, 'translateY(30px)');
+  await Promise.resolve();
+  assert.equal(panel.hidden, false);
+  assert.ok(!classes.size);
+  animations[2].finish();
+  await Promise.resolve();
+  setFloatingPanelExpanded(panel, button, false);
+  assert.ok(classes.has('floating-panel--closing'));
+  animations[3].finish();
+  await Promise.resolve();
+  assert.equal(panel.hidden, true);
+  assert.ok(!classes.size);
+});
+
+test('애니메이션이 끝나지 않아도 닫기 상태가 정리되고 모션 감소 설정은 즉시 반영된다', () => {
+  const { panel, button, classes, timers } = panelMotionHarness();
+  setFloatingPanelExpanded(panel, button, true);
+  setFloatingPanelExpanded(panel, button, false);
+  assert.ok(classes.has('floating-panel--closing'));
+  for (const callback of timers.values()) callback();
+  assert.ok(!classes.size);
+  const reduced = panelMotionHarness({ reducedMotion: true });
+  setFloatingPanelExpanded(reduced.panel, reduced.button, true);
+  assert.equal(reduced.panel.hidden, false);
+  setFloatingPanelExpanded(reduced.panel, reduced.button, false);
+  assert.equal(reduced.panel.hidden, true);
+  assert.equal(reduced.animations.length, 0);
+  assert.ok(!reduced.classes.size);
 });

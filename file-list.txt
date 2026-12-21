@@ -579,6 +579,7 @@
 ./assets/js/modules/event-alarm-picker.js
 ./assets/js/modules/event-alarm.js
 ./assets/js/modules/event-calendar.js
+./assets/js/modules/floating-panel-motion.js
 ./assets/js/modules/inquiry-board-repo.js
 ./assets/js/modules/inquiry-board.js
 ./assets/js/modules/inventory-order.js
@@ -1189,6 +1190,7 @@
 ./images/favicon.ico
 ./images/good.png
 ./images/good.webp
+./images/home-village-welcome.webp
 ./images/logo-career.png
 ./images/logo-event.png
 ./images/logo-home.png
@@ -1830,6 +1832,7 @@
 ./www/assets/js/modules/event-alarm-picker.js
 ./www/assets/js/modules/event-alarm.js
 ./www/assets/js/modules/event-calendar.js
+./www/assets/js/modules/floating-panel-motion.js
 ./www/assets/js/modules/inquiry-board-repo.js
 ./www/assets/js/modules/inquiry-board.js
 ./www/assets/js/modules/inventory-order.js
@@ -1945,6 +1948,7 @@
 ./www/images/favicon.ico
 ./www/images/good.png
 ./www/images/good.webp
+./www/images/home-village-welcome.webp
 ./www/images/logo-career.png
 ./www/images/logo-event.png
 ./www/images/logo-home.png

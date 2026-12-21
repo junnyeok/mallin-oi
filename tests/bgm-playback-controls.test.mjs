@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import test from 'node:test';
+import { setFloatingPanelExpanded } from '../assets/js/modules/floating-panel-motion.js';
 import { configureBgmPlaybackSession, isBgmPlaybackForeground, releaseSiteMediaSession } from '../assets/js/modules/bgm-audio-session.js';
 
 const source = (await readFile(new URL('../assets/js/modules/bgm-player.js', import.meta.url), 'utf8'))
@@ -37,6 +38,7 @@ function harness({ session = {}, local = {}, playing = true, audioSession, media
       setTimeout: fn => { videoTimers.set(++timerId, fn); return timerId; },
       clearTimeout: id => videoTimers.delete(id),
     },
+    setFloatingPanelExpanded,
     configureBgmPlaybackSession,
     releaseSiteMediaSession,
     isBgmPlaybackForeground: (windowRef, documentRef) => isBgmPlaybackForeground(windowRef ?? context.window, documentRef ?? context.document),

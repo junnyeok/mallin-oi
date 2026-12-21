@@ -74,6 +74,56 @@ function announceOrder(message) {
   statusTimer = setTimeout(() => status.remove(), 4000);
 }
 
+// Preview a vertical list without moving the actual cards or changing playlist indices.
+// Use the original layout slots, not the animated rows, for hit-testing.
+function createVerticalPreview(parent, cards, card) {
+  parent.classList.add('item-order-sliding');
+  const scrollOffset = () => parent.scrollTop - parent.getBoundingClientRect().top;
+  const offset = scrollOffset();
+  const slots = cards.map(row => {
+    const rect = row.getBoundingClientRect();
+    return {
+      top: rect.top + offset,
+      bottom: rect.bottom + offset,
+      middle: rect.top + rect.height / 2 + offset,
+      height: rect.height,
+    };
+  });
+  const from = cards.indexOf(card);
+  const source = slots[from];
+  const gap = slots.length > 1 ? Math.max(0, slots[1].top - slots[0].bottom) : 0;
+  const span = source.height + gap;
+  let destination = from;
+
+  return {
+    update(centerY) {
+      const center = centerY + scrollOffset();
+      const next = slots.findIndex(slot => center < slot.middle);
+      const boundary = next < 0 ? slots.length : next;
+      const to = boundary <= from ? boundary : boundary - 1;
+      if (to !== destination) {
+        cards.forEach((row, index) => {
+          let shift = 0;
+          if (index === from) {
+            shift = to < from ? slots[to].top - source.top : slots[to].bottom - source.bottom;
+          } else if (to < from && index >= to && index < from) {
+            shift = span;
+          } else if (to > from && index > from && index <= to) {
+            shift = -span;
+          }
+          row.style.setProperty('--item-order-shift', `${shift}px`);
+        });
+        destination = to;
+      }
+      return destination === from ? null : cards[destination];
+    },
+    clear() {
+      cards.forEach(row => row.style.removeProperty('--item-order-shift'));
+      parent.classList.remove('item-order-sliding');
+    },
+  };
+}
+
 export function appendItemOrderButton(card, options) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -138,6 +188,8 @@ export function appendItemOrderButton(card, options) {
     let hasMoved = false;
     let ghost = null;
     let target = null;
+    let verticalPreview = null;
+    let ghostCenterY = 0;
     let frame = 0;
     let finished = false;
     const cards = getCards();
@@ -150,6 +202,10 @@ export function appendItemOrderButton(card, options) {
     button.setPointerCapture(pointerId);
 
     function updateTarget() {
+      if (verticalPreview) {
+        target = verticalPreview.update(ghostCenterY + y - startY);
+        return;
+      }
       const hit = document.elementFromPoint(x, y)?.closest('[data-order-item-id]');
       const next = hit && hit !== card && hit.parentElement === parent ? hit : null;
       if (target === next) return;
@@ -159,7 +215,11 @@ export function appendItemOrderButton(card, options) {
     }
     function tick() {
       if (finished || !ghost) return;
-      if (!button.isConnected) { finish(false); return; }
+      if (!button.isConnected || (verticalPreview &&
+          (parent.closest('[hidden]') || !parent.getBoundingClientRect().height))) {
+        finish(false);
+        return;
+      }
       const rect = scroller?.getBoundingClientRect();
       const top = Math.max(0, rect?.top || 0);
       const bottom = Math.min(window.innerHeight, rect?.bottom || window.innerHeight);
@@ -173,8 +233,10 @@ export function appendItemOrderButton(card, options) {
     }
     function begin() {
       if (finished) return;
-      if (!button.isConnected) { finish(false); return; }
+      if (!button.isConnected || (options.slideRows && parent.closest('[hidden]'))) { finish(false); return; }
+      if (options.slideRows) verticalPreview = createVerticalPreview(parent, cards, card);
       const rect = card.getBoundingClientRect();
+      ghostCenterY = rect.top + rect.height / 2;
       ghost = card.cloneNode(true);
       ghost.removeAttribute('id');
       ghost.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
@@ -230,16 +292,30 @@ export function appendItemOrderButton(card, options) {
       window.removeEventListener('keydown', escape);
       if (button.hasPointerCapture(pointerId)) button.releasePointerCapture(pointerId);
       orderInteractionBusy = false;
-      if (save && targetId) void commit(targetId);
+      // Keep the destination visible while saving. The BGM order event renders
+      // the new real order on success; on failure the preview slides back.
+      if (save && targetId) {
+        const pendingSave = commit(targetId);
+        if (verticalPreview) void pendingSave.finally(() => verticalPreview.clear());
+      } else {
+        verticalPreview?.clear();
+      }
     }
     function up(e) {
       if (e.pointerId !== pointerId) return;
-      if (!ghost || !button.isConnected) { finish(false); return; }
+      if (!ghost || !button.isConnected || (verticalPreview && parent.closest('[hidden]'))) { finish(false); return; }
       x = e.clientX;
       y = e.clientY;
       if (!hasMoved && Math.hypot(x - startX, y - startY) <= HOLD_TOLERANCE_PX) {
         finish(false);
         return;
+      }
+      if (verticalPreview) {
+        const bounds = parent.getBoundingClientRect();
+        if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) {
+          finish(false);
+          return;
+        }
       }
       updateTarget();
       finish(true);

@@ -1,3 +1,4 @@
+import { setFloatingPanelExpanded } from './floating-panel-motion.js';
 import { loadItemOrder, getItemOrder, sortByItemOrder, appendItemOrderButton } from './inventory-order.js';
 import { supabase } from './supabase-client.js';
 import { configureBgmPlaybackSession, isBgmPlaybackForeground, releaseSiteMediaSession } from './bgm-audio-session.js';
@@ -677,7 +678,13 @@ function renderPlaylist() {
     .join('');
   const items = playlist.map(track => ({id: track.id, label: track.title}));
   list.querySelectorAll('.bgm-item').forEach((card, index) => {
-    appendItemOrderButton(card, {userId: authenticatedUserId, type: 'bgm', items, itemId: playlist[index].id});
+    appendItemOrderButton(card, {
+      userId: authenticatedUserId,
+      type: 'bgm',
+      items,
+      itemId: playlist[index].id,
+      slideRows: true,
+    });
     card.querySelector('.bgm-item__controls').append(card.querySelector('.item-order-button'));
   });
   updateSeekControls();
@@ -1395,8 +1402,7 @@ function openPanel() {
   const panel = $('bgmPanel');
   if (!btn || !panel) return;
 
-  panel.hidden = false;
-  btn.setAttribute('aria-expanded', 'true');
+  setFloatingPanelExpanded(panel, btn, true);
   panelOpen = true;
   revealCurrentTrack({ force: true });
   const userId = authenticatedUserId;
@@ -1413,8 +1419,7 @@ function closePanel() {
   const panel = $('bgmPanel');
   if (!btn || !panel) return;
 
-  panel.hidden = true;
-  btn.setAttribute('aria-expanded', 'false');
+  setFloatingPanelExpanded(panel, btn, false);
   panelOpen = false;
 }
 

@@ -58,11 +58,11 @@ test('판매 종료된 BGM의 기존 순서 값만 제거하고 다른 곡은 �
 
 
 // Exercise pointer capture, cancellation and drop with the real event handlers.
-function dragFixture() {
+function dragFixture({ vertical = false } = {}) {
  class Element extends EventTarget {
   constructor() {
    super(); this.dataset={}; this.children=[]; this.attributes={}; this.isConnected=true;
-   this.style = { setProperty(name, value) { this[name] = value; } };
+   this.style = { setProperty(name, value) { this[name] = value; }, removeProperty(name) { delete this[name]; } };
    const classes=new Set(); this.classList={add:(...v)=>v.forEach(x=>classes.add(x)),remove:(...v)=>v.forEach(x=>classes.delete(x)),contains:x=>classes.has(x)};
   }
   append(el) { this.children.push(el); el.parentElement=this; }
@@ -87,18 +87,33 @@ function dragFixture() {
  const parent=new Element(); body.append(parent);
  const a=new Element(),b=new Element(); b.rect={left:110,top:100,right:210,bottom:200,width:100,height:100};
  parent.append(a);parent.append(b);b.dataset.orderItemId='b';
+ const items = [{id:'a',label:'A'},{id:'b',label:'B'}];
+ const rows = [a,b];
+ if (vertical) {
+  parent.scrollTop = 0;
+  parent.rect = {left:0,top:80,right:100,bottom:530,width:100,height:450};
+  b.rect = {left:0,top:210,right:100,bottom:280,width:100,height:70};
+  for (const [id,top,height] of [['c',290,140],['d',440,60]]) {
+   const row = new Element();
+   row.dataset.orderItemId = id;
+   row.rect = {left:0,top,right:100,bottom:top+height,width:100,height};
+   parent.append(row);
+   rows.push(row);
+   items.push({id,label:id.toUpperCase()});
+  }
+ }
  document.elementFromPoint = (x, y) => parent.children.find(el => {
   const {left, right, top, bottom} = el.getBoundingClientRect();
   return x >= left && x <= right && y >= top && y <= bottom;
  });
  let saved=0;
- appendItemOrderButton(a,{userId:'u1',type:'bgm',itemId:'a',items:[{id:'a',label:'A'},{id:'b',label:'B'}],onSaved:()=>saved++});
+ appendItemOrderButton(a,{userId:'u1',type:'bgm',itemId:'a',items,slideRows:vertical,onSaved:()=>saved++});
  const button=a.children[0];
- function event(type,x=20) {
+ function event(type,x=20,y=140) {
   const e=new Event(type,{cancelable:true});
-  Object.assign(e,{pointerId:1,isPrimary:true,button:0,clientX:x,clientY:140});return e;
+  Object.assign(e,{pointerId:1,isPrimary:true,button:0,clientX:x,clientY:y});return e;
  }
- return {a,b,body,parent,button,event,saved:()=>saved};
+ return {a,b,rows,body,parent,button,event,saved:()=>saved};
 }
 test('짧게 탭하거나 길게 누르기 전에 빠르게 움직이면 카드를 들지 않는다', t => {
  t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -171,4 +186,56 @@ test('드롭 저장 실패는 목록을 재배치하지 않고 다시 드래그�
  f.button.onpointerdown(f.event('pointerdown'));
  assert.equal(f.button.capture,1);
  f.button.dispatchEvent(f.event('pointercancel'));
+});
+
+
+test('BGM 팝업에서 드래그 중 높이가 다른 주변 카드도 이동하고 되돌아온다', t => {
+ t.mock.timers.enable({ apis: ['setTimeout'] });
+ const f=dragFixture({vertical:true}),count=updates.length;
+ const shifts=()=>f.rows.map(row=>row.style['--item-order-shift']);
+ f.button.onpointerdown(f.event('pointerdown'));
+ t.mock.timers.tick(300);
+ assert.ok(f.parent.classList.contains('item-order-sliding'));
+ f.button.dispatchEvent(f.event('pointermove',20,355));
+ assert.deepEqual(shifts(),['230px','-110px','-110px','0px']);
+ assert.deepEqual(f.parent.children.map(row=>row.dataset.orderItemId),['a','b','c','d']);
+ assert.equal(updates.length,count);
+ f.button.dispatchEvent(f.event('pointermove',20,240));
+ assert.deepEqual(shifts(),['80px','-110px','0px','0px']);
+ f.button.dispatchEvent(f.event('pointercancel'));
+ assert.deepEqual(shifts(),[undefined,undefined,undefined,undefined]);
+ assert.ok(!f.parent.classList.contains('item-order-sliding'));
+ assert.equal(updates.length,count);
+});
+
+test('BGM 팝업은 손을 뗄 때만 저장하고 저장이 완료될 때까지 이동한 위치를 유지한다', async t => {
+ t.mock.timers.enable({ apis: ['setTimeout'] });
+ const f=dragFixture({vertical:true}),count=updates.length;
+ const updateUser=globalThis.__orderClient.auth.updateUser;
+ let completeSave;
+ globalThis.__orderClient.auth.updateUser=async payload=>{
+  await new Promise(resolve=>{ completeSave=resolve; });
+  return updateUser(payload);
+ };
+ try {
+  f.button.onpointerdown(f.event('pointerdown'));
+  t.mock.timers.tick(300);
+  f.button.dispatchEvent(f.event('pointermove',20,355));
+  assert.equal(updates.length,count);
+  f.button.dispatchEvent(f.event('pointerup',20,355));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(typeof completeSave,'function');
+  assert.equal(f.a.style['--item-order-shift'],'230px');
+  assert.equal(f.b.style['--item-order-shift'],'-110px');
+  assert.ok(f.parent.classList.contains('item-order-sliding'));
+  completeSave();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(updates.length,count+1);
+  assert.deepEqual(updates.at(-1).data.mallin_bgm_order_v1,['b','c','a','d']);
+  assert.equal(f.saved(),1);
+  assert.ok(!f.parent.classList.contains('item-order-sliding'));
+  assert.ok(f.rows.every(row=>row.style['--item-order-shift']===undefined));
+ } finally {
+  globalThis.__orderClient.auth.updateUser=updateUser;
+ }
 });

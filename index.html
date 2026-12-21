@@ -153,15 +153,64 @@
       <div data-include="header"></div>
 
       <main class="site-main home-landing">
-        <section class="home-section" aria-labelledby="homeWelcomeTitle">
+        <section class="home-section home-intro" aria-labelledby="homeWelcomeTitle">
           <div class="container home-landing__container">
-            <div class="home-welcome">
-              <div class="home-welcome__intro">
-                <p class="section-eyebrow">MAKE TODAY YOURS</p>
-                <h1 id="homeWelcomeTitle">평범한 하루도,<br />모이면 나만의 이야기.</h1>
-                <p>배우고, 일하고, 함께하고, 이루는 순간들.<br />말린오이와 오늘의 기록을 시작해봐.</p>
-                <a class="home-welcome__cta" href="./write.html">오늘의 이야기 남기기 <span aria-hidden="true">↗</span></a>
-                <img src="./images/logo-home.png" alt="" width="90" height="120" />
+            <div class="home-welcome__intro">
+              <img class="home-welcome__village" src="./images/home-village-welcome.webp" alt="마을에 모여 반갑게 인사하는 말린오이 캐릭터들" width="1671" height="941" fetchpriority="high" />
+              <div class="home-welcome__copy">
+                <h1 id="homeWelcomeTitle">평범한 하루도, 모이면 나만의 이야기.</h1>
+                <p>말린오이와 오늘의 이야기를 나눠봐.</p>
+                <div class="home-welcome__actions">
+                  <a class="home-welcome__cta" href="./write.html">＋ 글쓰기</a>
+                  <a class="home-welcome__cta home-welcome__cta--secondary" href="./posts-all.html">전체 글 보기 <span aria-hidden="true">↗</span></a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="home-section">
+          <div class="container home-landing__container">
+            <section
+              class="panel career-best-panel home-post-panel"
+              aria-labelledby="careerBestTitle"
+            >
+              <div class="panel__head">
+                <h2 class="panel__title" id="careerBestTitle">
+                  🏆 이번 달 베스트 게시물
+                </h2>
+                <p class="panel__desc">
+                  조회수와 좋아요, 참신해요, 댓글을 모아 이번 달의 인기 게시물을 소개해.
+                </p>
+              </div>
+              <div
+                class="career-best"
+                id="careerBestList"
+                aria-live="polite"
+                aria-busy="true"
+              >
+                <p class="panel__desc career-best__state">
+                  이번 달 베스트 게시물을 불러오는 중이야.
+                </p>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section class="home-section">
+          <div class="container home-landing__container">
+            <div class="panel panel--latest-wide home-post-panel home-latest-panel" id="latestUploadSection">
+              <div class="panel__head panel__head--with-more">
+                <h2 class="panel__title">🆕 최신 업로드</h2>
+                <a
+                  class="home-section__more home-section__more--cta home-section__more--panel"
+                  href="./posts-all.html"
+                  >전체 보기</a
+                >
+              </div>
+              <p class="section-note home-community__desc">지금, 말린오이에서 나누는 이야기들.</p>
+              <div class="mini" id="latestList" aria-live="polite">
+                <p class="panel__desc" data-home-launch-placeholder>최신 글을 불러오고 있어.</p>
               </div>
             </div>
           </div>
@@ -170,7 +219,6 @@
           <div class="container home-landing__container">
             <div class="home-section__head">
               <div>
-                <p class="section-eyebrow">FRESH FINDS</p>
                 <h2 class="home-section__title">🛍️ New 상품 품목</h2>
                 <p class="section-note">새로운 아이템으로 내 공간에 취향을 더해봐.</p>
               </div>
@@ -217,59 +265,15 @@
           </div>
         </section>
 
-        <section class="home-section">
+        <section class="home-section" aria-label="홈에서 더 둘러보기">
           <div class="container home-landing__container">
-            <section
-              class="panel career-best-panel"
-              aria-labelledby="careerBestTitle"
-            >
-              <div class="panel__head">
-                <h2 class="panel__title" id="careerBestTitle">
-                  🏆 이번 달 베스트 게시물
-                </h2>
-                <p class="panel__desc">
-                  조회수와 좋아요, 참신해요, 댓글을 모아 이번 달의 인기 게시물을 소개해.
-                </p>
-              </div>
-              <div
-                class="career-best"
-                id="careerBestList"
-                aria-live="polite"
-                aria-busy="true"
-              >
-                <p class="panel__desc career-best__state">
-                  이번 달 베스트 게시물을 불러오는 중이야.
-                </p>
-              </div>
-            </section>
-          </div>
-        </section>
-
-        <section class="home-section">
-          <div class="container home-landing__container home-community">
-            <div class="panel panel--latest-wide" id="latestUploadSection">
-              <div class="panel__head panel__head--with-more">
-                <h2 class="panel__title">🆕 최신 업로드</h2>
-                <a
-                  class="home-section__more home-section__more--cta home-section__more--panel"
-                  href="./posts-all.html"
-                  >더보기</a
-                >
-              </div>
-              <p class="section-note home-community__desc">지금, 말린오이에서 나누는 이야기들.</p>
-              <div class="mini" id="latestList" aria-live="polite">
-                <p class="panel__desc" data-home-launch-placeholder>최신 글을 불러오고 있어.</p>
-              </div>
-            </div>
-            <aside class="home-community__side" aria-label="기록 아이디어와 나만의 공간">
+            <aside class="home-secondary" aria-label="기록 아이디어와 나만의 공간">
               <section class="section-card home-writing-prompt" aria-labelledby="homePromptTitle">
-                <p class="section-eyebrow">A LITTLE INSPIRATION</p>
                 <h2 id="homePromptTitle">오늘은 무엇을 남겨볼까?</h2>
                 <p>오늘 처음 알게 된 것,<br />생각보다 잘 해낸 일,<br />다시 기억하고 싶은 순간.</p>
                 <a href="./write.html">한 가지부터 기록하기 ↗</a>
               </section>
               <section class="section-card" aria-labelledby="homeSpaceTitle">
-                <p class="section-eyebrow">YOUR SPACE</p>
                 <h2 id="homeSpaceTitle">나만의 공간 가꾸기</h2>
                 <nav class="home-space-links" aria-label="내 공간 바로가기">
                   <a href="./profile.html"><span>내 프로필</span><span aria-hidden="true">↗</span></a>
