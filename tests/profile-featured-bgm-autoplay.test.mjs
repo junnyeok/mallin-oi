@@ -4,7 +4,11 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
-import { isBgmPlaybackForeground } from '../assets/js/modules/bgm-audio-session.js';
+import {
+  configureBgmPlaybackSession,
+  isBgmPlaybackForeground,
+  releaseSiteMediaSession,
+} from '../assets/js/modules/bgm-audio-session.js';
 
 import {
   configureSecondaryAudioSession,
@@ -25,7 +29,8 @@ function createProfilePlayer({
   const personalPlayback = { isPlaying, isStarting };
   const calls = [];
   const featuredButton = new EventTarget();
-  const windowRef = new EventTarget();
+  const audioSession = { type: 'ambient' };
+  const windowRef = Object.assign(new EventTarget(), { navigator: { audioSession } });
   const documentRef = Object.assign(new EventTarget(), {
     body: { dataset: { page: 'profile' } },
     visibilityState: 'visible',
@@ -93,9 +98,14 @@ function createProfilePlayer({
     shouldPlaySecondaryAudio: () => externalAudioCheck,
     getBgmPlaybackState: () => personalPlayback,
     waitForBgmResumeCheck: () => resumeCheck,
-    configureSecondaryAudioSession: () => calls.push('configure audio session'),
-    configureBgmPlaybackSession: () => calls.push('configure media audio session'),
-    releaseSiteMediaSession: () => calls.push('release system media session'),
+    configureBgmPlaybackSession: win => {
+      calls.push('configure media audio session');
+      return configureBgmPlaybackSession(win);
+    },
+    releaseSiteMediaSession: win => {
+      calls.push('release system media session');
+      releaseSiteMediaSession(win);
+    },
     pauseBgmForExternalAudio: () => calls.push('pause personal BGM'),
     releaseProfileFeaturedBgmSession: async ({ resume = true } = {}) => {
       calls.push(resume ? 'restore personal BGM' : 'discard personal BGM resume');
@@ -112,7 +122,7 @@ function createProfilePlayer({
     windowRef.__MALLINOI_SITE_BACKGROUND__ = state;
     windowRef.dispatchEvent(new Event(state ? 'mallin:app-backgrounded' : 'mallin:app-foregrounded'));
   };
-  return { init, calls, resolveExternalAudioCheck, personalPlayback, featuredButton, setVisibility, setNativeBackground, getAudio: () => activeAudio };
+  return { init, calls, resolveExternalAudioCheck, personalPlayback, featuredButton, setVisibility, setNativeBackground, audioSession, getAudio: () => activeAudio };
 }
 
 function createNativeWindow(isPlaying) {
@@ -190,16 +200,17 @@ test('자동재생 판단 중에 시작된 내 BGM을 유지한다', async () =>
   assert.deepEqual(profile.calls, []);
 });
 
-test('내 BGM이 멈춰 있고 외부 오디오도 없으면 대표 BGM을 재생한다', async () => {
+test('내 BGM이 멈춰 있고 외부 오디오도 없으면 대표 BGM을 미디어 오디오 세션에서 자동재생한다', async () => {
   const profile = createProfilePlayer();
   const ready = profile.init();
   profile.resolveExternalAudioCheck(true);
   await ready;
   assert.deepEqual(profile.calls, [
-    'configure audio session',
     'pause personal BGM',
+    'configure media audio session',
     'play featured BGM',
   ]);
+  assert.equal(profile.audioSession.type, 'playback');
 });
 
 test('대표 BGM 재생 버튼을 직접 누르면 미디어 오디오 세션을 사용한다', async () => {
@@ -214,6 +225,7 @@ test('대표 BGM 재생 버튼을 직접 누르면 미디어 오디오 세션을
     'configure media audio session',
     'play featured BGM',
   ]);
+  assert.equal(profile.audioSession.type, 'playback');
 });
 
 test('내 BGM을 이어재생할 수 없다고 확인되면 대표 BGM을 시작한다', async () => {
@@ -231,15 +243,17 @@ test('내 BGM을 이어재생할 수 없다고 확인되면 대표 BGM을 시작
   finishResumeCheck();
   await ready;
   assert.deepEqual(profile.calls, [
-    'configure audio session',
     'pause personal BGM',
+    'configure media audio session',
     'play featured BGM',
   ]);
+  assert.equal(profile.audioSession.type, 'playback');
 });
 
 test('루트와 www의 프로필 오디오 모듈이 일치한다', () => {
   for (const relativePath of [
     'assets/js/modules/completion-audio-session.js',
+    'assets/js/modules/bgm-audio-session.js',
     'assets/js/modules/profile.js',
   ]) {
     assert.deepEqual(
@@ -281,6 +295,7 @@ test('대표 BGM은 백그라운드에서 미디어를 해제하고 돌아오면
   assert.equal(audio.src, '');
   assert.equal(audio.currentTime, 0);
   assert.ok(profile.calls.includes('release system media session'));
+  assert.equal(profile.audioSession.type, 'auto');
   assert.equal(profile.calls.includes('discard personal BGM resume'), false);
   profile.setVisibility('visible');
   assert.equal(audio.paused, true);
@@ -290,6 +305,8 @@ test('대표 BGM은 백그라운드에서 미디어를 해제하고 돌아오면
   assert.equal(audio.paused, false);
   assert.equal(audio.src, 'featured.mp3');
   assert.equal(audio.currentTime, 23);
+  assert.equal(profile.audioSession.type, 'playback');
+  assert.equal(profile.calls.filter(call => call === 'configure media audio session').length, 2);
   assert.equal(profile.calls.filter(call => call === 'play featured BGM').length, 2);
   assert.equal(profile.calls.filter(call => call === 'pause personal BGM').length, 1);
 });

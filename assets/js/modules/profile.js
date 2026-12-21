@@ -64,10 +64,7 @@ const [
     restoreBgmAfterExternalAudio,
     waitForBgmResumeCheck,
   },
-  {
-    configureSecondaryAudioSession,
-    shouldPlaySecondaryAudio,
-  },
+  { shouldPlaySecondaryAudio },
   {
     prepareCharacterEffects,
     renderCharacterEffectHtml,
@@ -253,7 +250,6 @@ async function playProfileFeaturedBgm(state, { autoPlay = false, resumeBackgroun
   if (!resumeBackground) state.resumeAfterBackground = false;
   state.backgroundPaused = false;
   state.wantsPlayback = true;
-  if (!resumeBackground) state.useAmbientSession = autoPlay;
   const request = ++state.playRequest;
 
   if (!resumeBackground || !profileFeaturedBgmResumeHandle) {
@@ -267,8 +263,7 @@ async function playProfileFeaturedBgm(state, { autoPlay = false, resumeBackgroun
     state.wantsPlayback;
 
   try {
-    if (!state.useAmbientSession) configureBgmPlaybackSession(window);
-    else if (resumeBackground) configureSecondaryAudioSession(window);
+    configureBgmPlaybackSession(window);
     if (!state.audio.getAttribute('src')) state.audio.src = state.track.audioPath;
     if (state.backgroundPosition !== null) {
       const position = state.backgroundPosition;
@@ -290,6 +285,7 @@ async function playProfileFeaturedBgm(state, { autoPlay = false, resumeBackgroun
       // Older native builds dispatch foreground before lifting WebKit media suspension.
       await new Promise(resolve => setTimeout(resolve, 100));
       if (!playbackIsCurrent()) return false;
+      configureBgmPlaybackSession(window);
       await state.audio.play();
     }
     if (!playbackIsCurrent()) {
@@ -413,7 +409,6 @@ async function initProfileFeaturedBgm(
     resumeAfterBackground: false,
     wantsPlayback: false,
     playing: false,
-    useAmbientSession: false,
   };
 
   profileFeaturedBgmState = state;
@@ -552,9 +547,6 @@ async function initProfileFeaturedBgm(
   const { isPlaying, isStarting } = getBgmPlaybackState();
   if (isPlaying || isStarting) return;
 
-  // 일반 웹/PWA는 다른 앱의 재생 상태를 조회할 수 없다. 지원되는
-  // WebKit에서는 ambient 세션으로 재생해 기존 외부 오디오를 중단하지 않는다.
-  configureSecondaryAudioSession(window);
   await playProfileFeaturedBgm(state, { autoPlay: true });
 }
 

@@ -3,8 +3,8 @@ export function configureBgmPlaybackSession(windowRef = window) {
     const session = windowRef?.navigator?.audioSession;
     if (!session) return false;
 
-    // The WebKit audio session belongs to the document, so it may still be ambient
-    // after a profile has played its representative BGM automatically.
+    // The WebKit audio session belongs to the document and can be reset by
+    // another audio feature or when the app releases its media session.
     if (session.type !== 'playback') session.type = 'playback';
     return true;
   } catch {
