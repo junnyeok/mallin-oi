@@ -551,7 +551,7 @@
 
 .write-emoticon-toggle {
   display: inline-flex;
-  align-self: flex-start;
+  align-self: flex-end;
   align-items: center;
   gap: 6px;
   width: auto;

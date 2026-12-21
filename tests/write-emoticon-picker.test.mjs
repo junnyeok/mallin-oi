@@ -47,14 +47,14 @@ function makeHarness() {
   return { document, window, editor, toggle, panel, content, attrs, requests, packs, inserted, get selectionSaves() { return selectionSaves; } };
 }
 
-test('본문 아래에 왼쪽 이모티콘 버튼이 하나 있고, 선택창은 그 다음 순서로 배치한다', () => {
+test('본문 아래에 오른쪽 이모티콘 버튼이 하나 있고, 선택창은 그 다음 순서로 배치한다', () => {
   const html = read('write.html');
   assert.equal((html.match(/id="writeEmoticonToggle"/g) || []).length, 1);
   assert.ok(html.indexOf('id="bodyEditor"') < html.indexOf('id="writeEmoticonToggle"'));
   assert.ok(html.indexOf('id="writeEmoticonToggle"') < html.indexOf('id="writeEmoticonPanel"'));
   assert.ok(html.indexOf('id="writeEmoticonPanel"') < html.indexOf('for="writeImage"'));
   const css = read('assets/css/main/write-main.css');
-  assert.match(css, /\.write-emoticon-toggle\s*\{[^}]*align-self:\s*flex-start;/);
+  assert.match(css, /\.write-emoticon-toggle\s*\{[^}]*align-self:\s*flex-end;/);
   assert.doesNotMatch(css, /--write-emoticon-(?:top|panel-top|editor-extra-height)|\.write-emoticon-toggle\s*\{[^}]*position:\s*absolute/);
   assert.doesNotMatch(source, /attachWriteEmoticonAnchor/);
   for (const path of ['write.html','assets/css/main/write-main.css','assets/js/modules/write.js','assets/js/modules/emoticons.js']) {
