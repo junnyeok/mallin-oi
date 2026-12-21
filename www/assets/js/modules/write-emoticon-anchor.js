@@ -1,24 +1,27 @@
 // Picker controls are siblings of the editable content, never part of saved HTML.
+const EDITOR_INSET = 8;
+const PICKER_GAP = 6;
+const MAX_PANEL_HEIGHT = 320;
+
 export function getPickerGeometry({
-  editorTop, editorBottom, caretTop, caretBottom, viewportTop = 0, viewportBottom,
+  editorTop, editorBottom, caretTop, buttonHeight = 44,
 }) {
-  // The panel can overlap the editable content, but must fit within the visible
-  // part of that editor, including when the keyboard reduces the viewport.
-  const top = Math.max(editorTop + 8, viewportTop + 8);
-  const bottom = Math.min(editorBottom - 8, viewportBottom - 8);
-  const panelHeight = Math.max(0, Math.min(320, bottom - top));
   const caretVisible = caretTop >= editorTop && caretTop < editorBottom;
-  const buttonTop = caretVisible ? Math.min(caretTop, Math.max(editorTop, editorBottom - 52)) : caretTop;
-  const anchor = Math.min(editorBottom, Math.max(editorTop, caretTop));
-  const preferredTop = Math.max(anchor + 50, Math.min(editorBottom, caretBottom) + 8);
-  const panelTop = Math.max(top, Math.min(preferredTop, bottom - panelHeight));
+  const buttonTop = caretVisible
+    ? Math.min(caretTop, Math.max(editorTop, editorBottom - buttonHeight - EDITOR_INSET))
+    : caretTop;
+  // Keep the picker attached to its button even if the keyboard or page scroll
+  // hides part of the editor. Only the editor's edges limit the panel.
+  const panelTop = buttonTop + buttonHeight + PICKER_GAP;
+  const panelHeight = Math.max(0, Math.min(MAX_PANEL_HEIGHT, editorBottom - EDITOR_INSET - panelTop));
+  const panelClipTop = Math.max(0, editorTop + EDITOR_INSET - panelTop);
   return {
     buttonTop,
     caretVisible,
     panelTop,
     panelHeight,
-    // Keep its open state when too little of the editor is visible for the header.
-    panelVisible: panelHeight >= 90,
+    panelClipTop,
+    panelVisible: panelHeight >= 24 && panelClipTop < panelHeight,
   };
 }
 
@@ -32,6 +35,7 @@ export function attachWriteEmoticonAnchor({ editor, toggle, panel, getRange }) {
   const events = new AbortController();
   let frame = 0;
   let disposed = false;
+  let extraEditorHeight = 0;
   const readCaretRect = () => {
     const range = getRange();
     if (range && editor.contains(range.endContainer)) {
@@ -70,24 +74,33 @@ export function attachWriteEmoticonAnchor({ editor, toggle, panel, getRange }) {
     const top = box.top + parseFloat(getComputedStyle(editor).paddingTop) - editor.scrollTop;
     return { top, bottom: top + 24 };
   };
-  const caretRect = () => {
-    const caret = readCaretRect();
-    let bottom = caret.bottom;
-    // Inline images can be taller than the text caret on the same line.
-    for (const media of editor.querySelectorAll('img, video, iframe')) {
-      const box = media.getBoundingClientRect();
-      if (box.top < caret.bottom && box.bottom > caret.top) bottom = Math.max(bottom, box.bottom);
-    }
-    return { top: caret.top, bottom };
-  };
   function update() {
     frame = 0;
     if (!editor.isConnected) { dispose(); return; }
-    const box = editor.getBoundingClientRect();
+    let box = editor.getBoundingClientRect();
+    let caret = readCaretRect();
+    const buttonHeight = toggle.offsetHeight;
+    // Make room below the cursor without scrolling the editor or moving the
+    // picker above its button. Keep the extra height until the picker closes.
+    if (!panel.hidden && caret.top >= box.top && caret.top < box.bottom) {
+      const neededHeight = Math.ceil(caret.top - box.top + buttonHeight +
+        PICKER_GAP + MAX_PANEL_HEIGHT + EDITOR_INSET);
+      if (neededHeight > box.height) {
+        const scrollTop = editor.scrollTop;
+        // Preserve the editor's scroll range so increasing its height does
+        // not cause the browser to move a previously scrolled caret.
+        extraEditorHeight += neededHeight - box.height;
+        editor.style.setProperty('--write-emoticon-editor-extra-height', `${extraEditorHeight}px`);
+        editor.style.setProperty('--write-emoticon-editor-min-height', `${neededHeight}px`);
+        editor.classList.add('has-open-emoticon-picker');
+        box = editor.getBoundingClientRect();
+        if (editor.scrollTop !== scrollTop) editor.scrollTop = scrollTop;
+        caret = readCaretRect();
+      }
+    }
     const wrapBox = wrap.getBoundingClientRect();
     const originTop = wrapBox.top + wrap.clientTop;
     const originLeft = wrapBox.left + wrap.clientLeft;
-    const caret = caretRect();
     const viewport = window.visualViewport;
     const viewportTop = viewport?.offsetTop ?? 0;
     const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
@@ -95,22 +108,18 @@ export function attachWriteEmoticonAnchor({ editor, toggle, panel, getRange }) {
       editorTop: box.top,
       editorBottom: box.bottom,
       caretTop: caret.top,
-      caretBottom: caret.bottom,
-      viewportTop,
-      viewportBottom,
+      buttonHeight,
     });
     toggle.style.visibility = layout.caretVisible ? '' : 'hidden';
     wrap.style.setProperty('--write-emoticon-top', `${layout.buttonTop - originTop}px`);
     if (!panel.hidden) {
-      const viewportLeft = viewport?.offsetLeft ?? 0;
-      const viewportWidth = viewport?.width ?? window.innerWidth;
-      const panelLeft = Math.max(box.left + 10, viewportLeft + 8);
-      const panelRight = Math.min(box.right - 10, viewportLeft + viewportWidth - 8);
-      const panelWidth = Math.max(0, panelRight - panelLeft);
+      const panelLeft = box.left + 10;
+      const panelWidth = Math.max(0, box.width - 20);
       panel.style.setProperty('--write-emoticon-panel-top', `${layout.panelTop - originTop}px`);
       panel.style.setProperty('--write-emoticon-panel-left', `${panelLeft - originLeft}px`);
       panel.style.setProperty('--write-emoticon-panel-width', `${panelWidth}px`);
       panel.style.setProperty('--write-emoticon-panel-height', `${layout.panelHeight}px`);
+      panel.style.setProperty('--write-emoticon-panel-clip-top', `${layout.panelClipTop}px`);
       panel.style.visibility = layout.panelVisible && panelWidth >= 140 ? '' : 'hidden';
     }
     const buttonRect = toggle.getBoundingClientRect();
@@ -134,6 +143,12 @@ export function attachWriteEmoticonAnchor({ editor, toggle, panel, getRange }) {
   function schedule() {
     if (!disposed && !frame) frame = requestAnimationFrame(update);
   }
+  function clearEditorExpansion() {
+    extraEditorHeight = 0;
+    editor.classList.remove('has-open-emoticon-picker');
+    editor.style.removeProperty('--write-emoticon-editor-extra-height');
+    editor.style.removeProperty('--write-emoticon-editor-min-height');
+  }
   function setOpen(open) {
     panel.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
@@ -141,7 +156,10 @@ export function attachWriteEmoticonAnchor({ editor, toggle, panel, getRange }) {
     if (open) {
       cancelAnimationFrame(frame);
       update();
-    } else schedule();
+    } else {
+      clearEditorExpansion();
+      schedule();
+    }
   }
   function selectionChanged() {
     const selection = window.getSelection();
@@ -163,6 +181,7 @@ export function attachWriteEmoticonAnchor({ editor, toggle, panel, getRange }) {
     events.abort();
     observer.disconnect();
     cancelAnimationFrame(frame);
+    clearEditorExpansion();
   }
   schedule();
   return { setOpen, schedule, dispose };

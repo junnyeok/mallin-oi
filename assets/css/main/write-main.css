@@ -354,7 +354,7 @@
 
 .write-editor {
   height: 70vh;
-  min-height: 480px;
+  min-height: max(480px, var(--write-emoticon-editor-min-height, 0px));
   max-height: 150vh;
   padding: var(--space-16);
   padding-right: 64px;
@@ -509,7 +509,7 @@
 @media (max-width: 900px) {
   .write-editor {
     height: 320px;
-    min-height: 240px;
+    min-height: max(240px, var(--write-emoticon-editor-min-height, 0px));
     padding: 14px;
   }
 
@@ -590,6 +590,13 @@
   outline-offset: 2px;
 }
 
+.write-editor.has-open-emoticon-picker::after {
+  content: "";
+  display: block;
+  height: var(--write-emoticon-editor-extra-height, 0px);
+  pointer-events: none;
+}
+
 .write-editor-wrap.write-editor-tools .write-emoticon-panel {
   position: absolute;
   z-index: 1200;
@@ -597,6 +604,7 @@
   top: var(--write-emoticon-panel-top, 64px);
   width: var(--write-emoticon-panel-width, calc(100% - 20px));
   max-height: var(--write-emoticon-panel-height, 320px);
+  clip-path: inset(var(--write-emoticon-panel-clip-top, 0px) 0 0 0);
   overflow: hidden;
   background: var(--color-surface);
 }

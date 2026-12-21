@@ -7,7 +7,7 @@ import {
   createInlineEmoticonNode,
   switchEmoticonPickerPack,
 } from './emoticons.js';
-import { attachWriteEmoticonAnchor } from './write-emoticon-anchor.js';
+import { attachWriteEmoticonAnchor } from './write-emoticon-anchor.js?layout=emoticon-follow';
 import { bindInlineEmoticonDeletion, placeCaretAfterEmoticon, stripEmoticonCaretMarkers } from './editor-emoticon.js';
 import { playPickleBurst } from './pickle-burst.js';
 import { captureVideoPoster, isVideoPosterDataUrl } from './video-upload-poster.js';
