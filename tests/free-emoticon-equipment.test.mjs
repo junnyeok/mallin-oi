@@ -170,7 +170,7 @@ test('무료팩 카드도 장착/해제 안내·키보드 버튼·ARIA 상태를
 
 test('글쓰기·댓글·답글은 동일한 장착 필터 조회를 사용하고 상품 안내와 일치한다', async () => {
   for (const path of ['assets/js/modules/write.js', 'assets/js/modules/post-comments.js']) {
-    assert.match(await readFile(path, 'utf8'), /await loadOwnedEmoticons\(user.id\)/);
+    assert.match(await readFile(path, 'utf8'), /await loadOwnedEmoticons\(user\.id(?:, \{ throwOnError: true \})?\)/);
   }
   assert.match(STORE_ITEMS.find((item) => item.id === BASIC_ID).detailDescription, /인벤토리에서 장착하면/);
 });

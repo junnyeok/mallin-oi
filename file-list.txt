@@ -629,7 +629,6 @@
 ./assets/js/modules/supabase-client.js
 ./assets/js/modules/update-banner.js
 ./assets/js/modules/work-calendar.js
-./assets/js/modules/write-emoticon-anchor.js
 ./assets/js/modules/write.js
 ./assets/mp3/Burning-Soul.mp3
 ./assets/mp3/Cherry-Smile.mp3
@@ -1709,7 +1708,7 @@
 ./tests/study-widget-completion.test.mjs
 ./tests/tomato-skins.test.mjs
 ./tests/write-editor-regressions.test.mjs
-./tests/write-emoticon-anchor.test.mjs
+./tests/write-emoticon-picker.test.mjs
 ./work.html
 ./write.html
 ./www/account/find-password.html
@@ -1882,7 +1881,6 @@
 ./www/assets/js/modules/supabase-client.js
 ./www/assets/js/modules/update-banner.js
 ./www/assets/js/modules/work-calendar.js
-./www/assets/js/modules/write-emoticon-anchor.js
 ./www/assets/js/modules/write.js
 ./www/assets/mp3/mallinoi-reward.mp3
 ./www/assets/social-auth-config.json

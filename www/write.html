@@ -45,7 +45,7 @@
     <link rel="stylesheet" href="./assets/css/components/update-banner.css" />
 
     <!-- write page main -->
-    <link rel="stylesheet" href="./assets/css/main/write-main.css?layout=emoticon-follow" />
+    <link rel="stylesheet" href="./assets/css/main/write-main.css?layout=emoticon-below-editor" />
   </head>
 
   <body class="theme-home" data-page="write">
@@ -107,9 +107,18 @@
                     >
 
                     <div class="write-editor-wrap write-editor-tools">
+                      <div
+                        class="write-editor"
+                        id="bodyEditor"
+                        contenteditable="true"
+                        spellcheck="false"
+                        data-placeholder="여기에 본문을 입력해."
+                      ></div>
+
                       <button type="button" class="write-emoticon-toggle" id="writeEmoticonToggle"
                         aria-label="이모티콘 열기" aria-expanded="false" aria-controls="writeEmoticonPanel" disabled>
                         <img src="./images/good.png" alt="" />
+                        <span>이모티콘</span>
                       </button>
                       <div class="emoticon-picker write-emoticon-panel" id="writeEmoticonPanel" hidden aria-label="보유 이모티콘">
                         <div class="write-emoticon-panel__header">
@@ -121,13 +130,6 @@
                         </div>
                         <div class="write-emoticon-panel__content" id="writeEmoticonContent"></div>
                       </div>
-                      <div
-                        class="write-editor"
-                        id="bodyEditor"
-                        contenteditable="true"
-                        spellcheck="false"
-                        data-placeholder="여기에 본문을 입력해."
-                      ></div>
 
                       <!-- 실제 저장용 -->
                       <textarea

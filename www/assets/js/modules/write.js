@@ -7,7 +7,6 @@ import {
   createInlineEmoticonNode,
   switchEmoticonPickerPack,
 } from './emoticons.js';
-import { attachWriteEmoticonAnchor } from './write-emoticon-anchor.js?layout=emoticon-follow';
 import { bindInlineEmoticonDeletion, placeCaretAfterEmoticon, stripEmoticonCaretMarkers } from './editor-emoticon.js';
 import { playPickleBurst } from './pickle-burst.js';
 import { captureVideoPoster, isVideoPosterDataUrl } from './video-upload-poster.js';
@@ -718,38 +717,14 @@ function isRangeInsideBodyEditor(range) {
   );
 }
 
-function preserveEditorSelectionFromEvent(event) {
-  const editor = getBodyEditor();
-  if (!editor) return;
-
-  const target = event?.target;
-
-  if (
-    target?.closest?.('#writeEmoticonToggle') ||
-    target?.closest?.('#writeEmoticonPanel')
-  ) {
-    saveCurrentSelectionRange();
-  }
-}
-
-async function initWriteEmoticonPicker(user) {
+function initWriteEmoticonPicker(user) {
   const editor = getBodyEditor();
   const toggleBtn = $('#writeEmoticonToggle');
   const panel = $('#writeEmoticonPanel');
-
   const content = $('#writeEmoticonContent');
   if (!editor || !toggleBtn || !panel || !content) return;
 
-  window.__mallinDisposeEmoticonAnchor?.();
-  const anchor = attachWriteEmoticonAnchor({
-    editor, toggle: toggleBtn, panel,
-    getRange: () => {
-      const selection = window.getSelection();
-      const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
-      return isRangeInsideBodyEditor(range) ? range : savedSelectionRange;
-    },
-  });
-  window.__mallinDisposeEmoticonAnchor = anchor.dispose;
+  window.__mallinDisposeWriteEmoticonPicker?.();
 
   if (!user?.id) {
     toggleBtn.disabled = true;
@@ -759,73 +734,73 @@ async function initWriteEmoticonPicker(user) {
     return;
   }
 
-  let ownedEmoticons = await loadOwnedEmoticons(user.id);
+  const listeners = new AbortController();
+  const options = { signal: listeners.signal };
+  let ownedEmoticons = [];
+  let loaded = false;
+  let loading = false;
+  const isCurrent = () => editor.isConnected && !listeners.signal.aborted;
 
-  content.innerHTML = renderOwnedEmoticonPicker(ownedEmoticons, {
-    emptyText:
-      '장착한 이모티콘팩이 없어. 인벤토리에서 이모티콘팩을 장착해줘.',
-  });
-
-  switchEmoticonPickerPack(panel);
-
-  window.__mallinDisposeWriteEmoticonRefresh?.();
-  const refreshEquipment = async () => {
-    if (!editor.isConnected) return;
+  async function refreshEquipment() {
+    if (!isCurrent() || loading) return;
+    loading = true;
+    content.innerHTML = renderOwnedEmoticonPicker([], {
+      emptyText: '이모티콘을 불러오고 있어.',
+    });
+    content.setAttribute('aria-busy', 'true');
     try {
-      ownedEmoticons = await loadOwnedEmoticons(user.id);
-      if (!editor.isConnected) return;
+      ownedEmoticons = await loadOwnedEmoticons(user.id, { throwOnError: true });
+      if (!isCurrent()) return;
       content.innerHTML = renderOwnedEmoticonPicker(ownedEmoticons, {
         emptyText: '장착한 이모티콘팩이 없어. 인벤토리에서 이모티콘팩을 장착해줘.',
       });
       switchEmoticonPickerPack(panel);
-      anchor.schedule();
-    } catch (error) { console.warn('[write] emoticon refresh failed', error); }
-  };
-  window.addEventListener('mallin:emoticon-settings-return', refreshEquipment);
-  window.addEventListener('focus', refreshEquipment);
-  window.__mallinDisposeWriteEmoticonRefresh = () => {
-    window.removeEventListener('mallin:emoticon-settings-return', refreshEquipment);
-    window.removeEventListener('focus', refreshEquipment);
-  };
+      loaded = true;
+    } catch (error) {
+      if (!isCurrent()) return;
+      console.warn('[write] emoticon refresh failed', error);
+      ownedEmoticons = [];
+      loaded = false;
+      content.innerHTML = renderOwnedEmoticonPicker([], {
+        emptyText: '이모티콘을 불러오지 못했어. 선택창을 다시 열어줘.',
+      });
+    } finally {
+      loading = false;
+      if (isCurrent()) content.removeAttribute('aria-busy');
+    }
+  }
 
-  toggleBtn.disabled = false;
+  function setOpen(open) {
+    panel.hidden = !open;
+    toggleBtn.setAttribute('aria-expanded', String(open));
+    toggleBtn.setAttribute('aria-label', open ? '이모티콘 닫기' : '이모티콘 열기');
+    if (open && !loaded) refreshEquipment();
+  }
 
-  const keepEditorSelection = (event) => {
-    preserveEditorSelectionFromEvent(event);
+  function rememberEditorSelection() {
+    if (isCurrent() && !isEditorComposing && editor.contains(document.activeElement)) {
+      saveCurrentSelectionRange();
+    }
+  }
 
-    /*
-      이모티콘 버튼/패널을 누르는 순간 버튼으로 포커스가 이동하면
-      모바일 Safari/Chrome에서 contenteditable selection이 이전 줄로 돌아가거나 사라질 수 있다.
-      기본 포커스 이동만 막고, 실제 선택 처리는 click 이벤트에서 그대로 처리한다.
-    */
-    event.preventDefault();
-  };
-
-  toggleBtn.addEventListener('pointerdown', keepEditorSelection);
-  toggleBtn.addEventListener('mousedown', keepEditorSelection);
-
-  const pickerControls = '[data-action="select-emoticon"], [data-action="select-emoticon-pack"], ' +
-    '[data-action="close-write-emoticons"]';
-  panel.addEventListener('pointerdown', (event) => {
-    if (event.target.closest(pickerControls)) keepEditorSelection(event);
-  });
-
-  panel.addEventListener('mousedown', (event) => {
-    if (event.target.closest(pickerControls)) keepEditorSelection(event);
-  });
+  // Capture the editing position before mobile focus changes. The normal touch
+  // and click events still reach the control, and opening never focuses the editor.
+  document.addEventListener('selectionchange', rememberEditorSelection, options);
+  toggleBtn.addEventListener('pointerdown', rememberEditorSelection, options);
+  toggleBtn.addEventListener('mousedown', rememberEditorSelection, options);
+  panel.addEventListener('pointerdown', rememberEditorSelection, options);
+  panel.addEventListener('mousedown', rememberEditorSelection, options);
 
   toggleBtn.addEventListener('click', () => {
-    restoreSavedSelectionRange();
-    anchor.setOpen(panel.hidden);
-  });
+    const open = panel.hidden;
+    if (open && editor.contains(document.activeElement)) editor.blur();
+    setOpen(open);
+  }, options);
 
   const closePicker = () => {
     const shouldRestoreFocus = panel.contains(document.activeElement);
-    anchor.setOpen(false);
-    if (shouldRestoreFocus) {
-      editor.focus({ preventScroll: true });
-      restoreSavedSelectionRange();
-    }
+    setOpen(false);
+    if (shouldRestoreFocus) toggleBtn.focus({ preventScroll: true });
   };
 
   panel.addEventListener('click', (event) => {
@@ -834,10 +809,7 @@ async function initWriteEmoticonPicker(user) {
       return;
     }
 
-    const packBtn = event.target.closest(
-      '[data-action="select-emoticon-pack"]',
-    );
-
+    const packBtn = event.target.closest('[data-action="select-emoticon-pack"]');
     if (packBtn) {
       const packKey = String(packBtn.dataset.packKey || '').trim();
       switchEmoticonPickerPack(panel, packKey);
@@ -849,36 +821,38 @@ async function initWriteEmoticonPicker(user) {
 
     const code = String(button.dataset.emoticonCode || '').trim();
     const emoticon = ownedEmoticons.find((item) => item.emoticon_code === code);
-
     if (!emoticon) return;
 
-    restoreSavedSelectionRange();
-    editor.focus({ preventScroll: true });
-    restoreSavedSelectionRange();
+    insertInlineNodeAtCaret(createInlineEmoticonNode(emoticon));
+  }, options);
 
-    const node = createInlineEmoticonNode(emoticon);
-    insertInlineNodeAtCaret(node);
-
-    saveCurrentSelectionRange();
-    anchor.setOpen(true);
-  });
-
-  panel.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
+  function closeOnEscape(event) {
+    if (event.key !== 'Escape' || panel.hidden) return;
     event.preventDefault();
     closePicker();
-  });
+  }
+  panel.addEventListener('keydown', closeOnEscape, options);
+  toggleBtn.addEventListener('keydown', closeOnEscape, options);
 
   document.addEventListener('click', (event) => {
-    if (
-      event.target.closest('#writeEmoticonToggle') ||
-      event.target.closest('#writeEmoticonPanel')
-    ) {
-      return;
-    }
+    if (toggleBtn.contains(event.target) || panel.contains(event.target)) return;
+    setOpen(false);
+  }, options);
 
-    anchor.setOpen(false);
-  });
+  window.addEventListener('mallin:emoticon-settings-return', refreshEquipment, options);
+  window.addEventListener('focus', refreshEquipment, options);
+
+  const dispose = () => {
+    listeners.abort();
+    if (window.__mallinDisposeWriteEmoticonPicker === dispose) {
+      delete window.__mallinDisposeWriteEmoticonPicker;
+    }
+  };
+  window.__mallinDisposeWriteEmoticonPicker = dispose;
+  window.addEventListener('mallin:before-pjax-swap', dispose, { ...options, once: true });
+
+  toggleBtn.disabled = false;
+  refreshEquipment();
 }
 
 function saveCurrentSelectionRange() {
@@ -1795,8 +1769,11 @@ function insertInlineNodeAtCaret(node) {
   const editor = getBodyEditor();
   if (!editor || !node) return;
 
-  restoreSavedSelectionRange();
+  // Focusing a contenteditable can reset its selection (and fire focusin).
+  // Keep the saved editing range across that native focus change.
+  const insertionRange = savedSelectionRange?.cloneRange() || null;
   editor.focus({ preventScroll: true });
+  savedSelectionRange = insertionRange;
 
   if (!restoreSavedSelectionRange()) {
     ensureEditorHasParagraph();
@@ -2946,8 +2923,8 @@ export async function initWrite() {
     return;
   }
 
+  initWriteEmoticonPicker(user);
   const { isAdmin } = await getMyRole();
-  await initWriteEmoticonPicker(user);
   setPinnedUiVisible(isAdmin);
 
   if (editPostId) {

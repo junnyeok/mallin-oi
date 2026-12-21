@@ -324,11 +324,12 @@ export function getEmoticonPackByItemId(itemId = '') {
   return [];
 }
 
-export async function loadOwnedEmoticons(userId) {
+export async function loadOwnedEmoticons(userId, { throwOnError = false } = {}) {
   try {
     const rows = (await loadOwnedEmoticonRows(userId)).filter(row => row.is_equipped);
     return sortByItemOrder(rows, await loadItemOrder(userId, 'emoticon'), row => row.item_id);
   } catch (error) {
+    if (throwOnError) throw error;
     console.error('[emoticons] loadOwnedEmoticons failed:', error);
     return [];
   }

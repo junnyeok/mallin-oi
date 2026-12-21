@@ -354,10 +354,9 @@
 
 .write-editor {
   height: 70vh;
-  min-height: max(480px, var(--write-emoticon-editor-min-height, 0px));
+  min-height: 480px;
   max-height: 150vh;
   padding: var(--space-16);
-  padding-right: 64px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-bg);
@@ -509,7 +508,7 @@
 @media (max-width: 900px) {
   .write-editor {
     height: 320px;
-    min-height: max(240px, var(--write-emoticon-editor-min-height, 0px));
+    min-height: 240px;
     padding: 14px;
   }
 
@@ -551,10 +550,17 @@
 }
 
 .write-emoticon-toggle {
-  position: absolute;
-  z-index: 3;
-  right: 10px;
-  top: var(--write-emoticon-top, 12px);
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  min-height: 44px;
+  padding: 3px 14px 3px 7px;
+  border-radius: 999px;
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 700;
 }
 
 .write-emoticon-toggle img,
@@ -564,10 +570,6 @@
   height: 36px;
   object-fit: contain;
   border-radius: 50%;
-}
-
-.write-emoticon-toggle.is-overlapping-text {
-  opacity: 0.25;
 }
 
 .write-emoticon-toggle:disabled {
@@ -590,21 +592,8 @@
   outline-offset: 2px;
 }
 
-.write-editor.has-open-emoticon-picker::after {
-  content: "";
-  display: block;
-  height: var(--write-emoticon-editor-extra-height, 0px);
-  pointer-events: none;
-}
-
-.write-editor-wrap.write-editor-tools .write-emoticon-panel {
-  position: absolute;
-  z-index: 1200;
-  left: var(--write-emoticon-panel-left, 10px);
-  top: var(--write-emoticon-panel-top, 64px);
-  width: var(--write-emoticon-panel-width, calc(100% - 20px));
-  max-height: var(--write-emoticon-panel-height, 320px);
-  clip-path: inset(var(--write-emoticon-panel-clip-top, 0px) 0 0 0);
+.write-emoticon-panel {
+  max-height: 320px;
   overflow: hidden;
   background: var(--color-surface);
 }
@@ -811,7 +800,6 @@
     min-height: 48px;
   }
 
-  .write-emoticon-toggle,
   .write-emoticon-panel .emoticon-setting-link {
     width: 44px;
     height: 44px;
