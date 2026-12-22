@@ -2,6 +2,9 @@ import { supabase } from './supabase-client.js';
 import { consumeRedirect, homeHref, loginHref, clearMypageVerified } from './auth-store.js';
 import { sessionAllowsAccess, restoreSecondFactor, safeMfaReturn, sessionClaims, usesEmailMfa } from './mfa-session.js';
 import { mountMfa } from './mfa.js';
+import { isCalendarAppMode } from './app-calendar-mode.js';
+
+if (isCalendarAppMode()) document.documentElement.classList.add('is-calendar-app-mode');
 
 const root = document.querySelector('#loginMfa');
 const cancel = document.querySelector('#cancelMfa');

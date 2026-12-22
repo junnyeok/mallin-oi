@@ -63,24 +63,26 @@
 ========================= */
 
 .posts-all__notice {
-  margin-top: var(--space-16);
-  padding: var(--space-16);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface);
+  margin-top: var(--space-24);
+  padding: var(--space-16) 0;
+  border-block: 1px solid var(--color-divider);
 }
 
 .posts-all__notice-title {
-  margin: 0 0 var(--space-12);
+  margin: 0 0 var(--space-8);
   font-size: var(--text-small);
-  color: var(--color-text-sub);
+  font-weight: 800;
+  color: #58703e;
 }
 
 /* 고정 리스트 컨테이너 */
 .posts-all__notice-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+}
+
+.post-row--pinned .post-row__title {
+  font-weight: 700;
 }
 
 /* =========================
@@ -150,7 +152,7 @@
     gap: 6px;
   }
 
-  */ .post-row--featured .post-row__title {
+  .post-row--featured .post-row__title {
     align-items: flex-start;
   }
 
@@ -166,10 +168,10 @@
 
 .posts-all__list {
   margin-top: var(--space-16);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface);
-  overflow: hidden; /* row border 깔끔하게 */
+}
+
+.posts-all__list .posts-all__rows {
+  border-block: 1px solid var(--color-divider);
 }
 
 .posts-all__rows {
@@ -183,10 +185,10 @@
   grid-template-columns: 1fr auto;
   align-items: center;
   gap: var(--space-12);
-  padding: var(--space-12) var(--space-16);
+  padding: var(--space-12) var(--space-8);
   text-decoration: none;
   color: var(--color-text);
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--color-divider);
   transition:
     background-color 0.18s ease,
     border-color 0.18s ease,
@@ -198,7 +200,7 @@
 }
 
 .post-row:hover {
-  background: var(--color-primary-sub);
+  background: color-mix(in srgb, var(--color-primary-sub) 28%, transparent);
 }
 
 /* 현재글 강조 */
@@ -207,7 +209,7 @@
 a.post-row.is-current,
 a.post-row.post-detail-row.is-current {
   position: relative;
-  background: color-mix(in srgb, var(--color-primary-sub) 78%, #fff 22%);
+  background: color-mix(in srgb, var(--color-primary-sub) 42%, #fff 58%);
   box-shadow: inset 4px 0 0 var(--color-primary);
 }
 
@@ -215,7 +217,7 @@ a.post-row.post-detail-row.is-current {
 .post-detail-row.is-current:hover,
 a.post-row.is-current:hover,
 a.post-row.post-detail-row.is-current:hover {
-  background: color-mix(in srgb, var(--color-primary-sub) 88%, #fff 12%);
+  background: color-mix(in srgb, var(--color-primary-sub) 58%, #fff 42%);
 }
 
 .post-row.is-current .post-row__title,
@@ -296,7 +298,12 @@ a.post-row.post-detail-row.is-current .post-row__meta {
 }
 
 .post-detail-list__title {
-  padding: 10px;
+  margin: 0 0 var(--space-12);
+  font-weight: 800;
+}
+
+.post-detail-list__pager.post {
+  padding: 0;
 }
 
 /* =========================

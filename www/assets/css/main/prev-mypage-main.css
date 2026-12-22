@@ -180,3 +180,11 @@ html.is-calendar-app-mode .calendar-app-back-row {
     height: 48px;
   }
 }
+
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) .prev-mypage-card {
+  padding: var(--space-24) 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}

@@ -5,13 +5,13 @@
   padding: var(--space-16);
 }
 
-/* 인벤토리 전체 카드는 흰색 표면으로 유지 */
+/* 인벤토리 내용은 페이지 위에 펼쳐 놓고 프로필 미리보기만 카드로 표시 */
 .inventory-card {
   max-width: var(--container-max);
   padding: var(--space-16);
   border: 0;
   border-radius: 0;
-  background: var(--color-surface);
+  background: transparent;
   box-shadow: none;
 }
 
@@ -25,19 +25,20 @@
 }
 
 .inventory-title {
-  text-align: center;
+  text-align: left;
   padding-bottom: 0;
 }
 
 .inventory-desc {
-  text-align: center;
-  margin-top: var(--space-12);
+  text-align: left;
+  margin-top: var(--space-8);
+  color: var(--color-text-sub);
 }
 
 .inventory-card .profile-section + .profile-section {
-  margin-top: var(--space-12);
-  padding-top: 0;
-  border-top: 0;
+  margin-top: var(--space-16);
+  padding-top: var(--space-24);
+  border-top: 1px solid #e4eade;
 }
 
 /* =========================
@@ -188,13 +189,34 @@
 
 /* =========================
   INVENTORY LIST AREA
-  - 캐릭터/스킨/효과/BGM 영역은 흰색 카드로 분리
+  - 캐릭터/스킨/효과/BGM 영역은 여백과 구분선으로 분리
 ========================= */
 .inventory-main .profile-character-inventory {
   width: 100%;
-  padding: 0;
-  border-radius: var(--radius-card);
-  background: var(--color-surface);
+  margin-bottom: var(--space-24);
+  padding: var(--space-16) 0 0;
+  border-top: 1px solid #e4eade;
+  background: transparent;
+}
+
+.inventory-main .profile-character-inventory__title {
+  font-size: 18px;
+}
+
+/* 선택한 아이템의 테두리는 profile-main.css의 선택 스타일을 유지한다. */
+:where(.inventory-main) .profile-character-card {
+  border-color: transparent;
+  background: transparent;
+}
+
+:where(.inventory-main) .profile-character-card:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+:where(.inventory-main) .profile-character-empty {
+  border: 0;
+  background: transparent;
 }
 
 .inventory-main .profile-character-inventory .profile-character-preview {
@@ -216,6 +238,7 @@
 
   .inventory-main .profile-character-inventory {
     gap: var(--space-8);
+    margin-bottom: var(--space-16);
   }
 
   .profile-character-grid {
@@ -614,15 +637,13 @@
   gap: var(--space-8);
 }
 .profile-bgm-manager {
-  padding: var(--space-12);
+  padding: var(--space-12) 0;
   margin-bottom: var(--space-12);
-  border: 2px solid var(--color-primary);
-  border-radius: var(--radius-pill);
+  border-block: 1px solid #e4eade;
 }
 .profile-bgm-manager:not([hidden]) {
   display: grid;
   gap: var(--space-8);
-  border-radius: 16px;
 }
 .profile-bgm-manager select {
   width: 100%;

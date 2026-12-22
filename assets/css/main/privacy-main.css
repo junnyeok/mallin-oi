@@ -1,15 +1,16 @@
 /* assets/css/main/privacy-main.css */
 
 .privacy-main {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--color-primary-sub) 26%, var(--color-bg) 74%) 0%,
-    var(--color-bg) 320px
-  );
+  padding-top: 0;
+  background: var(--color-bg);
 }
 
 .privacy-hero {
   padding: var(--space-32) 0 var(--space-24);
+}
+
+.privacy-main .container {
+  max-width: 900px;
 }
 
 .privacy-hero__eyebrow {
@@ -53,15 +54,12 @@
 
 .privacy-content__inner {
   display: grid;
-  gap: var(--space-12);
+  gap: 0;
 }
 
 .privacy-card {
-  padding: var(--space-24);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-card);
+  padding: var(--space-24) 0;
+  border-top: 1px solid color-mix(in srgb, var(--color-primary) 20%, var(--color-divider));
 }
 
 .privacy-card__title {
@@ -110,12 +108,8 @@ ol.privacy-list {
   text-underline-offset: 3px;
 }
 
-.privacy-card--contact {
-  background: color-mix(
-    in srgb,
-    var(--color-primary-sub) 32%,
-    var(--color-surface) 68%
-  );
+.privacy-card--contact .privacy-link {
+  color: color-mix(in srgb, var(--color-primary) 45%, var(--color-text));
 }
 
 @media (max-width: 640px) {
@@ -125,11 +119,6 @@ ol.privacy-list {
 
   .privacy-hero__title {
     font-size: 26px;
-  }
-
-  .privacy-card {
-    padding: var(--space-16);
-    border-radius: var(--radius-btn);
   }
 
   .privacy-card__title {

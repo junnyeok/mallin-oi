@@ -1,11 +1,7 @@
 /* assets/css/main/mallin-plus-main.css */
 
 .mallin-plus-main {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--color-primary-sub) 42%, var(--color-bg) 58%) 0%,
-    var(--color-bg) 420px
-  );
+  background: var(--color-bg);
 }
 
 .mallin-plus-hero {
@@ -43,6 +39,12 @@
   padding: var(--space-16) 0 var(--space-32);
 }
 
+.mallin-plus-content > .container,
+.mallin-plus-upcoming > .container {
+  border-top: 1px solid #e4eade;
+  padding-top: var(--space-24);
+}
+
 .mallin-plus-section-head {
   display: flex;
   align-items: end;
@@ -67,34 +69,25 @@
 
 .mallin-plus-card {
   display: grid;
-  grid-template-columns: minmax(260px, 0.75fr) minmax(0, 1.25fr);
-  overflow: hidden;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-card);
+  grid-template-columns: minmax(190px, 0.65fr) minmax(0, 1.35fr);
+  align-items: center;
+  gap: clamp(20px, 4vw, 48px);
+  padding: var(--space-24) 0;
 }
 
 .mallin-plus-card + .mallin-plus-card {
-  margin-top: var(--space-16);
+  border-top: 1px solid #e4eade;
 }
 
 .mallin-plus-card__media {
   display: grid;
-  min-height: 380px;
+  min-width: 0;
   place-items: center;
-  padding: var(--space-32);
-  border-right: 1px solid var(--color-border);
-  background: linear-gradient(
-    145deg,
-    var(--color-primary-sub),
-    var(--color-surface)
-  );
 }
 
 .mallin-plus-card__image {
   display: block;
-  width: min(100%, 260px);
+  width: min(100%, 220px);
   height: auto;
   border-radius: 28%;
   box-shadow: var(--shadow-card);
@@ -106,7 +99,6 @@
   flex-direction: column;
   justify-content: center;
   gap: var(--space-16);
-  padding: var(--space-32);
 }
 
 .mallin-plus-card__badges {
@@ -161,14 +153,8 @@
 
 .mallin-plus-platforms__item {
   min-width: 0;
-  padding: var(--space-12);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-btn);
-  background: color-mix(
-    in srgb,
-    var(--color-primary-sub) 22%,
-    var(--color-surface) 78%
-  );
+  padding: var(--space-8) 0;
+  border-top: 1px solid #e4eade;
 }
 
 .mallin-plus-platforms strong {
@@ -233,24 +219,19 @@
 .mallin-plus-upcoming__grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-16);
+  gap: var(--space-24);
 }
 
 .mallin-plus-preview-card {
   display: grid;
   min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-card);
 }
 
 .mallin-plus-preview-card__media {
   aspect-ratio: 16 / 10;
   overflow: hidden;
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-primary-sub);
+  border-radius: 12px;
+  background: #f3f6ed;
 }
 
 .mallin-plus-preview-card__image {
@@ -265,7 +246,7 @@
   min-width: 0;
   flex-direction: column;
   gap: var(--space-12);
-  padding: var(--space-24);
+  padding: var(--space-12) 0 0;
 }
 
 .mallin-plus-preview-card__title {
@@ -286,14 +267,8 @@
   display: grid;
   gap: var(--space-4);
   margin-top: auto;
-  padding: var(--space-12) var(--space-16);
-  border: 1px dashed var(--color-primary);
-  border-radius: var(--radius-btn);
-  background: color-mix(
-    in srgb,
-    var(--color-primary-sub) 28%,
-    var(--color-surface) 72%
-  );
+  padding: var(--space-12) 0 0;
+  border-top: 1px solid #e4eade;
 }
 
 .mallin-plus-preview-card__status strong {
@@ -329,37 +304,30 @@
 
   .mallin-plus-card {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-16);
   }
 
   .mallin-plus-card__media {
-    min-height: 0;
-    padding: var(--space-24);
-    border-right: 0;
-    border-bottom: 1px solid var(--color-border);
+    justify-items: start;
   }
 
   .mallin-plus-card__image {
-    width: min(58vw, 220px);
-  }
-
-  .mallin-plus-card__body {
-    padding: var(--space-24);
+    width: min(46vw, 160px);
   }
 
   .mallin-plus-upcoming__grid {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .mallin-plus-preview-card + .mallin-plus-preview-card {
+    padding-top: var(--space-24);
+    border-top: 1px solid #e4eade;
+  }
 }
 
 @media (max-width: 520px) {
-  .mallin-plus-card,
-  .mallin-plus-preview-card {
-    border-radius: var(--radius-btn);
-  }
-
   .mallin-plus-card__body {
     gap: var(--space-12);
-    padding: var(--space-16);
   }
 
   .mallin-plus-card__title {
@@ -370,20 +338,12 @@
     font-size: 15px;
   }
 
-  .mallin-plus-platforms {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .mallin-plus-card__actions {
     display: grid;
   }
 
   .mallin-plus-button {
     width: 100%;
-  }
-
-  .mallin-plus-preview-card__body {
-    padding: var(--space-16);
   }
 
   .mallin-plus-preview-card__title {

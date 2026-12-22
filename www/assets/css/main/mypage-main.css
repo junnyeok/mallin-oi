@@ -610,3 +610,87 @@ html.is-calendar-app-mode .calendar-app-back-row {
     grid-column: 1 / -1;
   }
 }
+
+/* Open sections on the community website. Keep the Calendar app layout separate. */
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) .mypage-main {
+  background: transparent;
+}
+
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) .mypage-summary {
+  padding: 0 0 var(--space-16);
+  border: 0;
+  border-bottom: 1px solid var(--color-divider);
+  border-radius: 0;
+  background: transparent;
+}
+
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) .mypage-summary-grid {
+  gap: var(--space-12) var(--space-16);
+}
+
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) .mypage-summary-grid > div {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) .mypage-content {
+  gap: var(--space-24);
+}
+
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) :is(.mypage-panel, #mypageMfaGate) {
+  padding: var(--space-24) 0 0;
+  border: 0;
+  border-top: 1px solid var(--color-divider);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) #mypageMfaGate {
+  border-top: 0;
+}
+
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) .mypage-list {
+  gap: 0;
+}
+
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) .mypage-row,
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) .mypage-mfa-devices .social-auth-row,
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) .mypage-main .community-settings__row {
+  padding: var(--space-12) 0;
+  border: 0;
+  border-bottom: 1px solid var(--color-divider);
+  border-radius: 0;
+  background: transparent;
+}
+
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) .mypage-main .empty {
+  padding-inline: 0;
+  border: 0;
+  background: transparent;
+}
+
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) :is(.mypage-mfa-overview, .mypage-mfa-editor) {
+  padding: var(--space-12) 0;
+  border: 0;
+  border-bottom: 1px solid var(--color-divider);
+  border-radius: 0;
+  background: transparent;
+}
+
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) .mypage-main .community-settings__panel {
+  border: 0;
+  border-bottom: 1px solid var(--color-divider);
+  border-radius: 0;
+  background: transparent;
+}
+
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) .mypage-main .community-settings__panel > summary {
+  padding-inline: 0;
+  border-radius: 0;
+}
+
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) .mypage-main .community-settings__list {
+  padding-inline: 0;
+}

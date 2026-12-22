@@ -213,3 +213,26 @@
     font-size: 12px;
   }
 }
+
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) .signup-card {
+  padding: var(--space-24) 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) :is(.signup-section, .signup-agree) {
+  padding: var(--space-16) 0 0;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--color-divider);
+  border-radius: 0;
+  background: transparent;
+}
+
+@media (max-width: 700px) {
+  html:not(.is-calendar-app-mode):not([data-calendar-appearance]) .signup-main {
+    padding-inline: var(--space-16);
+  }
+}

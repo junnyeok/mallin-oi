@@ -196,3 +196,17 @@ html.is-calendar-app-mode .login-calendar-back-row {
   accent-color: var(--color-primary);
   cursor: pointer;
 }
+
+html:not(.is-calendar-app-mode):not([data-calendar-appearance]) .login-card {
+  padding: var(--space-24) 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+@media (max-width: 700px) {
+  html:not(.is-calendar-app-mode):not([data-calendar-appearance]) .login-main {
+    padding-inline: var(--space-16);
+  }
+}

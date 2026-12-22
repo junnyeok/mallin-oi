@@ -9,17 +9,15 @@
 .history-card {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
   width: 100%;
   max-width: 960px;
   margin: 0 auto;
 }
 
 .history-hero {
-  padding: 22px;
-  border: 1px solid var(--history-border);
-  border-radius: 22px;
-  background: linear-gradient(145deg, #fff 35%, #f4f9e7);
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--color-divider);
 }
 
 .history-hero__top {
@@ -86,10 +84,7 @@
 .history-wallet {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  overflow: hidden;
-  border: 1px solid #c8df9c;
-  border-radius: 18px;
-  background: #fff;
+  border-block: 1px solid var(--color-divider);
 }
 
 .history-wallet__balance {
@@ -97,8 +92,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 18px;
-  background: linear-gradient(125deg, #f4f9e8, #eaffac);
+  padding: 18px 20px 18px 0;
 }
 
 .history-wallet__balance > div { min-width: 0; }
@@ -139,7 +133,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
-  border-left: 1px solid #d5e5b9;
+  border-left: 1px solid var(--color-divider);
 }
 
 .history-wallet__stat {
@@ -159,18 +153,15 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
-  padding: 5px;
-  border: 1px solid var(--history-border);
-  border-radius: 16px;
-  background: #f3f5ef;
+  padding: 0;
 }
 
 .history-tab {
   min-width: 0;
   min-height: 44px;
   padding: 8px 5px;
-  border: 1px solid transparent;
-  border-radius: 11px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--color-text-sub);
   font-size: 14px;
@@ -184,14 +175,11 @@
   border-color: var(--color-primary);
   background: var(--color-primary-sub);
   color: var(--history-ink);
-  box-shadow: 0 2px 5px rgb(66 99 23 / 8%);
 }
 
 .history-search {
-  padding: 16px;
-  border: 1px solid var(--history-border);
-  border-radius: 18px;
-  background: var(--color-surface);
+  padding: 0 0 18px;
+  border-bottom: 1px solid var(--color-divider);
 }
 
 .history-search__row {
@@ -306,10 +294,7 @@
 .history-btn--danger:hover:not(:disabled) { border-color: var(--color-danger); }
 
 .history-section {
-  padding: 18px;
-  border: 1px solid var(--history-border);
-  border-radius: 18px;
-  background: var(--color-surface);
+  padding: 4px 0 0;
 }
 
 .history-section.is-hidden { display: none; }
@@ -345,10 +330,7 @@
 
 .history-reward-guide {
   margin-bottom: 12px;
-  overflow: hidden;
-  border: 1px solid #d8e5bd;
-  border-radius: 13px;
-  background: #f7faef;
+  border-block: 1px solid var(--color-divider);
 }
 
 .history-reward-guide summary {
@@ -357,7 +339,7 @@
   justify-content: space-between;
   gap: 10px;
   min-height: 46px;
-  padding: 10px 12px;
+  padding: 10px 0;
   list-style: none;
   cursor: pointer;
   color: var(--history-ink);
@@ -378,7 +360,7 @@
   transform: rotate(45deg);
 }
 .history-reward-guide[open] summary::after { transform: rotate(225deg); }
-.history-reward-guide__body { padding: 0 12px 12px; }
+.history-reward-guide__body { padding: 0 0 12px; }
 .history-reward-row {
   display: flex;
   align-items: center;
@@ -394,7 +376,7 @@
 .history-reward-row span { font-size: 11px; color: var(--color-text-sub); line-height: 1.4; }
 .history-reward-guide__note { margin: 6px 0 0; font-size: 11px; line-height: 1.5; color: var(--color-text-sub); }
 
-.history-list { display: grid; gap: 8px; }
+.history-list { display: grid; }
 
 .history-row {
   display: flex;
@@ -402,10 +384,8 @@
   justify-content: space-between;
   gap: 10px;
   min-width: 0;
-  padding: 13px 14px;
-  border: 1px solid var(--history-border);
-  border-radius: 12px;
-  background: var(--color-surface);
+  padding: 13px 0;
+  border-bottom: 1px solid var(--color-divider);
   color: var(--color-text);
 }
 
@@ -444,7 +424,7 @@
   gap: 12px;
   flex: 1;
   min-width: 0;
-  padding: 13px 14px;
+  padding: 13px 8px;
 }
 .history-row__link:hover { background: #f8faf3; }
 .history-row__link .history-row__meta { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; margin-top: 0; }
@@ -483,13 +463,10 @@
 
 .history-empty {
   margin: 0;
-  padding: 20px 12px;
+  padding: 20px 0;
   text-align: center;
   color: var(--color-text-sub);
   font-size: 13px;
-  border: 1px dashed var(--history-border);
-  border-radius: 12px;
-  background: #fafbf8;
 }
 
 .history-pager {
@@ -518,25 +495,24 @@
 .history-pager__btn--page.is-active { background: var(--color-primary-sub); border-color: var(--color-primary); color: var(--history-ink); }
 
 @media (max-width: 700px) {
-  .history-card { gap: 12px; }
-  .history-hero { padding: 15px; }
+  .history-card { gap: 16px; }
+  .history-hero { padding-bottom: 12px; }
   .history-hero__top { align-items: flex-start; margin-bottom: 14px; gap: 8px; }
   .history-hero__desc { font-size: 13px; }
   .history-hero__store-link { min-height: 34px; padding: 5px 9px; }
   .history-wallet { grid-template-columns: minmax(0, 1fr); }
-  .history-wallet__balance { padding: 14px; }
-  .history-wallet__activity { border-left: 0; border-top: 1px solid #d5e5b9; }
+  .history-wallet__balance { padding: 14px 0; }
+  .history-wallet__activity { border-left: 0; border-top: 1px solid var(--color-divider); }
   .history-wallet__stat { padding: 10px 14px; }
   .history-wallet__stat strong { font-size: 19px; }
   .history-wallet__icon { width: 48px; height: 48px; font-size: 28px; }
   .history-tab { font-size: 12px; }
-  .history-search { padding: 12px; }
+  .history-search { padding-bottom: 12px; }
   .history-search__row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .history-search__actions { grid-column: 1 / -1; }
   .history-search__actions .history-btn { flex: 1; }
-  .history-section { padding: 13px; }
   .history-section__title { font-size: 17px; }
-  .history-row { padding: 11px 12px; }
+  .history-row { padding: 11px 0; }
   .history-row--selectable { padding: 0; }
   .history-row__link { flex-direction: column; gap: 5px; padding: 11px 10px; }
   .history-row__link .history-row__meta { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 6px; }

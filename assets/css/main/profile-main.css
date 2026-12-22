@@ -47,9 +47,13 @@
   opacity: 1;
 }
 
-/* profile-setting.html은 꾸미기 배경을 보여주지 않고 기본 카드 배경 유지 */
+/* Settings use an open form without applying the actual profile's artwork or frame. */
 body[data-page='profile-setting'] .profile-card {
-  background: var(--color-surface);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 body[data-page='profile-setting'] .profile-card::before {
@@ -1431,5 +1435,25 @@ body[data-page='profile'] .profile-card.has-profile-frame--christmas::after,
   body[data-page='profile'] .profile-card.has-profile-frame--christmas::after,
   .inventory-profile-preview.has-profile-frame.has-profile-frame--christmas::after {
     inset: -4.3% max(-5%, -16px) -3.6%;
+  }
+}
+
+body[data-page='profile-setting'] .profile-hero {
+  padding: var(--space-16) 0 var(--space-24);
+  border: 0;
+  border-bottom: 1px solid var(--color-divider);
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+@media (max-width: 700px) {
+  body[data-page='profile-setting'] .profile-main {
+    padding: var(--space-16);
+  }
+
+  body[data-page='profile-setting'] .profile-card {
+    margin-top: 0;
   }
 }

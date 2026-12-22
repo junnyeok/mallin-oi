@@ -1,9 +1,9 @@
 .saved-articles {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card, 16px);
-  background: var(--color-surface);
   color: var(--color-text);
-  overflow: hidden;
+}
+
+.saved-articles__list {
+  border-block: 1px solid var(--color-divider);
 }
 
 .saved-articles__list {
@@ -13,11 +13,11 @@
 }
 
 .saved-articles__item {
-  padding: var(--space-8) var(--space-12);
+  padding: var(--space-8) 0;
 }
 
 .saved-articles__item + .saved-articles__item {
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--color-divider);
 }
 
 .saved-articles__row {
@@ -75,7 +75,7 @@
 
 .saved-articles__empty,
 .saved-articles__snapshot {
-  padding: var(--space-12) var(--space-16);
+  padding: var(--space-12) 0;
 }
 
 .saved-articles__snapshot p {
