@@ -834,7 +834,7 @@ async function loadComments(postId, secretPassword = null) {
   return (data || []).filter((comment) => !blocked.has(comment.author_id));
 }
 
-async function renderComments(postId, secretPassword = null) {
+async function renderComments(postId, secretPassword = null, { focusTarget = true } = {}) {
   const listEl = $('commentList');
   const countEl = $('commentCount');
 
@@ -865,9 +865,11 @@ async function renderComments(postId, secretPassword = null) {
     const repliesMap = groupRepliesByParent(comments);
 
     const visibleById = new Map(comments.map((comment) => [Number(comment.id), comment]));
-    const rootComments = comments.filter((comment) =>
-      !visibleById.has(Number(comment.parent_comment_id || 0)),
-    );
+    const rootComments = comments
+      .filter((comment) => !visibleById.has(Number(comment.parent_comment_id || 0)))
+      .sort((first, second) =>
+        Date.parse(second.created_at) - Date.parse(first.created_at) || Number(second.id) - Number(first.id),
+      );
 
     listEl.innerHTML = rootComments
       .map((comment) =>
@@ -894,7 +896,7 @@ async function renderComments(postId, secretPassword = null) {
         onBlock: () => renderComments(postId, secretPassword),
       });
     }
-    focusTargetCommentFromUrl();
+    if (focusTarget) focusTargetCommentFromUrl();
     refreshCommentEmoticonUi();
 
     void loadProfileAssetMap(comments.map((comment) => comment.author_id)).then((profiles) => {
@@ -1145,6 +1147,9 @@ function toggleEmoticonPanel(button) {
   panel.hidden = !nextOpen;
   button.setAttribute('aria-expanded', String(nextOpen));
   button.setAttribute('aria-label', nextOpen ? '이모티콘 닫기' : '이모티콘 열기');
+  if (nextOpen && panel.id === 'commentEmoticonPanel') {
+    panel.scrollIntoView({ block: 'nearest' });
+  }
 }
 
 function insertEmoticonToForm(formEl, emoticonCode) {
@@ -1395,7 +1400,12 @@ function handleCreateComment(postId) {
     }
 
     if (!form.isConnected) return;
-    await Promise.all([syncCommentFormUser(), renderComments(postId, currentSecretPassword)]);
+    await Promise.all([
+      syncCommentFormUser(),
+      renderComments(postId, currentSecretPassword, { focusTarget: false }),
+    ]);
+    const scroller = $('postCommentsContent');
+    if (scroller) scroller.scrollTop = 0;
   });
 }
 

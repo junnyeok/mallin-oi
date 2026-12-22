@@ -203,6 +203,15 @@
   background: color-mix(in srgb, var(--color-primary-sub) 28%, transparent);
 }
 
+/* 고정 게시글은 열린 목록 안에서 연두색으로 구분한다. */
+.posts-all__notice .post-row--pinned {
+  background: color-mix(in srgb, var(--color-primary-sub) 40%, var(--color-bg));
+}
+
+.posts-all__notice .post-row--pinned:hover {
+  background: color-mix(in srgb, var(--color-primary-sub) 65%, var(--color-bg));
+}
+
 /* 현재글 강조 */
 .post-row.is-current,
 .post-detail-row.is-current,
