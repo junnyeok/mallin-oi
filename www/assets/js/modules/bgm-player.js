@@ -208,6 +208,7 @@ function getCurrentTrack() {
 function setPanelDesc(text) {
   const desc = $('bgmPanelDesc');
   if (desc) desc.textContent = text;
+  updateMiniPlayer();
 }
 
 function getTabPlaybackState({ includeBackgroundPaused = false } = {}) {
@@ -413,6 +414,14 @@ function bindPanelGlobalEvents() {
       closePanel();
     }
   });
+
+  const repositionOpenPanel = () => {
+    if (panelOpen) positionBgmPanel();
+  };
+  window.addEventListener('resize', repositionOpenPanel);
+  window.addEventListener('scroll', repositionOpenPanel, { passive: true });
+  window.visualViewport?.addEventListener('resize', repositionOpenPanel);
+  window.addEventListener('mallin:before-pjax-swap', closePanel);
 }
 
 function bindAuthWatcher() {
@@ -551,6 +560,32 @@ function renderPlaybackIcon(action) {
     sequential: '<g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V6h16m-4-4 4 4-4 4M20 15v3H4m4-4-4 4 4 4"/></g>',
   };
   return `<svg class="bgm-control-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${shapes[action] || shapes.play}</svg>`;
+}
+
+function updateMiniPlayer() {
+  const track = hasAuthenticatedUser() ? getCurrentTrack() : null;
+  const trackLabel = $('bgmMiniTrack');
+  if (trackLabel) {
+    const title = track?.title || '배경음악';
+    trackLabel.textContent = title;
+    trackLabel.title = title;
+  }
+
+  const button = $('bgmBtn');
+  const trackState = isPlaying ? '재생 중' : '선택된 곡';
+  button?.setAttribute('aria-label', track ? `BGM 목록, ${trackState} ${track.title}` : 'BGM 목록');
+
+  const play = $('bgmMiniPlayToggleBtn');
+  if (play) {
+    const label = isPlaying ? '일시정지' : '재생';
+    play.innerHTML = renderPlaybackIcon(isPlaying ? 'pause' : 'play');
+    play.setAttribute('aria-label', label);
+    play.title = label;
+    play.disabled = !track;
+  }
+
+  const next = $('bgmMiniNextBtn');
+  if (next) next.disabled = !track;
 }
 
 function updatePanelDesc() {
@@ -791,7 +826,7 @@ async function syncPlaylistWithSelection({ autoPlay = false } = {}) {
 
   if (!playlist.length) {
     stopAndResetPlayback();
-    setPanelDesc('선택한 배경음악이 없어. 프로필에서 BGM을 골라줘.');
+    updatePanelDesc();
     renderPlaylist();
     return;
   }
@@ -1397,12 +1432,38 @@ function applyPlaylistOrder() {
   renderPlaylist();
 }
 
+function positionBgmPanel() {
+  const menu = $('bgmMenu');
+  const panel = $('bgmPanel');
+  if (!menu || !panel?.style) return;
+
+  const rect = menu.getBoundingClientRect();
+  const viewport = window.visualViewport;
+  const viewportTop = viewport?.offsetTop || 0;
+  const viewportLeft = viewport?.offsetLeft || 0;
+  const viewportHeight = viewport?.height || window.innerHeight;
+  const viewportWidth = viewport?.width || window.innerWidth;
+  const bottomNavHeight = document.querySelector('.site-bottom-nav')?.getBoundingClientRect().height || 56;
+  const margin = 12;
+  const topLimit = viewportTop + margin;
+  const bottom = viewportTop + viewportHeight - bottomNavHeight - margin;
+  const minimumSpace = Math.min(330, bottom - topLimit);
+  const top = Math.max(topLimit, Math.min(rect.bottom + 8, bottom - minimumSpace));
+  const width = Math.min(380, viewportWidth - 2 * margin);
+  const left = Math.max(viewportLeft + margin, Math.min(rect.left, viewportLeft + viewportWidth - width - margin));
+
+  panel.style.setProperty('--bgm-panel-top', `${top}px`);
+  panel.style.setProperty('--bgm-panel-left', `${left}px`);
+  panel.style.setProperty('--bgm-panel-available', `${Math.max(0, bottom - top)}px`);
+}
+
 function openPanel() {
   const btn = $('bgmBtn');
   const panel = $('bgmPanel');
   if (!btn || !panel) return;
 
-  setFloatingPanelExpanded(panel, btn, true);
+  positionBgmPanel();
+  setFloatingPanelExpanded(panel, btn, true, { offsetY: -42 });
   panelOpen = true;
   revealCurrentTrack({ force: true });
   const userId = authenticatedUserId;
@@ -1419,7 +1480,7 @@ function closePanel() {
   const panel = $('bgmPanel');
   if (!btn || !panel) return;
 
-  setFloatingPanelExpanded(panel, btn, false);
+  setFloatingPanelExpanded(panel, btn, false, { offsetY: -42 });
   panelOpen = false;
 }
 
@@ -1746,7 +1807,7 @@ async function setupBgmPlayer() {
 
   // Inject SVG only after the header partial is fetched: Live Server otherwise
   // injects its reload script at every </svg> and truncates the response body.
-  for (const [id, icon] of [['bgmModeBtn', playbackMode], ['bgmPreviousBtn', 'previous'], ['bgmPlayToggleBtn', 'play'], ['bgmNextBtn', 'next']]) {
+  for (const [id, icon] of [['bgmModeBtn', playbackMode], ['bgmPreviousBtn', 'previous'], ['bgmPlayToggleBtn', 'play'], ['bgmNextBtn', 'next'], ['bgmMiniPlayToggleBtn', 'play'], ['bgmMiniNextBtn', 'next']]) {
     const control = $(id);
     if (control) control.innerHTML = renderPlaybackIcon(icon);
   }
@@ -1788,7 +1849,27 @@ async function setupBgmPlayer() {
     return;
   }
 
-  toggleBtn.disabled = false;
+  btn.onclick = () => {
+    if (!hasAuthenticatedUser()) {
+      moveToLoginForBgm();
+    } else if (panel.hidden) {
+      openPanel();
+    } else {
+      closePanel();
+    }
+  };
+
+  toggleBtn.onclick = togglePlayPause;
+  const miniToggle = $('bgmMiniPlayToggleBtn');
+  if (miniToggle) miniToggle.onclick = togglePlayPause;
+  const modeButton = $('bgmModeBtn');
+  if (modeButton) modeButton.onclick = togglePlaybackMode;
+  const previousButton = $('bgmPreviousBtn');
+  if (previousButton) previousButton.onclick = () => playAdjacentTrack(-1);
+  const nextButton = $('bgmNextBtn');
+  if (nextButton) nextButton.onclick = playNextTrack;
+  const miniNext = $('bgmMiniNextBtn');
+  if (miniNext) miniNext.onclick = playNextTrack;
 
   try {
     await hydrateBgmPreferencesFromRemote(user.id);
@@ -1797,32 +1878,6 @@ async function setupBgmPlayer() {
   }
 
   await syncPlaylistWithSelection({ autoPlay: false });
-
-  if (!playlist.length) {
-    setPanelDesc('등록된 배경음악이 없어.');
-    renderPlaylist();
-    return;
-  }
-
-  btn.onclick = () => {
-    if (panel.hidden) {
-      openPanel();
-      return;
-    }
-
-    closePanel();
-  };
-
-  toggleBtn.onclick = async () => {
-    await togglePlayPause();
-  };
-
-  const modeButton = $('bgmModeBtn');
-  if (modeButton) modeButton.onclick = togglePlaybackMode;
-  const previousButton = $('bgmPreviousBtn');
-  if (previousButton) previousButton.onclick = () => playAdjacentTrack(-1);
-  const nextButton = $('bgmNextBtn');
-  if (nextButton) nextButton.onclick = playNextTrack;
 
   list.onpointerdown = (event) => {
     scrubbingSeek = event.target.closest('[data-bgm-seek]');
@@ -1856,6 +1911,14 @@ async function setupBgmPlayer() {
     const index = Number(actionBtn.dataset.bgmIndex || 0);
     await handleTrackAction(index);
   };
+
+  // Install row handlers even if no songs have been equipped yet. PJAX
+  // inventory changes can populate this persistent playlist later.
+  if (!playlist.length) {
+    updatePanelDesc();
+    renderPlaylist();
+    return;
+  }
 
   currentIndex = getPreferredIndex();
   if (currentIndex < 0 || currentIndex >= playlist.length) {

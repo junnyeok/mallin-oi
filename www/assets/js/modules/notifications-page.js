@@ -6,11 +6,11 @@ const MODULE_VERSION = encodeURIComponent(
 
 const {
   adjustNotificationBadge,
-  closeNotificationPanel,
   escapeNotificationHtml,
   fetchNotificationItems,
   getNotificationPresentation,
   markNotificationsRead,
+  markAllNotificationsRead,
   refreshNotifications,
 } = await import(`./notifications.js?v=${MODULE_VERSION}`);
 
@@ -63,40 +63,37 @@ function renderNotificationItem(item) {
   const unreadClass = notification.isRead ? '' : ' is-unread';
   const unreadBadge = notification.isRead
     ? ''
-    : '<span class="notifications-list__state" data-notification-state>안 읽음</span>';
-  const actorNickname = notification.actorNickname || '익명';
+    : '<span class="notifications-list__state" data-notification-state title="안 읽음"><span class="sr-only">안 읽음</span></span>';
+  const actor = notification.actorNickname
+    ? `<span class="notifications-list__actor">관련 이용자 <strong>${escapeNotificationHtml(notification.actorNickname)}</strong></span>`
+    : '';
+  const action = item.action_url || item.item_id || item.post_id
+    ? `<a class="notifications-list__action" data-notification-action href="${escapeNotificationHtml(notification.href)}">관련 페이지 보기 <span aria-hidden="true">↗</span></a>`
+    : '';
 
   return `
-    <a
+    <details
       class="notifications-list__item${unreadClass}"
       data-notification-id="${escapeNotificationHtml(notification.id)}"
-      href="${escapeNotificationHtml(notification.href)}"
     >
-      <span class="notifications-list__icon" aria-hidden="true">${escapeNotificationHtml(
-        notification.icon,
-      )}</span>
-      <div class="notifications-list__content">
-        <div class="notifications-list__meta">
-          <span class="notifications-list__type">${escapeNotificationHtml(
-            notification.label,
-          )}</span>
-          ${unreadBadge}
-        </div>
-        <h3 class="notifications-list__title">${escapeNotificationHtml(
-          notification.title,
-        )}</h3>
+      <summary class="notifications-list__summary">
+        <span class="notifications-list__icon" aria-hidden="true">${escapeNotificationHtml(notification.icon)}</span>
+        <span class="notifications-list__content">
+          <span class="notifications-list__title">${escapeNotificationHtml(notification.title)}</span>
+          <span class="notifications-list__meta">
+            <span class="notifications-list__type">${escapeNotificationHtml(notification.label)}</span>
+            <time datetime="${escapeNotificationHtml(notification.createdAt)}">${escapeNotificationHtml(notification.dateText)}</time>
+          </span>
+        </span>
+        ${unreadBadge}
+        <span class="notifications-list__arrow" aria-hidden="true"></span>
+      </summary>
+      <div class="notifications-list__expanded">
         <p class="notifications-list__message">${notification.messageHtml}</p>
-        <div class="notifications-list__details">
-          <span class="notifications-list__actor">관련 이용자 <strong>${escapeNotificationHtml(
-            actorNickname,
-          )}</strong></span>
-          <time datetime="${escapeNotificationHtml(
-            notification.createdAt,
-          )}">${escapeNotificationHtml(notification.dateText)}</time>
-        </div>
+        ${actor}
+        ${action}
       </div>
-      <span class="notifications-list__arrow" aria-hidden="true">›</span>
-    </a>
+    </details>
   `;
 }
 
@@ -120,8 +117,6 @@ function updateRenderedReadState(state, ids = []) {
 }
 
 function navigateTo(href) {
-  closeNotificationPanel();
-
   if (typeof window.__mallinNavigate === 'function') {
     window.__mallinNavigate(href, {
       replace: false,
@@ -142,16 +137,17 @@ function syncBusyState(state) {
   const sectionLoading = Object.values(state.sections).some(
     (section) => section.loading,
   );
-  const busy = state.refreshing || sectionLoading;
+  const busy = state.refreshing || state.readingAll || sectionLoading;
 
   state.root.setAttribute('aria-busy', String(busy));
   state.refreshButton.disabled = busy;
+  state.readAllButton.disabled = busy || !state.sections.unread.total;
 }
 
 function renderPagination(section) {
   const totalPages = getTotalPages(section.total);
 
-  if (!totalPages) {
+  if (totalPages <= 1) {
     section.pagination.hidden = true;
     section.pagination.innerHTML = '';
     return;
@@ -206,6 +202,14 @@ function renderPagination(section) {
   section.pagination.hidden = false;
 }
 
+function syncSectionCount(section) {
+  const totalPages = getTotalPages(section.total);
+  const pageLabel = totalPages > 1 ? ` · ${section.page}/${totalPages}페이지` : '';
+  setSectionStatus(section, `${section.countLabel} ${section.total}개${pageLabel}`, {
+    hidden: !section.total && !section.list.querySelector('.notifications-list__item[open]'),
+  });
+}
+
 async function fetchSectionPage(state, section, requestedPage, requestId) {
   const firstPage = Math.max(1, Number(requestedPage) || 1);
   const firstOffset = (firstPage - 1) * PAGE_SIZE;
@@ -246,6 +250,7 @@ async function loadSection(
   const section = state.sections[sectionKey];
   if (!section || !isActiveState(state)) return false;
   if (section.loading && !force) return false;
+  if (section.unreadOnly) state.unreadRefreshPending = false;
 
   const requestedPage = Math.max(1, Number(page ?? section.page) || 1);
   const requestId = section.requestId + 1;
@@ -291,15 +296,7 @@ async function loadSection(
       });
     }
 
-    const totalPages = getTotalPages(section.total);
-    if (section.total) {
-      setSectionStatus(
-        section,
-        `${section.countLabel} ${section.total}개 · ${section.page}/${totalPages}페이지`,
-      );
-    } else {
-      setSectionStatus(section, '', { hidden: true });
-    }
+    syncSectionCount(section);
     succeeded = true;
   } catch (error) {
     console.error(`[notifications-page] ${sectionKey} fetch failed:`, error);
@@ -336,6 +333,7 @@ async function refreshPage(state) {
   if (Object.values(state.sections).some((section) => section.loading)) return;
 
   state.refreshing = true;
+  state.unreadRefreshPending = false;
   state.refreshButton.textContent = '새로고침 중...';
   syncBusyState(state);
 
@@ -343,7 +341,7 @@ async function refreshPage(state) {
     await Promise.allSettled([
       loadSection(state, 'unread', { force: true, page: 1 }),
       loadSection(state, 'all', { force: true, page: 1 }),
-      refreshNotifications({ keepPanelOpen: false }),
+      refreshNotifications(),
     ]);
   } finally {
     if (isActiveState(state)) {
@@ -352,6 +350,19 @@ async function refreshPage(state) {
       syncBusyState(state);
     }
   }
+}
+
+function refreshUnreadWhenClosed(state) {
+  if (!isActiveState(state)) return;
+  const section = state.sections.unread;
+  if (section.list.querySelector('.notifications-list__item[open]')) {
+    // Keep a just-read notification's details available until the user closes it.
+    state.unreadRefreshPending = true;
+    return;
+  }
+
+  state.unreadRefreshPending = false;
+  void loadSection(state, 'unread', { force: true, page: section.page });
 }
 
 async function markItemRead(state, item) {
@@ -363,21 +374,29 @@ async function markItemRead(state, item) {
 
   try {
     const succeeded = await markNotificationsRead([id], state.userId);
-    if (!succeeded) return false;
+    if (!succeeded) throw new Error('notification read failed');
 
     if (isActiveState(state)) {
       adjustNotificationBadge(-1);
-      await loadSection(state, 'unread', {
-        force: true,
-        page: state.sections.unread.page,
-      });
+      const section = state.sections.unread;
+      section.total = Math.max(0, section.total - 1);
+      syncSectionCount(section);
+      renderPagination(section);
+      syncBusyState(state);
+      refreshUnreadWhenClosed(state);
     }
 
-    refreshNotifications({ keepPanelOpen: false }).catch((error) => {
-      console.error('[notifications-page] popup refresh failed:', error);
+    refreshNotifications().catch((error) => {
+      console.error('[notifications-page] badge refresh failed:', error);
     });
 
     return true;
+  } catch (error) {
+    console.error('[notifications-page] mark read failed:', error);
+    if (isActiveState(state)) {
+      setSectionStatus(state.sections.unread, '읽음 처리에 실패했어. 다시 시도해줘.', { isError: true });
+    }
+    return false;
   } finally {
     state.readingIds.delete(id);
   }
@@ -410,13 +429,26 @@ function bindPageEvents(state) {
     refreshPage(state);
   });
 
+  state.readAllButton.addEventListener('click', async () => {
+    if (state.readAllButton.disabled) return;
+    state.readingAll = true;
+    syncBusyState(state);
+    const success = await markAllNotificationsRead(state.userId);
+    if (!isActiveState(state)) return;
+    state.readingAll = false;
+    syncBusyState(state);
+    if (!success) {
+      setSectionStatus(state.sections.unread, '전체 읽기를 완료하지 못했어. 다시 시도해줘.', { isError: true });
+    }
+  });
+
   bindSectionPagination(state, 'unread');
   bindSectionPagination(state, 'all');
 
   state.root.addEventListener('click', async (event) => {
-    const item = event.target.closest('.notifications-list__item[href]');
+    const link = event.target.closest('[data-notification-action]');
+    const item = link?.closest('.notifications-list__item');
     if (!item || !state.root.contains(item)) return;
-    if (!item.classList.contains('is-unread')) return;
 
     if (isModifiedEvent(event) || event.button !== 0) {
       markItemRead(state, item);
@@ -429,7 +461,7 @@ function bindPageEvents(state) {
     if (state.navigationPending) return;
     state.navigationPending = true;
 
-    const href = item.getAttribute('href');
+    const href = link.getAttribute('href');
     await markItemRead(state, item);
 
     if (href && isActiveState(state)) {
@@ -439,6 +471,16 @@ function bindPageEvents(state) {
 
     state.navigationPending = false;
   });
+
+  state.root.addEventListener('toggle', (event) => {
+    const item = event.target;
+    if (!item.matches?.('.notifications-list__item')) return;
+    if (item.open) {
+      void markItemRead(state, item);
+    } else if (state.unreadRefreshPending) {
+      refreshUnreadWhenClosed(state);
+    }
+  }, true);
 }
 
 function bindLifecycleEvents() {
@@ -451,6 +493,7 @@ function bindLifecycleEvents() {
 
     if (event.detail?.all === true) {
       if (event.detail.userId !== state.userId) return;
+      state.unreadRefreshPending = false;
       loadSection(state, 'unread', { force: true, page: 1 });
       loadSection(state, 'all', { force: true });
       return;
@@ -461,10 +504,7 @@ function bindLifecycleEvents() {
 
     const hasExternalRead = ids.some((id) => !state.readingIds.has(id));
     if (hasExternalRead) {
-      loadSection(state, 'unread', {
-        force: true,
-        page: state.sections.unread.page,
-      });
+      refreshUnreadWhenClosed(state);
     }
   });
 
@@ -487,6 +527,7 @@ function bindLifecycleEvents() {
     if (!nextUserId || nextUserId === state.userId) return;
 
     state.userId = nextUserId;
+    state.unreadRefreshPending = false;
     state.sections.unread.hasRendered = false;
     state.sections.all.hasRendered = false;
     await Promise.all([
@@ -513,10 +554,11 @@ export async function initNotificationsPage({ isNavigationCurrent = () => true }
 
   const root = document.querySelector('[data-notifications-page]');
   const refreshButton = document.getElementById('notificationsPageRefreshBtn');
+  const readAllButton = document.getElementById('notificationsPageReadAllBtn');
   const unreadElements = getSectionElements('unread');
   const allElements = getSectionElements('all');
 
-  if (!root || !refreshButton || !unreadElements || !allElements) return;
+  if (!root || !refreshButton || !readAllButton || !unreadElements || !allElements) return;
   if (root.dataset.notificationsPageBound === 'true') return;
 
   root.dataset.notificationsPageBound = 'true';
@@ -539,7 +581,10 @@ export async function initNotificationsPage({ isNavigationCurrent = () => true }
   const state = {
     isNavigationCurrent,
     navigationPending: false,
+    readingAll: false,
     readingIds: new Set(),
+    unreadRefreshPending: false,
+    readAllButton,
     refreshButton,
     refreshing: false,
     root,

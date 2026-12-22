@@ -67,13 +67,16 @@ function ensureStyle() {
   document.head.appendChild(style);
 }
 
-function ensureRoot() {
+function ensureRoot(originEl) {
+  const modal = originEl instanceof Element ? originEl.closest('dialog[open]') : null;
+  const parent = modal || document.body;
   let root = document.getElementById(ROOT_ID);
-  if (root) return root;
+  if (!root) {
+    root = document.createElement('div');
+    root.id = ROOT_ID;
+  }
 
-  root = document.createElement('div');
-  root.id = ROOT_ID;
-  document.body.appendChild(root);
+  if (root.parentElement !== parent) parent.appendChild(root);
   return root;
 }
 
@@ -104,7 +107,7 @@ export function playPickleBurst({
   if (typeof document === 'undefined') return;
 
   ensureStyle();
-  const root = ensureRoot();
+  const root = ensureRoot(originEl);
 
   const origin =
     Number.isFinite(x) && Number.isFinite(y)

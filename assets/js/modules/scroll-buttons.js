@@ -40,6 +40,7 @@
 ================================================= */
 
 let scrollFabCleanup = null;
+let siteBottomNavController = null;
 const SCROLL_FAB_LOGO_URL = new URL(
   '../../../images/logo-home.png',
   import.meta.url,
@@ -155,6 +156,191 @@ function shouldSkipScrollButtons(pageType) {
   }
 
   return nativeApp && (pageType === 'calendar' || pageType === 'calendar-groups');
+}
+
+function isCalendarNavigation(pageType) {
+  const page = document.body?.dataset?.page || '';
+  const calendarPreview = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) &&
+    new URLSearchParams(window.location.search).get('app') === 'calendar';
+  return pageType === 'calendar' || pageType === 'calendar-groups' ||
+    page.startsWith('app-calendar') ||
+    document.body?.dataset?.appMode === 'calendar' ||
+    document.documentElement.classList.contains('is-calendar-app-mode') ||
+    isNativeCapacitorApp() || window.CalendarAppearance?.available || calendarPreview;
+}
+
+const SITE_NAV_ICONS = {
+  home: '<path d="M3 10.5 12 3l9 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19.5z"/>',
+  top: '<path d="M12 20V5m-6 6 6-6 6 6"/>',
+  posts: '<rect x="4.5" y="3.5" width="15" height="17" rx="2.5"/><path d="M8 8h8M8 12h8m-8 4h5"/>',
+  write: '<path d="M12 5v14M5 12h14"/>',
+  chat: '<path d="M20.5 11.5c0 4.4-3.8 7.5-8.5 7.5H9l-4.5 2 1.2-4.1A7 7 0 0 1 3.5 11.5C3.5 7.1 7.3 4 12 4s8.5 3.1 8.5 7.5Z"/><path d="M8 11.5h.1m3.85 0h.1m3.85 0h.1"/>',
+  profile: '<circle cx="12" cy="7.4" r="3.4"/><path d="M4.5 20v-1.5a7.5 7.5 0 0 1 15 0V20z"/>',
+};
+
+function siteNavIcon(name) {
+  return `<svg class="site-bottom-nav__icon${name === 'top' ? ' site-bottom-nav__icon--top' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${SITE_NAV_ICONS[name]}</svg>`;
+}
+
+function siteNavHref(page) {
+  return new URL(`../../../${page}.html`, import.meta.url).href;
+}
+
+function isMainHome() {
+  const page = document.body?.dataset?.page;
+  return page === 'home' || page === 'index';
+}
+
+function getSiteScrollY() {
+  return window.scrollY || document.scrollingElement?.scrollTop || 0;
+}
+
+function getSiteNavActiveItem() {
+  const page = document.body?.dataset?.page || '';
+  if (isMainHome()) return 'home';
+  if (['post', 'posts-all', 'post-reaction-members'].includes(page)) return 'posts';
+  if (page === 'write') return 'write';
+  if (page === 'profile' && new URLSearchParams(window.location.search).has('user')) return '';
+  if (['profile', 'profile-setting', 'profile-history', 'inventory', 'mypage', 'prev-mypage'].includes(page)) return 'profile';
+  return '';
+}
+
+function destroySiteBottomNav() {
+  if (!siteBottomNavController) return;
+  siteBottomNavController.destroy();
+  siteBottomNavController = null;
+}
+
+function initSiteBottomNav(scrollBehavior) {
+  if (siteBottomNavController) {
+    siteBottomNavController.update();
+    return;
+  }
+
+  const spacer = document.createElement('div');
+  spacer.className = 'site-bottom-nav-spacer';
+  spacer.setAttribute('aria-hidden', 'true');
+
+  const nav = document.createElement('nav');
+  nav.className = 'site-bottom-nav';
+  nav.setAttribute('aria-label', '주요 메뉴');
+  nav.innerHTML = `
+    <div class="site-bottom-nav__items">
+      <a class="site-bottom-nav__item" data-site-nav="home" href="${siteNavHref('index')}">
+        <span class="site-bottom-nav__icon-wrap">${siteNavIcon('home')}${siteNavIcon('top')}</span>
+        <span>홈</span>
+      </a>
+      <a class="site-bottom-nav__item" data-site-nav="posts" href="${siteNavHref('posts-all')}">
+        <span class="site-bottom-nav__icon-wrap">${siteNavIcon('posts')}</span>
+        <span>전체 글</span>
+      </a>
+      <a class="site-bottom-nav__item site-bottom-nav__item--write" data-site-nav="write" href="${siteNavHref('write')}">
+        <span class="site-bottom-nav__icon-wrap">${siteNavIcon('write')}</span>
+        <span>글쓰기</span>
+      </a>
+      <button type="button" class="site-bottom-nav__item" data-site-nav="chat">
+        <span class="site-bottom-nav__icon-wrap">${siteNavIcon('chat')}</span>
+        <span>채팅</span>
+      </button>
+      <a class="site-bottom-nav__item" data-site-nav="profile" data-profile-btn href="${siteNavHref('profile')}">
+        <span class="site-bottom-nav__icon-wrap">${siteNavIcon('profile')}</span>
+        <span>내 프로필</span>
+      </a>
+    </div>
+    <div class="site-bottom-nav__notice" role="status"></div>
+  `;
+  document.body.append(spacer, nav);
+
+  const home = nav.querySelector('[data-site-nav="home"]');
+  const chat = nav.querySelector('[data-site-nav="chat"]');
+  const notice = nav.querySelector('.site-bottom-nav__notice');
+  let noticeTimer = null;
+
+  function updateHome() {
+    const toTop = getSiteScrollY() > 2;
+    home.classList.toggle('is-scroll-top', toTop);
+    home.setAttribute('aria-label', toTop ? '맨 위로 이동' : '홈으로 이동');
+    home.title = toTop ? '맨 위로 이동' : '홈으로 이동';
+  }
+
+  home.addEventListener('click', (event) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    if (getSiteScrollY() > 2) {
+      event.preventDefault();
+      window.scrollTo({ top: 0, behavior: scrollBehavior });
+    } else if (isMainHome()) {
+      event.preventDefault();
+    }
+    // Returning home from the top uses the normal link and shared PJAX router.
+  });
+
+  function clearNotice() {
+    window.clearTimeout(noticeTimer);
+    notice.textContent = '';
+  }
+
+  chat.addEventListener('click', () => {
+    clearNotice();
+    notice.textContent = '채팅 기능을 준비하고 있어.';
+    noticeTimer = window.setTimeout(clearNotice, 2400);
+  });
+
+  let lastWidth = window.innerWidth;
+  let unoccludedHeight = window.innerHeight;
+  function updateKeyboard() {
+    const viewport = window.visualViewport;
+    const height = viewport?.height ?? window.innerHeight;
+    const editing = document.activeElement?.matches?.(
+      'textarea, [contenteditable="true"], input:not([type="button"]):not([type="submit"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"])',
+    );
+    if (Math.abs(window.innerWidth - lastWidth) > 40) {
+      lastWidth = window.innerWidth;
+      unoccludedHeight = window.innerHeight;
+    } else if (!editing) {
+      unoccludedHeight = Math.max(unoccludedHeight, window.innerHeight, height);
+    }
+    nav.classList.toggle('is-keyboard-open', Boolean(editing && isMobileViewport() &&
+      Math.max(window.innerHeight, unoccludedHeight) - height > 120));
+  }
+
+  function update() {
+    document.body.classList.add('has-site-bottom-nav');
+    const activeItem = getSiteNavActiveItem();
+    const exactPages = { home: ['home', 'index'], posts: ['posts-all'], write: ['write'], profile: ['profile'] };
+    nav.querySelectorAll('[data-site-nav]').forEach((item) => {
+      const active = item.dataset.siteNav === activeItem;
+      item.classList.toggle('is-active', active);
+      if (active) {
+        item.setAttribute('aria-current', exactPages[activeItem]?.includes(document.body.dataset.page) ? 'page' : 'location');
+      } else {
+        item.removeAttribute('aria-current');
+      }
+    });
+    clearNotice();
+    updateHome();
+    updateKeyboard();
+  }
+
+  window.addEventListener('scroll', updateHome, { passive: true });
+  window.addEventListener('resize', updateKeyboard, { passive: true });
+  window.visualViewport?.addEventListener('resize', updateKeyboard, { passive: true });
+  document.addEventListener('focusin', updateKeyboard);
+  document.addEventListener('focusout', updateKeyboard);
+  siteBottomNavController = {
+    update,
+    destroy() {
+      clearNotice();
+      window.removeEventListener('scroll', updateHome);
+      window.removeEventListener('resize', updateKeyboard);
+      window.visualViewport?.removeEventListener('resize', updateKeyboard);
+      document.removeEventListener('focusin', updateKeyboard);
+      document.removeEventListener('focusout', updateKeyboard);
+      document.body.classList.remove('has-site-bottom-nav');
+      spacer.remove();
+      nav.remove();
+    },
+  };
+  update();
 }
 
 function findLatestPanel() {
@@ -352,16 +538,25 @@ export function initScrollButtons(options = {}) {
   const stylesheet = document.head.querySelector(
     'link[rel="stylesheet"][href*="/scroll-buttons.css"]',
   );
-  if (!stylesheet) return;
+  if (!stylesheet) {
+    destroySiteBottomNav();
+    return;
+  }
 
   const pageType = getPageType();
-  if (shouldSkipScrollButtons(pageType)) return;
-
   const prefersReduced =
     window.matchMedia &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
   const behavior = prefersReduced ? 'auto' : scrollBehavior;
+
+  // Preserve calendar-specific controls. Every ordinary website page shares
+  // one bottom navigation bar, which persists while PJAX replaces the main area.
+  if (!isCalendarNavigation(pageType)) {
+    initSiteBottomNav(behavior);
+    return;
+  }
+  destroySiteBottomNav();
+  if (shouldSkipScrollButtons(pageType)) return;
 
   const wrap = document.createElement('div');
   wrap.className = 'scroll-fab';

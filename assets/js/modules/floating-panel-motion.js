@@ -1,11 +1,10 @@
 const activeMotions = new WeakMap();
 const CLOSING_CLASS = 'floating-panel--closing';
 const openFrame = { transform: 'translateY(0)', opacity: 1 };
-const closedFrame = { transform: 'translateY(42px)', opacity: 0 };
 
 // Keep the real hidden/expanded state in sync immediately. Only the closing
 // animation is allowed to paint a hidden panel, and its controls stay inert.
-export function setFloatingPanelExpanded(panel, button, expanded) {
+export function setFloatingPanelExpanded(panel, button, expanded, { offsetY = 42 } = {}) {
   if (!panel) return;
   button?.setAttribute('aria-expanded', String(expanded));
   if (panel.hidden === !expanded) return;
@@ -14,6 +13,7 @@ export function setFloatingPanelExpanded(panel, button, expanded) {
   const canAnimate = typeof panel.animate === 'function' && view &&
     !view.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const previous = activeMotions.get(panel);
+  const closedFrame = { transform: `translateY(${offsetY}px)`, opacity: 0 };
   let from = expanded ? closedFrame : openFrame;
   if (previous && canAnimate) {
     const style = view.getComputedStyle(panel);

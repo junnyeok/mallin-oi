@@ -210,8 +210,8 @@ test('SVG 분기는 기존 미리보기·ready·정리 파이프라인을 재사
   assert.match(renderer, /unregisterSpriteLayers\(layer\)/);
   assert.match(renderer, /replaceCharacterEffect/);
   assert.match(renderer, /cleanupCharacterEffects/);
-  assert.match(index, /🛍️ New 상품 품목/);
-  assert.doesNotMatch(index, /🛍️ NEW 상품 품목/);
+  assert.match(index, /heading-icons\/shop\.webp"[^>]*>\s*<span>New 상품 품목<\/span>/);
+  assert.doesNotMatch(index, /<span>NEW 상품 품목<\/span>/);
   assert.match(prepare, /images\/character-effects\/spider-web-effect-01\.png/);
 });
 

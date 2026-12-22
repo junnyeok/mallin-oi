@@ -884,21 +884,6 @@ function updateReactionMemberLinks(post, secretPassword) {
   });
 }
 
-function bindCommentShortcut() {
-  const link = $('postCommentsLink');
-  const comments = $('postCommentsSection');
-  if (!link || !comments) return;
-
-  link.addEventListener('click', (event) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-
-    event.preventDefault();
-    $('postCommentsTitle')?.focus({ preventScroll: true });
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    comments.scrollIntoView({ behavior: reduceMotion ? 'instant' : 'smooth' });
-  });
-}
-
 function applyPost(post, secretPassword = null) {
   syncHomeTheme();
 
@@ -1158,8 +1143,6 @@ function syncBookmarkButton(post) {
 export async function initPostDetail({ isNavigationCurrent = () => true } = {}) {
   const bodyEl = document.getElementById('postBody');
   if (!bodyEl) return;
-
-  bindCommentShortcut();
 
   const shareButton = $('postShareBtn');
   if (shareButton) {

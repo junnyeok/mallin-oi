@@ -83,7 +83,7 @@ function harness({ session = {}, local = {}, playing = true, audioSession, media
       getPreferredIndex, syncPlaylistWithSelection,
       setCurrentTrackId: id => {currentTrackId=id;},
       setOwnedBgmList: tracks => {loadOwnedBgmList=async()=>tracks;},
-      getAdjacentTrackIndex, getBgmPlaybackState, mode: () => playbackMode, setIndex: i => {currentIndex=i;currentTrackId=playlist[i].id;},
+      getAdjacentTrackIndex, getBgmPlaybackState, updateMiniPlayer, mode: () => playbackMode, setIndex: i => {currentIndex=i;currentTrackId=playlist[i].id;},
       reorder: () => { const id=getCurrentTrack().id; playlist.reverse(); currentIndex=playlist.findIndex(t=>t.id===id); }});
   `, context);
   const flushVideoResume = async () => {
@@ -107,6 +107,32 @@ test('pause preserves time and same-track play resumes', async () => {
   await api.handleTrackAction(0);
   assert.equal(player.paused, false);
   assert.equal(player.currentTime, 37.5);
+});
+
+test('compact header transport reflects the current song, pause and next state', async () => {
+  const { api, elements } = harness();
+  elements.bgmMiniTrack = {};
+  elements.bgmMiniPlayToggleBtn = { setAttribute() {} };
+  elements.bgmMiniNextBtn = {};
+
+  api.updateMiniPlayer();
+  assert.equal(elements.bgmMiniTrack.textContent, 'Track 1');
+  assert.equal(elements.bgmMiniPlayToggleBtn.title, '일시정지');
+  assert.equal(elements.bgmMiniNextBtn.disabled, false);
+
+  api.pauseTrack();
+  api.updateMiniPlayer();
+  assert.equal(elements.bgmMiniPlayToggleBtn.title, '재생');
+  await api.playNextTrack();
+  api.updateMiniPlayer();
+  assert.equal(elements.bgmMiniTrack.textContent, 'Track 2');
+  assert.equal(elements.bgmMiniPlayToggleBtn.title, '일시정지');
+
+  api.setAuthenticatedUser(null);
+  api.updateMiniPlayer();
+  assert.equal(elements.bgmMiniPlayToggleBtn.disabled, true);
+  assert.equal(elements.bgmMiniNextBtn.disabled, true);
+  assert.equal(elements.bgmMiniTrack.textContent, '배경음악');
 });
 
 test('manual BGM playback switches a previously ambient WebKit session to media playback', async () => {

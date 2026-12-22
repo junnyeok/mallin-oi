@@ -592,6 +592,7 @@
 ./assets/js/modules/pickle-burst.js
 ./assets/js/modules/pickle-status.js
 ./assets/js/modules/pjax-router.js
+./assets/js/modules/post-comment-sheet.js
 ./assets/js/modules/post-comments.js
 ./assets/js/modules/post-detail-list.js
 ./assets/js/modules/post-detail.js
@@ -1189,6 +1190,15 @@
 ./images/favicon.ico
 ./images/good.png
 ./images/good.webp
+./images/heading-icons/bell.webp
+./images/heading-icons/best.webp
+./images/heading-icons/latest.webp
+./images/heading-icons/pickle.webp
+./images/heading-icons/pinned.webp
+./images/heading-icons/posts.webp
+./images/heading-icons/qna.webp
+./images/heading-icons/shop.webp
+./images/heading-icons/suggestion.webp
 ./images/home-village-welcome.webp
 ./images/logo-career.png
 ./images/logo-event.png
@@ -1844,6 +1854,7 @@
 ./www/assets/js/modules/pickle-burst.js
 ./www/assets/js/modules/pickle-status.js
 ./www/assets/js/modules/pjax-router.js
+./www/assets/js/modules/post-comment-sheet.js
 ./www/assets/js/modules/post-comments.js
 ./www/assets/js/modules/post-detail-list.js
 ./www/assets/js/modules/post-detail.js
@@ -1946,6 +1957,15 @@
 ./www/images/favicon.ico
 ./www/images/good.png
 ./www/images/good.webp
+./www/images/heading-icons/bell.webp
+./www/images/heading-icons/best.webp
+./www/images/heading-icons/latest.webp
+./www/images/heading-icons/pickle.webp
+./www/images/heading-icons/pinned.webp
+./www/images/heading-icons/posts.webp
+./www/images/heading-icons/qna.webp
+./www/images/heading-icons/shop.webp
+./www/images/heading-icons/suggestion.webp
 ./www/images/home-village-welcome.webp
 ./www/images/logo-career.png
 ./www/images/logo-event.png

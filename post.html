@@ -46,7 +46,7 @@
     <link rel="stylesheet" href="./assets/css/components/update-banner.css" />
 
     <!-- main -->
-    <link rel="stylesheet" href="./assets/css/main/post-main.css?layout=reaction-members&amp;v=20261222-01" />
+    <link rel="stylesheet" href="./assets/css/main/post-main.css?layout=reaction-members&amp;v=20261222-02" />
     <link
       rel="stylesheet"
       href="./assets/css/components/character-effects.css"
@@ -73,9 +73,9 @@
                     <a class="chip chip--muted post-stat post-stat--reactions post-meta__link" data-post-reaction-members="all" aria-disabled="true">
                       <span class="sr-only">좋아요·참신해요 누른 이용자 보기, 반응 </span><span id="postReactionMeta">0</span>
                     </a>
-                    <a class="chip chip--muted post-stat post-stat--comments post-meta__link" id="postCommentsLink" href="#postCommentsSection">
-                      <span class="sr-only">댓글로 이동, 댓글 </span><span id="postCommentMeta">0</span>
-                    </a>
+                    <button type="button" class="chip chip--muted post-stat post-stat--comments post-meta__link" id="postCommentsLink" aria-haspopup="dialog" aria-expanded="false" aria-controls="postCommentsSection">
+                      <span class="sr-only">댓글 열기, 댓글 </span><span id="postCommentMeta">0</span>
+                    </button>
                   </div>
 
                   <div
@@ -242,75 +242,90 @@
               </a>
             </nav>
 
-            <section
+            <dialog
               class="post-comments"
               id="postCommentsSection"
-              aria-label="댓글"
+              aria-labelledby="postCommentsTitle"
             >
               <div class="post-comments__head">
-                <h2 class="post-comments__title" id="postCommentsTitle" tabindex="-1">
-                  댓글 <span id="commentCount">0</span>
-                </h2>
-                <p class="post-comments__desc" id="commentLoginHint">
-                  로그인 상태야. 댓글과 답글을 남길 수 있어.
-                </p>
+                <span class="post-comments__handle" aria-hidden="true"></span>
+                <div>
+                  <h2 class="post-comments__title" id="postCommentsTitle" tabindex="-1" autofocus>
+                    댓글 <span id="commentCount">0</span>
+                  </h2>
+                  <p class="post-comments__desc" id="commentLoginHint">
+                    댓글 정보를 확인하고 있어.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="post-comments__close"
+                  id="postCommentsCloseBtn"
+                  aria-label="댓글 닫기"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <path d="m6 6 12 12M18 6 6 18" />
+                  </svg>
+                </button>
               </div>
 
-              <form class="comment-form" id="commentForm">
-                <div class="comment-form__top">
-                  <div class="comment-form__user" id="commentUserBox">
-                    작성자: 게스트
+              <div class="post-comments__content" id="postCommentsContent">
+                <form class="comment-form" id="commentForm">
+                  <div class="comment-form__top">
+                    <div class="comment-form__user" id="commentUserBox">
+                      작성자: 게스트
+                    </div>
                   </div>
-                </div>
 
-                <label class="comment-form__field" for="commentBody">
-                  <span class="comment-form__label">댓글</span>
-                  <textarea
-                    id="commentBody"
-                    name="commentBody"
-                    class="comment-form__textarea"
-                    rows="4"
-                    maxlength="500"
-                    placeholder="댓글을 입력해줘. (최대 500자)"
-                  ></textarea>
-                </label>
-                <div class="comment-form__tools emoticon-picker-box">
-                  <div class="emoticon-tool-actions">
+                  <label class="comment-form__field" for="commentBody">
+                    <span class="comment-form__label">댓글</span>
+                    <textarea
+                      id="commentBody"
+                      name="commentBody"
+                      class="comment-form__textarea"
+                      rows="4"
+                      maxlength="500"
+                      placeholder="댓글을 입력해줘. (최대 500자)"
+                    ></textarea>
+                  </label>
+                  <div class="comment-form__tools emoticon-picker-box">
+                    <div class="emoticon-tool-actions">
+                      <button
+                        type="button"
+                        class="comment-emoticon-toggle"
+                        id="commentEmoticonToggle"
+                        data-action="toggle-emoticon"
+                        aria-label="이모티콘 열기" aria-expanded="false"
+                      >
+                        <img src="./images/good.webp" alt="" />
+                      </button>
+                    </div>
+
+                    <div
+                      class="emoticon-picker"
+                      id="commentEmoticonPanel"
+                      data-role="emoticon-panel"
+                      hidden
+                    ></div>
+                  </div>
+
+                  <div class="comment-form__bottom">
+                    <p class="comment-form__msg" id="commentFormMsg"></p>
                     <button
-                      type="button"
-                      class="comment-emoticon-toggle"
-                      id="commentEmoticonToggle"
-                      data-action="toggle-emoticon"
-                      aria-label="이모티콘 열기" aria-expanded="false"
+                      type="submit"
+                      class="weekly-nav__btn comment-form__submit"
+                      id="commentSubmitBtn"
                     >
-                      <img src="./images/good.webp" alt="" />
+                      등록
                     </button>
                   </div>
+                </form>
 
-                  <div
-                    class="emoticon-picker"
-                    id="commentEmoticonPanel"
-                    data-role="emoticon-panel"
-                    hidden
-                  ></div>
+                <div class="comment-list" id="commentList">
+                  <div class="comment-empty">댓글을 불러오는 중이야.</div>
                 </div>
-
-                <div class="comment-form__bottom">
-                  <p class="comment-form__msg" id="commentFormMsg"></p>
-                  <button
-                    type="submit"
-                    class="weekly-nav__btn comment-form__submit"
-                    id="commentSubmitBtn"
-                  >
-                    등록
-                  </button>
-                </div>
-              </form>
-
-              <div class="comment-list" id="commentList">
-                <div class="comment-empty">댓글을 불러오는 중이야.</div>
               </div>
-            </section>
+            </dialog>
 
             <section
               class="post-detail-list posts-all__list"

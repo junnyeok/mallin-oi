@@ -347,7 +347,7 @@ function renderCareerBestCard(post, index) {
           </span>
         </div>
         <span class="career-best-card__stat career-best-card__stat--score">
-          <span class="career-best-card__stat-label">🏆 합산 점수</span>
+          <span class="career-best-card__stat-label"><img class="site-heading-icon site-heading-icon--small" src="./images/heading-icons/best.webp" width="32" height="32" alt="" /><span>합산 점수</span></span>
           <strong>${post.bestScore}</strong>
         </span>
       </div>
@@ -943,7 +943,7 @@ export async function initPostsUI() {
 
   const latestEl = document.querySelector('#latestList');
   const careerBestEl = document.querySelector('#careerBestList');
-  const careerBestTitleEl = document.querySelector('#careerBestTitle');
+  const careerBestLabelEl = document.querySelector('#careerBestTitle [data-career-best-heading]');
 
   if (!latestEl && !careerBestEl) return;
 
@@ -952,8 +952,8 @@ export async function initPostsUI() {
   if (careerBestEl) {
     try {
       monthRange = getKstMonthRange();
-      if (careerBestTitleEl) {
-        careerBestTitleEl.textContent = `🏆 ${monthRange.month}월 베스트 게시물`;
+      if (careerBestLabelEl) {
+        careerBestLabelEl.textContent = `${monthRange.month}월 베스트 게시물`;
       }
     } catch (error) {
       console.error('[posts-ui] KST month range failed:', error);

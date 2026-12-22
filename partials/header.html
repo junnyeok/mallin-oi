@@ -1,201 +1,38 @@
-<header class="site-header">
-  <div class="notification-menu" id="notificationMenu">
-    <button
-      type="button"
-      class="notification-btn"
-      id="notificationBtn"
-      aria-haspopup="dialog"
-      aria-expanded="false"
-      aria-controls="notificationPanel"
-    >
-      <span class="notification-btn__icon" aria-hidden="true">🔔</span>
-      <span class="notification-btn__text">알림</span>
-      <span class="notification-btn__badge" id="notificationBadge" hidden
-        >0</span
-      >
-    </button>
-
-    <section
-      class="notification-panel"
-      id="notificationPanel"
-      aria-label="알림 목록"
-      hidden
-    >
-      <div class="notification-panel__head">
-        <strong class="notification-panel__title">알림</strong>
-        <div class="notification-panel__actions">
-          <button
-            type="button"
-            class="notification-panel__read-all"
-            id="notificationReadAllBtn"
-            disabled
-          >
-            전체 읽기
-          </button>
-          <a
-            class="notification-panel__more"
-            href="__BASE__notifications.html"
-            data-notifications-page-link
-          >
-            + 더보기
-          </a>
-          <button
-            type="button"
-            class="notification-panel__refresh"
-            id="notificationRefreshBtn"
-          >
-            새로고침
-          </button>
-        </div>
-      </div>
-
-      <p class="notification-panel__desc" id="notificationPanelDesc" role="status">
-        알림을 불러오는 중이야.
-      </p>
-
-      <div class="notification-panel__list" id="notificationList">
-        <div class="notification-empty">알림을 확인하는 중이야.</div>
-      </div>
-
-      <div class="notification-panel__foot">
-        <a
-          class="notification-panel__more notification-panel__more--bottom"
-          href="__BASE__notifications.html"
-          data-notifications-page-link
-        >
-          + 더보기
-        </a>
-      </div>
-    </section>
-  </div>
-
-  <div class="bgm-menu" id="bgmMenu">
-    <button
-      type="button"
-      class="bgm-btn"
-      id="bgmBtn"
-      aria-haspopup="dialog"
-      aria-expanded="false"
-      aria-controls="bgmPanel"
-    >
-      <span class="bgm-btn__icon" aria-hidden="true">🎵</span>
-      <span class="bgm-btn__text">BGM</span>
-    </button>
-
-    <section class="bgm-panel" id="bgmPanel" aria-label="배경음악 목록" hidden>
-      <div class="bgm-panel__head">
-        <strong class="bgm-panel__title">배경음악</strong>
-        <div class="bgm-panel__controls">
-          <button type="button" class="bgm-panel__toggle bgm-player-control" id="bgmModeBtn" aria-label="순차 반복 재생 중 · 랜덤 재생으로 전환" title="순차 반복 재생 중 · 랜덤 재생으로 전환" aria-pressed="false">
-            <span aria-hidden="true"></span>
-          </button>
-          <button type="button" class="bgm-panel__toggle bgm-player-control" id="bgmPreviousBtn" aria-label="이전 곡" title="이전 곡">
-            <span aria-hidden="true"></span>
-          </button>
-          <button type="button" class="bgm-panel__toggle bgm-player-control" id="bgmPlayToggleBtn" aria-label="재생" title="재생">
-            <span aria-hidden="true"></span>
-          </button>
-          <button type="button" class="bgm-panel__toggle bgm-player-control" id="bgmNextBtn" aria-label="다음 곡" title="다음 곡">
-            <span aria-hidden="true"></span>
-          </button>
-        </div>
-      </div>
-
-      <p class="bgm-panel__desc" id="bgmPanelDesc">
-        배경음악을 불러오는 중이야.
-      </p>
-
-      <a
-        class="bgm-panel__quick-link"
-        href="__BASE__inventory.html#bgm-inventory"
-      >
-        BGM 설정하러 가기
-      </a>
-
-      <div class="bgm-panel__list" id="bgmList">
-        <div class="bgm-empty">등록된 배경음악을 확인하는 중이야.</div>
-      </div>
-    </section>
-  </div>
-
-  <div class="pickle-menu" id="pickleMenu" hidden>
-    <button
-      type="button"
-      class="pickle-btn"
-      id="pickleBtn"
-      aria-haspopup="dialog"
-      aria-expanded="false"
-      aria-controls="picklePanel"
-    >
-      <span class="pickle-btn__icon" aria-hidden="true">🥒</span>
-      <span class="pickle-btn__text">피클</span>
-    </button>
-
-    <section
-      class="pickle-panel"
-      id="picklePanel"
-      aria-label="피클 현황"
-      hidden
-    >
-      <div class="pickle-panel__head">
-        <strong class="pickle-panel__title">피클 현황</strong>
-        <div class="pickle-panel__actions">
-          <a class="pickle-panel__quick-link" href="__BASE__profile-history.html?tab=pickle">피클 내역 <span aria-hidden="true">↗</span></a>
-          <button type="button" class="pickle-panel__close" id="pickleCloseBtn">닫기</button>
-        </div>
-      </div>
-
-      <div class="pickle-panel__body" role="region" aria-label="피클 잔액과 오늘의 내역">
-        <div class="pickle-balance-card">
-          <div class="pickle-balance-card__content">
-            <span class="pickle-balance-card__label">보유 피클</span>
-            <div class="pickle-balance-card__amount">
-              <strong class="pickle-balance-card__value" id="pickleBalanceValue">—</strong>
-              <span>피클</span>
-            </div>
-          </div>
-          <span class="pickle-balance-card__icon" aria-hidden="true">🥒</span>
-        </div>
-
-        <div class="pickle-overview">
-          <div class="pickle-overview__item">
-            <span>오늘 적립</span>
-            <strong class="pickle-overview__earned" id="pickleTodayEarned">—</strong>
-          </div>
-          <div class="pickle-overview__item">
-            <span>오늘 사용</span>
-            <strong class="pickle-overview__spent" id="pickleTodaySpent">—</strong>
-          </div>
-        </div>
-        <a class="pickle-panel__store-link" href="__BASE__store.html">
-          <span><span aria-hidden="true">🛍️</span> 말린오이 상점</span>
-          <span aria-hidden="true">↗</span>
-        </a>
-      </div>
-    </section>
-  </div>
-
-  <div class="site-stats" data-site-stats hidden aria-live="polite">
-    <a class="site-stats__item" href="__BASE__community-members.html?view=members" aria-label="전체 회원 보기">
-      회원 <strong data-site-member-count>0</strong>명
-    </a>
-    <a class="site-stats__item" href="__BASE__community-members.html?view=today" aria-label="오늘 방문자 보기">
-      금일 방문 <strong data-site-today-visit-count>0</strong>명
-    </a>
-  </div>
-
+<header class="site-header site-header--community">
   <div class="container header-inner">
+    <div class="header-account-row">
+      <div class="notification-menu" id="notificationMenu">
+        <a class="notification-btn" id="notificationBtn" href="__BASE__notifications.html"
+          data-notifications-page-link aria-label="알림">
+          <span class="notification-btn__icon" aria-hidden="true"></span>
+          <span class="notification-btn__text">알림</span>
+          <span class="notification-btn__badge" id="notificationBadge" hidden>0</span>
+        </a>
+      </div>
+      <div class="auth-links" aria-label="계정 메뉴">
+        <a class="auth-link" data-auth-link href="__BASE__login.html">
+          <span data-auth-text>로그인</span>
+        </a>
+        <a class="auth-link" data-mypage-link href="__BASE__prev-mypage.html">
+          마이페이지
+        </a>
+      </div>
+    </div>
     <a class="logo" href="__BASE__index.html" aria-label="홈으로">
-      <img
-        id="siteLogoImg"
-        src="__BASE__images/logo-home.png"
-        alt="말린오이닷컴"
-      />
-      <img
-        id="siteLogoWord"
-        src="__BASE__images/logo-word.png"
-        alt="말린오이닷컴"
-      />
+      <span class="logo__character">
+        <img
+          id="siteLogoImg"
+          src="__BASE__images/logo-home.png"
+          alt="말린오이닷컴"
+        />
+      </span>
+      <span class="logo__wordmark">
+        <img
+          id="siteLogoWord"
+          src="__BASE__images/logo-word.png"
+          alt="말린오이닷컴"
+        />
+      </span>
     </a>
 
     <form class="search" id="searchForm" role="search">
@@ -298,14 +135,70 @@
     </form>
 
     <div class="header-actions header-actions--corner">
-      <button
-        class="refresh-control-btn"
-        type="button"
-        aria-label="새로고침"
-        data-refresh-control
-      >
-        <span class="refresh-control-btn__icon" aria-hidden="true">↻</span>
-      </button>
+      <div class="bgm-menu" id="bgmMenu">
+        <div class="bgm-mini-player">
+          <button type="button" class="bgm-btn" id="bgmBtn" aria-haspopup="dialog"
+            aria-expanded="false" aria-controls="bgmPanel">
+            <span class="bgm-btn__icon" aria-hidden="true">♪</span>
+            <span class="bgm-mini-player__track">
+              <span class="bgm-mini-player__label">BGM</span>
+              <span class="bgm-mini-player__title" id="bgmMiniTrack">배경음악</span>
+            </span>
+          </button>
+          <button type="button" class="bgm-mini-player__control bgm-player-control"
+            id="bgmMiniPlayToggleBtn" aria-label="재생" title="재생" disabled>
+            <span aria-hidden="true">▶</span>
+          </button>
+          <button type="button" class="bgm-mini-player__control bgm-player-control"
+            id="bgmMiniNextBtn" aria-label="다음 곡" title="다음 곡" disabled>
+            <span aria-hidden="true">⏭</span>
+          </button>
+        </div>
+
+        <section class="bgm-panel" id="bgmPanel" role="dialog" aria-label="배경음악 목록" hidden>
+          <div class="bgm-panel__head">
+            <strong class="bgm-panel__title">배경음악</strong>
+            <div class="bgm-panel__controls">
+              <button type="button" class="bgm-panel__toggle bgm-player-control" id="bgmModeBtn" aria-label="순차 반복 재생 중 · 랜덤 재생으로 전환" title="순차 반복 재생 중 · 랜덤 재생으로 전환" aria-pressed="false">
+                <span aria-hidden="true"></span>
+              </button>
+              <button type="button" class="bgm-panel__toggle bgm-player-control" id="bgmPreviousBtn" aria-label="이전 곡" title="이전 곡">
+                <span aria-hidden="true"></span>
+              </button>
+              <button type="button" class="bgm-panel__toggle bgm-player-control" id="bgmPlayToggleBtn" aria-label="재생" title="재생">
+                <span aria-hidden="true"></span>
+              </button>
+              <button type="button" class="bgm-panel__toggle bgm-player-control" id="bgmNextBtn" aria-label="다음 곡" title="다음 곡">
+                <span aria-hidden="true"></span>
+              </button>
+            </div>
+          </div>
+
+          <p class="bgm-panel__desc" id="bgmPanelDesc">
+            배경음악을 불러오는 중이야.
+          </p>
+
+          <a
+            class="bgm-panel__quick-link"
+            href="__BASE__inventory.html#bgm-inventory"
+          >
+            BGM 설정하러 가기
+          </a>
+
+          <div class="bgm-panel__list" id="bgmList">
+            <div class="bgm-empty">등록된 배경음악을 확인하는 중이야.</div>
+          </div>
+        </section>
+      </div>
+
+      <div class="site-stats" data-site-stats hidden aria-live="polite">
+        <a class="site-stats__item" href="__BASE__community-members.html?view=members" aria-label="전체 회원 보기">
+          회원 <strong data-site-member-count>0</strong>명
+        </a>
+        <a class="site-stats__item" href="__BASE__community-members.html?view=today" aria-label="오늘 방문자 보기">
+          금일 방문 <strong data-site-today-visit-count>0</strong>명
+        </a>
+      </div>
 
       <div class="service-menu" id="serviceMenu">
         <button
@@ -520,12 +413,4 @@
     </div>
   </div>
 
-  <div class="auth-links" aria-label="계정 메뉴">
-    <a class="auth-link" data-auth-link href="__BASE__login.html">
-      <span data-auth-text>로그인</span>
-    </a>
-    <a class="auth-link" data-mypage-link href="__BASE__prev-mypage.html">
-      마이페이지
-    </a>
-  </div>
 </header>

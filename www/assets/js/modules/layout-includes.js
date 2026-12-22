@@ -100,6 +100,10 @@ function applyLayoutBase(base) {
   setHref('.site-header [data-profile-btn]', `${base}login.html`);
   setHref('.site-header [data-auth-link]', `${base}login.html`);
   setHref('.site-header [data-mypage-link]', `${base}prev-mypage.html`);
+  setHref('.site-header [data-notifications-page-link]', `${base}notifications.html`);
+  setHref('.site-header .bgm-panel__quick-link', `${base}inventory.html#bgm-inventory`);
+  setHref('.site-header a.site-stats__item[href*="view=members"]', `${base}community-members.html?view=members`);
+  setHref('.site-header a.site-stats__item[href*="view=today"]', `${base}community-members.html?view=today`);
 
   const wordmark = document.getElementById('siteLogoWord');
   const wordmarkSrc = `${base}images/logo-word.png`;

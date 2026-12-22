@@ -58,13 +58,7 @@
             aria-busy="true"
           >
             <section class="notifications-page__intro">
-              <div>
-                <h1 class="notifications-page__title">🔔 알림</h1>
-                <p class="notifications-page__description">
-                  좋아요, 참신해요, 댓글 등 내 활동에 도착한 알림을 확인할 수
-                  있어.
-                </p>
-              </div>
+              <h1 class="notifications-page__title"><img class="site-heading-icon" src="./images/heading-icons/bell.webp" width="32" height="32" alt="" /><span>알림</span></h1>
 
               <button
                 class="notifications-page__refresh"
@@ -80,11 +74,10 @@
               data-notification-section="unread"
               aria-busy="true"
             >
-              <div class="notifications-section__header">
+              <div class="notifications-section__header notifications-section__header--actions">
                 <h2 class="notifications-section__title">확인하지 않은 알림</h2>
-                <p class="notifications-section__description">
-                  아직 확인하지 않은 알림을 모아서 보여주고 있어.
-                </p>
+                <button class="notifications-page__refresh" id="notificationsPageReadAllBtn"
+                  type="button" disabled>전체 읽기</button>
               </div>
 
               <p
@@ -123,9 +116,6 @@
             >
               <div class="notifications-section__header">
                 <h2 class="notifications-section__title">전체 알림</h2>
-                <p class="notifications-section__description">
-                  최근 알림부터 확인할 수 있어.
-                </p>
               </div>
 
               <p

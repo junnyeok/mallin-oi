@@ -205,6 +205,22 @@ test('팝업 슬라이드 실행 중 상태는 즉시 바뀌고 중단된 지점
   assert.ok(!classes.size);
 });
 
+test('위에 위치한 버튼의 BGM 팝업은 아래로 펼쳐지고 위로 닫힌다', async () => {
+  const { panel, button, animations } = panelMotionHarness();
+  setFloatingPanelExpanded(panel, button, true, { offsetY: -42 });
+  assert.deepEqual(animations[0].frames, [
+    { transform: 'translateY(-42px)', opacity: 0 }, { transform: 'translateY(0)', opacity: 1 },
+  ]);
+  animations[0].finish();
+  await Promise.resolve();
+  setFloatingPanelExpanded(panel, button, false, { offsetY: -42 });
+  assert.deepEqual(animations[1].frames, [
+    { transform: 'translateY(0)', opacity: 1 }, { transform: 'translateY(-42px)', opacity: 0 },
+  ]);
+  assert.equal(panel.hidden, true);
+  assert.equal(panel.inert, true);
+});
+
 test('애니메이션이 끝나지 않아도 닫기 상태가 정리되고 모션 감소 설정은 즉시 반영된다', () => {
   const { panel, button, classes, timers } = panelMotionHarness();
   setFloatingPanelExpanded(panel, button, true);

@@ -647,11 +647,11 @@ function findMypageLink() {
   );
 }
 
-function findProfileButton() {
-  return (
-    document.querySelector('[data-profile-btn]') ||
-    document.querySelector('.header-actions .write-btn[href$="profile.html"]')
-  );
+function findProfileButtons() {
+  const buttons = Array.from(document.querySelectorAll('[data-profile-btn]'));
+  if (buttons.length) return buttons;
+  const fallback = document.querySelector('.header-actions .write-btn[href$="profile.html"]');
+  return fallback ? [fallback] : [];
 }
 
 function findAuthText(loginLink) {
@@ -672,7 +672,7 @@ function isCalendarShellAuthLink(link) {
 export async function updateAuthUI() {
   const loginLink = findLoginLink();
   const mypageLink = findMypageLink();
-  const profileButton = findProfileButton();
+  const profileButtons = findProfileButtons();
 
   removeOldNickname();
 
@@ -715,10 +715,10 @@ export async function updateAuthUI() {
       mypageLink.onclick = null;
     }
 
-    if (profileButton) {
+    profileButtons.forEach(profileButton => {
       profileButton.href = profileHref();
       profileButton.onclick = null;
-    }
+    });
 
     return;
   }
@@ -740,14 +740,14 @@ export async function updateAuthUI() {
     };
   }
 
-  if (profileButton) {
+  profileButtons.forEach(profileButton => {
     profileButton.href = loginHref();
     profileButton.onclick = (e) => {
       e.preventDefault();
-      saveRedirect();
+      saveRedirect(profileButton.closest('.site-bottom-nav') ? profileHref() : undefined);
       window.location.href = loginHref();
     };
-  }
+  });
 }
 
 export async function initAuthUI({ updateHeader = true } = {}) {

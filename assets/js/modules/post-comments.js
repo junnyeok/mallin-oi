@@ -1,4 +1,5 @@
 import { initEmoticonSettingsNavigation } from './emoticon-inventory-return.js';
+import { getPostCommentTargetId, initPostCommentSheet } from './post-comment-sheet.js';
 import { supabase } from './supabase-client.js';
 import { getBlockedMemberIds, mountCommunityActions } from './community-safety.js';
 import {
@@ -1241,15 +1242,11 @@ function bindMainCommentFormExtras() {
   form.dataset.emoticonBound = '1';
 }
 
-function getTargetCommentIdFromUrl() {
-  const sp = new URLSearchParams(window.location.search);
-  const commentId = Number(sp.get('comment') || 0);
-  return Number.isFinite(commentId) && commentId > 0 ? commentId : null;
-}
-
 function focusTargetCommentFromUrl() {
-  const commentId = getTargetCommentIdFromUrl();
-  if (!commentId) return;
+  const commentId = getPostCommentTargetId();
+  const sheet = $('postCommentsSection');
+  const scroller = $('postCommentsContent');
+  if (!commentId || !sheet?.open || !scroller) return;
 
   const targetEl = document.querySelector(`[data-comment-id="${commentId}"]`);
   if (!targetEl) return;
@@ -1274,9 +1271,14 @@ function focusTargetCommentFromUrl() {
   targetEl.classList.add('is-target-comment');
 
   window.requestAnimationFrame(() => {
-    targetEl.scrollIntoView({
-      behavior: 'smooth',
-      block: 'center',
+    if (!sheet.open || !targetEl.isConnected) return;
+    const targetBox = targetEl.getBoundingClientRect();
+    const contentBox = scroller.getBoundingClientRect();
+    const nextTop = scroller.scrollTop + targetBox.top - contentBox.top
+      - (contentBox.height - targetBox.height) / 2;
+    scroller.scrollTo({
+      top: Math.max(0, nextTop),
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
     });
   });
 
@@ -1659,6 +1661,7 @@ export function initPostComments() {
   if (!form || !textarea || !submitBtn || !postId || form.dataset.commentsBound) return;
   form.dataset.commentsBound = '1';
 
+  initPostCommentSheet({ onTarget: focusTargetCommentFromUrl });
   initEmoticonSettingsNavigation();
   bindCommentListEvents(postId);
   bindMainCommentFormExtras();

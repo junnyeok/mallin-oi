@@ -72,9 +72,9 @@ test('홈 New 상품 우선순위에서 BF-02는 텅 빈 거리 뒤에 배치된
   const homeHtml = await readFile('index.html', 'utf8');
   assert.match(
     homeHtml,
-    /<h2 class="home-section__title">🛍️ New 상품 품목<\/h2>/,
+    /<h2 class="home-section__title">\s*<img\b[^>]*src="\.\/images\/heading-icons\/shop\.webp"[^>]*>\s*<span>New 상품 품목<\/span>\s*<\/h2>/,
   );
-  assert.doesNotMatch(homeHtml, /🛍️ NEW 상품 품목/);
+  assert.doesNotMatch(homeHtml, /<span>NEW 상품 품목<\/span>/);
 });
 
 test('PC·모바일 PNG가 요청한 RGBA 크기와 종횡비를 유지한다', async () => {
