@@ -91,11 +91,11 @@ export function initServiceMenu() {
       backdrop.hidden = false;
     }
 
-    // Commit the offscreen position before starting the slide from a hidden panel.
-    panel.getBoundingClientRect();
-
     openFrame = requestAnimationFrame(() => {
       openFrame = null;
+      if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        panel.classList.add('is-opening');
+      }
       menu.classList.add('is-open');
       button.setAttribute('aria-expanded', 'true');
       button.setAttribute('aria-label', '전체서비스 닫기');
@@ -108,6 +108,16 @@ export function initServiceMenu() {
     if (openFrame !== null) cancelAnimationFrame(openFrame);
     openFrame = null;
     resetSwipeGesture();
+
+    if (panel.classList.contains('is-opening') && !immediate) {
+      // Close from the current position when the user dismisses the entering drawer.
+      panel.style.transform = window.getComputedStyle(panel).transform;
+      panel.classList.remove('is-opening');
+      panel.getBoundingClientRect();
+      panel.style.removeProperty('transform');
+    } else {
+      panel.classList.remove('is-opening');
+    }
 
     menu.classList.remove('is-open');
     button.setAttribute('aria-expanded', 'false');
@@ -159,6 +169,7 @@ export function initServiceMenu() {
       event.pointerType !== 'touch' ||
       !event.isPrimary ||
       !menu.classList.contains('is-open') ||
+      panel.classList.contains('is-opening') ||
       event.clientX < BROWSER_EDGE_GUARD_PX
     ) {
       return;
@@ -276,6 +287,11 @@ export function initServiceMenu() {
 
   button.addEventListener('click', toggleMenu);
 
+  panel.addEventListener('animationend', (event) => {
+    if (event.target === panel && event.animationName === 'service-menu-enter') {
+      panel.classList.remove('is-opening');
+    }
+  });
   panel.addEventListener('pointerdown', handleSwipePointerDown);
   panel.addEventListener('pointermove', handleSwipePointerMove, {
     passive: false,

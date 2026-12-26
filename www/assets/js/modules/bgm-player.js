@@ -1507,11 +1507,8 @@ function openPanel() {
   document.documentElement.classList.add('bgm-modal-open');
   positionBgmPanel();
   panel.showModal();
-  setFloatingPanelExpanded(panel, btn, true, {
-    offsetY: -42,
-    openDuration: 380,
-    openEasing: 'cubic-bezier(.3,.62,.32,1)',
-  });
+  // CSS animates the dialog and its backdrop together on their first visible frame.
+  setFloatingPanelExpanded(panel, btn, true, { animateOpening: false });
   panelOpen = true;
   $('bgmCloseBtn')?.focus({ preventScroll: true });
   const userId = authenticatedUserId;

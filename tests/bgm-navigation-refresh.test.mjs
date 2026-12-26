@@ -205,17 +205,22 @@ test('팝업 슬라이드 실행 중 상태는 즉시 바뀌고 중단된 지점
   assert.ok(!classes.size);
 });
 
-test('위에 위치한 버튼의 BGM 팝업은 아래로 펼쳐지고 위로 닫힌다', async () => {
-  const { panel, button, animations } = panelMotionHarness();
-  setFloatingPanelExpanded(panel, button, true, { offsetY: -42 });
-  assert.deepEqual(animations[0].frames, [
-    { transform: 'translateY(-42px)', opacity: 0 }, { transform: 'translateY(0)', opacity: 1 },
-  ]);
-  animations[0].finish();
-  await Promise.resolve();
+test('BGM은 패널과 배경이 CSS로 열리고, 중간에 닫으면 현재 위치에서 이어진다', async () => {
+  const css = await readFile('assets/css/components/nav.css', 'utf8');
+  assert.match(css, /\.bgm-panel\[open\]:not\(\[hidden\]\)\s*\{\s*animation: bgm-panel-enter 1200ms/);
+  assert.match(css, /\.bgm-panel\[open\]::backdrop\s*\{\s*animation: bgm-backdrop-enter 1200ms/);
+
+  const { panel, button, animations, sample } = panelMotionHarness();
+  setFloatingPanelExpanded(panel, button, true, { animateOpening: false });
+  assert.equal(panel.hidden, false);
+  assert.equal(panel.inert, false);
+  assert.equal(animations.length, 0);
+
+  sample({ transform: 'translateY(-82px)', opacity: '0.3' });
   setFloatingPanelExpanded(panel, button, false, { offsetY: -42 });
-  assert.deepEqual(animations[1].frames, [
-    { transform: 'translateY(0)', opacity: 1 }, { transform: 'translateY(-42px)', opacity: 0 },
+  assert.deepEqual(animations[0].frames, [
+    { transform: 'translateY(-82px)', opacity: '0.3' },
+    { transform: 'translateY(-42px)', opacity: 0 },
   ]);
   assert.equal(panel.hidden, true);
   assert.equal(panel.inert, true);

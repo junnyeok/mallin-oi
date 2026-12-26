@@ -259,6 +259,26 @@ html.bgm-modal-open body {
   touch-action: none;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .bgm-panel[open]:not([hidden]) {
+    animation: bgm-panel-enter 1200ms cubic-bezier(.33, .18, .67, .82) backwards;
+  }
+
+  .bgm-panel[open]::backdrop {
+    animation: bgm-backdrop-enter 1200ms linear backwards;
+  }
+}
+
+@keyframes bgm-panel-enter {
+  from { transform: translate3d(0, calc(-1 * clamp(120px, 24vh, 180px)), 0); opacity: 0; }
+  to { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+
+@keyframes bgm-backdrop-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 .bgm-panel__head {
   flex: none;
   display: grid;

@@ -6,6 +6,7 @@ const openFrame = { transform: 'translateY(0)', opacity: 1 };
 // animation is allowed to paint a hidden panel, and its controls stay inert.
 export function setFloatingPanelExpanded(panel, button, expanded, {
   offsetY = 42,
+  animateOpening = true,
   openDuration = 220,
   openEasing = 'cubic-bezier(.2,.75,.25,1)',
 } = {}) {
@@ -14,12 +15,12 @@ export function setFloatingPanelExpanded(panel, button, expanded, {
   if (panel.hidden === !expanded) return;
 
   const view = panel.ownerDocument?.defaultView;
-  const canAnimate = typeof panel.animate === 'function' && view &&
+  const canAnimate = (!expanded || animateOpening) && typeof panel.animate === 'function' && view &&
     !view.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const previous = activeMotions.get(panel);
   const closedFrame = { transform: `translateY(${offsetY}px)`, opacity: 0 };
   let from = expanded ? closedFrame : openFrame;
-  if (previous && canAnimate) {
+  if (canAnimate && (previous || !expanded)) {
     const style = view.getComputedStyle(panel);
     from = { transform: style.transform, opacity: style.opacity };
   }

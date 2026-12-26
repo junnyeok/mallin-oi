@@ -98,12 +98,9 @@
 ========================= */
 
 .service-menu {
+  --service-menu-enter-duration: 1200ms;
+  --service-menu-enter-easing: cubic-bezier(.33, .18, .67, .82);
   position: relative;
-}
-
-.service-menu.is-open {
-  --service-menu-slide-duration: 1200ms;
-  --service-menu-slide-easing: cubic-bezier(.33, .18, .67, .82);
 }
 
 .service-menu-btn {
@@ -169,7 +166,6 @@
   pointer-events: none;
   touch-action: none;
   z-index: 1490;
-  transition: opacity var(--service-menu-slide-duration, 220ms) ease;
 }
 
 .service-menu__panel {
@@ -201,8 +197,7 @@
   transform: translate3d(100%, 0, 0);
   pointer-events: none;
 
-  transition: transform var(--service-menu-slide-duration, 220ms)
-    var(--service-menu-slide-easing, ease);
+  transition: transform 220ms ease;
 }
 
 .service-menu__panel.is-swipe-dragging {
@@ -214,9 +209,26 @@
   pointer-events: auto;
 }
 
+/* Start from the right edge even when WebKit paints the newly shown drawer and its open state together. */
+.service-menu__panel.is-opening {
+  animation: service-menu-enter var(--service-menu-enter-duration) var(--service-menu-enter-easing) backwards;
+  transition: none;
+}
+
+@keyframes service-menu-enter {
+  from { transform: translate3d(100%, 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+
 .service-menu.is-open .service-menu__backdrop {
   opacity: 1;
   pointer-events: auto;
+  animation: service-menu-backdrop-enter var(--service-menu-enter-duration) linear backwards;
+}
+
+@keyframes service-menu-backdrop-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .service-menu__head {
@@ -455,8 +467,12 @@ body.service-menu-open {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .service-menu__backdrop,
   .service-menu__panel {
     transition: none;
+  }
+
+  .service-menu__panel.is-opening,
+  .service-menu.is-open .service-menu__backdrop {
+    animation: none;
   }
 }

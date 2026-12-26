@@ -47,6 +47,7 @@ function createHarness() {
   const window = new EventTarget();
   window.scrollX = 0;
   window.scrollY = 420;
+  window.getComputedStyle = () => ({ transform: 'translate3d(124px, 0, 0)' });
   window.scrollCalls = [];
   window.scrollTo = options => {
     window.scrollCalls.push(options);
@@ -88,7 +89,7 @@ function createHarness() {
   });
   return {
     window, document, elements, menu, panel, button, fire, pointer, touch,
-    open() { fire(button, 'click'); flush(frames); },
+    open() { fire(button, 'click'); flush(frames); fire(panel, 'animationend', { animationName: 'service-menu-enter' }); },
     frames: () => flush(frames), timers: () => flush(timers),
     advance(ms) { now += ms; },
     isOpen: () => menu.classList.contains('is-open'),
@@ -96,18 +97,26 @@ function createHarness() {
   };
 }
 
-test('슬라이드를 시작하기 전에 패널의 열리기 전 위치를 확정한다', () => {
+test('열리는 패널은 키프레임을 시작하고 열기 도중에도 현재 위치에서 닫힌다', () => {
   const h = createHarness();
-  const measuredStates = [];
+  h.fire(h.button, 'click');
+  h.frames();
+  assert.equal(h.isOpen(), true);
+  assert.equal(h.panel.classList.contains('is-opening'), true);
+  h.pointer('down', 100);
+  h.pointer('move', 150);
+  assert.equal(h.panel.hasPointerCapture(1), false);
+
+  let positionAtClose;
   h.panel.getBoundingClientRect = () => {
-    measuredStates.push({ hidden: h.panel.hidden, open: h.isOpen() });
+    positionAtClose = h.panel.style.transform;
     return { width: 346 };
   };
-
-  h.open();
-
-  assert.deepEqual(measuredStates, [{ hidden: false, open: false }]);
-  assert.equal(h.isOpen(), true);
+  h.fire(h.elements.serviceMenuCloseBtn, 'click');
+  assert.equal(positionAtClose, 'translate3d(124px, 0, 0)');
+  assert.equal(h.panel.classList.contains('is-opening'), false);
+  h.timers();
+  assert.equal(h.isLocked(), false);
 });
 
 test('열 때 배경 위치를 저장하고 닫는 전환이 끝난 뒤 같은 위치로 복귀한다', () => {
@@ -282,6 +291,8 @@ test('루트/www가 일치하고 배경 고정·메뉴 내부 세로 스크롤·
   assert.match(css, /body\.service-menu-open\s*\{[^}]*position: fixed;[^}]*top: var\(--service-menu-scroll-y, 0px\);/);
   assert.match(css, /html\.service-menu-scroll-locked\s*\{[^}]*overscroll-behavior: none;/);
   assert.match(css, /\.service-menu__panel\s*\{[^}]*overflow-y: auto;[^}]*overscroll-behavior: contain;[^}]*touch-action: pan-y pinch-zoom;/);
+  assert.match(css, /@keyframes service-menu-enter\s*\{\s*from\s*\{\s*transform: translate3d\(100%, 0, 0\)/);
+  assert.match(css, /--service-menu-enter-duration: 1200ms;/);
   assert.match(css, /\.service-menu__backdrop\s*\{[^}]*touch-action: none;/);
   assert.match(css, /prefers-reduced-motion: reduce[\s\S]*\.service-menu__panel\s*\{\s*transition: none;/);
 });
