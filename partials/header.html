@@ -245,6 +245,7 @@
           id="serviceMenuBtn"
           type="button"
           aria-label="전체서비스 열기"
+          aria-haspopup="dialog"
           aria-expanded="false"
           aria-controls="serviceMenuPanel"
         >
@@ -272,6 +273,13 @@
           hidden
         >
           <div class="service-menu__head">
+            <img
+              class="service-menu__mascot"
+              data-src="__BASE__images/logo-home.png"
+              width="36"
+              height="44"
+              alt=""
+            />
             <h2 class="service-menu__title" id="serviceMenuTitle">
               전체서비스
             </h2>
@@ -336,7 +344,7 @@
             </a>
           </div>
           <h3 class="service-menu__group-title">내 공간</h3>
-          <div class="service-menu__list">
+          <div class="service-menu__list service-menu__list--personal">
             <a
               class="service-menu__link write-btn write-btn--profile"
               data-profile-btn
@@ -379,7 +387,7 @@
             </a>
           </div>
           <h3 class="service-menu__group-title">아이템과 앱</h3>
-          <div class="service-menu__list">
+          <div class="service-menu__list service-menu__list--items">
             <a
               class="service-menu__link write-btn"
               href="__BASE__store.html"
