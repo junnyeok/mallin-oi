@@ -20,13 +20,32 @@ function replaceLocation(url) {
   window.history.replaceState(window.history.state, '', url);
 }
 
-export function initPostCommentSheet({ onTarget } = {}) {
+export function syncPostCommentCounts(count, isLocked = false) {
+  const value = isLocked ? '비공개' : String(Number(count || 0));
+  for (const id of ['postCommentMeta', 'postCommentActionCount']) {
+    const badge = document.getElementById(id);
+    if (badge) badge.textContent = value;
+  }
+}
+
+export function updatePostCommentViewport(dialog) {
+  const viewport = window.visualViewport;
+  if (!viewport || !dialog?.open) return;
+
+  const bottomOffset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+  dialog.style.setProperty('--post-comments-viewport-height', `${viewport.height}px`);
+  dialog.style.setProperty('--post-comments-bottom-offset', `${bottomOffset}px`);
+}
+
+export function initPostCommentSheet({ onTarget, composerDialog, onBeforeClose } = {}) {
   const sheet = document.getElementById('postCommentsSection');
-  const trigger = document.getElementById('postCommentsLink');
+  const triggers = ['postCommentsLink', 'postCommentsActionBtn']
+    .map((id) => document.getElementById(id))
+    .filter(Boolean);
   const closeBtn = document.getElementById('postCommentsCloseBtn');
   const title = document.getElementById('postCommentsTitle');
   const header = sheet?.querySelector('.post-comments__head');
-  if (!sheet || !trigger || !closeBtn || !title || !header) return;
+  if (!sheet || !triggers.length || !closeBtn || !title || !header) return;
 
   const listeners = new AbortController();
   const { signal } = listeners;
@@ -34,6 +53,7 @@ export function initPostCommentSheet({ onTarget } = {}) {
   const root = document.documentElement;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let previousHash = '';
+  let openingTrigger = null;
   let closing = false;
   let closeTimer = null;
   let returnTimer = null;
@@ -42,11 +62,8 @@ export function initPostCommentSheet({ onTarget } = {}) {
   let drag = null;
 
   function syncViewport() {
-    if (!viewport || !sheet.open) return;
-
-    const bottomOffset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
-    sheet.style.setProperty('--post-comments-viewport-height', `${viewport.height}px`);
-    sheet.style.setProperty('--post-comments-bottom-offset', `${bottomOffset}px`);
+    updatePostCommentViewport(sheet);
+    updatePostCommentViewport(composerDialog);
   }
 
   function markOpenAddress() {
@@ -67,9 +84,16 @@ export function initPostCommentSheet({ onTarget } = {}) {
     replaceLocation(url);
   }
 
-  function open() {
+  function setExpanded(expanded) {
+    for (const trigger of triggers) {
+      trigger.setAttribute('aria-expanded', String(expanded));
+    }
+  }
+
+  function open(trigger = triggers[0]) {
     if (sheet.open) return;
 
+    openingTrigger = trigger;
     markOpenAddress();
     root.classList.add('post-comments-modal-open');
     if (!reducedMotion.matches) {
@@ -78,7 +102,7 @@ export function initPostCommentSheet({ onTarget } = {}) {
     }
     sheet.showModal();
     syncViewport();
-    trigger.setAttribute('aria-expanded', 'true');
+    setExpanded(true);
     title.focus({ preventScroll: true });
   }
 
@@ -116,14 +140,16 @@ export function initPostCommentSheet({ onTarget } = {}) {
     finishOpening();
     finishReturn();
     sheet.classList.remove('is-closing');
+    onBeforeClose?.();
     if (sheet.open) sheet.close();
     root.classList.remove('post-comments-modal-open');
     sheet.style.removeProperty('--post-comments-viewport-height');
     sheet.style.removeProperty('--post-comments-bottom-offset');
-    trigger.setAttribute('aria-expanded', 'false');
+    setExpanded(false);
 
     if (clearAddress) clearOpenAddress();
-    if (restoreFocus && trigger.isConnected) trigger.focus({ preventScroll: true });
+    if (restoreFocus && openingTrigger?.isConnected) openingTrigger.focus({ preventScroll: true });
+    openingTrigger = null;
   }
 
   function close() {
@@ -218,7 +244,9 @@ export function initPostCommentSheet({ onTarget } = {}) {
       || event.clientY < rect.top || event.clientY > rect.bottom;
   }
 
-  trigger.addEventListener('click', open, { signal });
+  for (const trigger of triggers) {
+    trigger.addEventListener('click', () => open(trigger), { signal });
+  }
   closeBtn.addEventListener('click', close, { signal });
   sheet.addEventListener('cancel', (event) => {
     event.preventDefault();

@@ -528,6 +528,12 @@
 ./assets/images/calendar/logo-event.png
 ./assets/images/calendar/logo-study.png
 ./assets/images/calendar/logo-work.png
+./assets/images/notification-icons/announcement.svg
+./assets/images/notification-icons/comment.svg
+./assets/images/notification-icons/idea.svg
+./assets/images/notification-icons/like.svg
+./assets/images/notification-icons/product.svg
+./assets/images/notification-icons/reply.svg
 ./assets/images/post-stats/comments.svg
 ./assets/images/post-stats/reactions.svg
 ./assets/images/post-stats/views.svg
@@ -1790,6 +1796,12 @@
 ./www/assets/images/calendar/logo-event.png
 ./www/assets/images/calendar/logo-study.png
 ./www/assets/images/calendar/logo-work.png
+./www/assets/images/notification-icons/announcement.svg
+./www/assets/images/notification-icons/comment.svg
+./www/assets/images/notification-icons/idea.svg
+./www/assets/images/notification-icons/like.svg
+./www/assets/images/notification-icons/product.svg
+./www/assets/images/notification-icons/reply.svg
 ./www/assets/images/post-stats/comments.svg
 ./www/assets/images/post-stats/reactions.svg
 ./www/assets/images/post-stats/views.svg

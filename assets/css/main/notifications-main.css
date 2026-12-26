@@ -118,9 +118,13 @@
   height: 30px;
   border-radius: 50%;
   background: #f0f4e7;
-  color: var(--color-text);
-  font-size: var(--text-body);
-  line-height: 1;
+}
+
+.notifications-list__icon img {
+  display: block;
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
 }
 
 .notifications-list__content {

@@ -133,12 +133,7 @@
   Secret Post
 ========================= */
 
-.write-private {
-  display: grid;
-  gap: 10px;
-}
-
-.write-private__pw {
+.write-private__pw:not([hidden]) {
   display: grid;
   gap: 8px;
 }
@@ -151,7 +146,7 @@
   Attachments
 ========================= */
 
-.write-attach-box {
+.write-attach-box:not([hidden]) {
   display: flex;
   flex-direction: column;
   gap: var(--space-16);
@@ -164,7 +159,16 @@
 }
 
 .write-hidden-file {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.write-upload-tile:has(+ .write-hidden-file:focus-visible) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .write-upload-tile {
@@ -225,6 +229,10 @@
   font-weight: 700;
   line-height: 1.55;
   white-space: pre-line;
+}
+
+.write-attach-notice:empty {
+  display: none;
 }
 
 .write-attach-notice.is-error,
@@ -314,6 +322,21 @@
 
   .write-upload-grid {
     grid-template-columns: 1fr;
+    gap: var(--space-8);
+  }
+
+  .write-upload-tile {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    align-items: center;
+    gap: 2px var(--space-8);
+    min-height: 0;
+    padding: var(--space-8) var(--space-12);
+  }
+
+  .write-upload-tile__icon {
+    grid-row: span 2;
+    font-size: 20px;
   }
 
   .write-link-row {
@@ -531,6 +554,15 @@
   min-width: 0;
 }
 
+.write-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding-inline: 2px;
+}
+
+.write-attach-toggle,
+.write-private-toggle,
 .write-emoticon-toggle,
 .write-emoticon-close,
 .write-emoticon-panel .emoticon-setting-link {
@@ -545,18 +577,40 @@
   cursor: pointer;
 }
 
+.write-attach-toggle__icon {
+  width: 26px;
+  height: 26px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m11 17.4 8.2-8.2a2.6 2.6 0 0 1 3.7 3.7l-9.9 10a4.6 4.6 0 0 1-6.5-6.5l10-10' stroke='%233d5827' stroke-width='4.8'/%3E%3Cpath d='m11 17.4 8.2-8.2a2.6 2.6 0 0 1 3.7 3.7l-9.9 10a4.6 4.6 0 0 1-6.5-6.5l10-10' stroke='%23bce076' stroke-width='2'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.write-private-toggle {
+  position: relative;
+  color: #456435;
+}
+
+.write-private-toggle__icon {
+  width: 23px;
+  height: 23px;
+  background: currentColor;
+  --private-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='10.5' width='14' height='10' rx='2.5'/%3E%3Cpath d='M8.5 10.5V7a3.5 3.5 0 0 1 7 0v3.5m-3.5 4v2'/%3E%3C/svg%3E");
+  -webkit-mask: var(--private-icon) center / contain no-repeat;
+  mask: var(--private-icon) center / contain no-repeat;
+}
+
+.write-private-toggle:has(:checked)::after {
+  content: '';
+  position: absolute;
+  inset: auto 1px 1px auto;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--color-surface);
+  border-radius: 50%;
+  background: #456435 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 8 2.3 2.3 4.7-4.7'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
 .write-emoticon-toggle {
-  display: inline-flex;
   align-self: flex-end;
-  align-items: center;
-  gap: 6px;
-  width: auto;
-  min-height: 44px;
-  padding: 3px 14px 3px 7px;
-  border-radius: 999px;
-  color: var(--color-text);
-  font: inherit;
-  font-weight: 700;
+  margin-inline-start: auto;
 }
 
 .write-emoticon-toggle img,
@@ -568,11 +622,20 @@
   border-radius: 50%;
 }
 
+.write-private-toggle:has(:disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .write-emoticon-toggle:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
 
+.write-attach-toggle[aria-expanded="true"],
+.write-attach-toggle:hover,
+.write-private-toggle:hover,
+.write-private-toggle:has(:checked),
 .write-emoticon-toggle[aria-expanded="true"],
 .write-emoticon-toggle:hover,
 .write-emoticon-close:hover,
@@ -581,6 +644,8 @@
   background: var(--color-primary-sub);
 }
 
+.write-attach-toggle:focus-visible,
+.write-private-toggle:has(:focus-visible),
 .write-emoticon-toggle:focus-visible,
 .write-emoticon-close:focus-visible,
 .write-emoticon-panel .emoticon-setting-link:focus-visible {

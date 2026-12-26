@@ -2166,6 +2166,8 @@ function validateAttachment(file, type) {
 }
 
 function bindAttachmentInputs(note) {
+  const attachToggle = $('#writeAttachToggle');
+  const attachPanel = $('#writeAttachPanel');
   const imageInput = $('#writeImage');
   const videoInput = $('#writeVideo');
   const fileInput = $('#writeFile');
@@ -2173,6 +2175,33 @@ function bindAttachmentInputs(note) {
   const videoLinkAddBtn = $('#writeVideoLinkAddBtn');
   const editor = getBodyEditor();
   const uploadTiles = document.querySelectorAll('.write-upload-tile');
+
+  function setAttachPanelOpen(open) {
+    if (!attachToggle || !attachPanel) return;
+    attachPanel.hidden = !open;
+    attachToggle.setAttribute('aria-expanded', String(open));
+  }
+
+  if (attachToggle && attachPanel) {
+    attachToggle.addEventListener('pointerdown', saveCurrentSelectionRange);
+    attachToggle.addEventListener('mousedown', saveCurrentSelectionRange);
+    attachToggle.addEventListener('click', () => {
+      const open = attachPanel.hidden;
+      if (open && editor?.contains(document.activeElement)) editor.blur();
+      setAttachPanelOpen(open);
+    });
+
+    function closeOnEscape(event) {
+      if (event.key !== 'Escape' || attachPanel.hidden) return;
+      event.preventDefault();
+      setAttachPanelOpen(false);
+      attachToggle.focus({ preventScroll: true });
+    }
+
+    attachToggle.addEventListener('keydown', closeOnEscape);
+    attachPanel.addEventListener('keydown', closeOnEscape);
+    $('#writeEmoticonToggle')?.addEventListener('click', () => setAttachPanelOpen(false));
+  }
 
   const handleSelectedFiles = async (files, type, input) => {
     const selected = Array.from(files || []);
@@ -2222,6 +2251,7 @@ function bindAttachmentInputs(note) {
           ? 'warning'
           : 'success';
       syncAttachNoticeToNote(messages.join('\n'), state, note);
+      if (state === 'success') setAttachPanelOpen(false);
     }
   };
 
@@ -2262,6 +2292,7 @@ function bindAttachmentInputs(note) {
       syncAttachNoticeToNote('동영상 링크를 본문에 넣었어.', 'success', note);
       if (videoLinkInput) videoLinkInput.value = '';
       saveCurrentSelectionRange();
+      setAttachPanelOpen(false);
     });
   }
 
@@ -2713,6 +2744,7 @@ function syncPrivatePasswordUi(isEdit = false) {
 
   const visible = !!isPrivateEl.checked;
   row.hidden = !visible;
+  input.disabled = !visible;
 
   if (!visible) {
     input.value = '';

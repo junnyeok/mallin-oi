@@ -1,8 +1,8 @@
 import { initEmoticonSettingsNavigation } from './emoticon-inventory-return.js';
-import { getPostCommentTargetId, initPostCommentSheet } from './post-comment-sheet.js';
 import { supabase } from './supabase-client.js';
 import { getBlockedMemberIds, mountCommunityActions } from './community-safety.js';
 import {
+  getAuthStatus,
   getCurrentUser,
   getDisplayName,
   loginHref,
@@ -28,11 +28,13 @@ const [
     switchEmoticonPickerPack,
     createInlineEmoticonNode,
   },
+  { getPostCommentTargetId, initPostCommentSheet, syncPostCommentCounts, updatePostCommentViewport },
 ] = await Promise.all([
   import(`./store-data.js?v=${MODULE_VERSION}`),
   import(`./character-effects.js?v=${MODULE_VERSION}`),
   import(`./equipment-events.js?v=${MODULE_VERSION}`),
   import(`./emoticons.js?v=${MODULE_VERSION}`),
+  import(`./post-comment-sheet.js?v=${MODULE_VERSION}`),
 ]);
 
 const DEFAULT_PROFILE_IMAGE = './images/logo-home.png';
@@ -282,7 +284,6 @@ function getCommentFieldEl(textarea) {
 
   return (
     textarea.closest('.comment-form__field') ||
-    textarea.closest('.comment-reply-form__field') ||
     textarea.closest('.comment-edit-form')
   );
 }
@@ -468,12 +469,6 @@ function toBoolean(value) {
   return text === 'true' || text === 't' || text === '1';
 }
 
-function syncTopCommentMeta(count, isLocked = false) {
-  const topMetaEl = $('postCommentMeta');
-  if (!topMetaEl) return;
-  topMetaEl.textContent = isLocked ? '비공개' : String(Number(count || 0));
-}
-
 async function getMyRole() {
   const { data, error } = await supabase.rpc('get_my_role');
 
@@ -518,6 +513,21 @@ function renderDeleteButton(commentId, isMine) {
     data-action="delete" data-comment-id="${commentId}" data-is-mine="${!!isMine}">삭제</button>`;
 }
 
+function renderCommentTools(commentId, { isMine, canEdit = false }) {
+  const editButton = canEdit
+    ? `<button type="button" class="comment-action-btn"
+        data-action="edit" data-comment-id="${commentId}">수정</button>`
+    : '';
+  const deleteButton = isMine ? renderDeleteButton(commentId, true) : '';
+
+  return `
+    <div class="comment-item__tools">
+      <div class="comment-item__actions" data-comment-moderation>${editButton}${deleteButton}</div>
+      <div class="community-safety__actions comment-item__safety" data-comment-safety></div>
+    </div>
+  `;
+}
+
 function renderReplyItem(reply, currentUserId = '') {
   const isMine =
     currentUserId &&
@@ -525,29 +535,16 @@ function renderReplyItem(reply, currentUserId = '') {
     String(currentUserId) === String(reply.author_id);
 
   return `
-<article
-  class="comment-reply-item"
-  id="comment-${reply.id}"
-  data-comment-id="${reply.id}"
->      <div class="comment-reply-item__head">
+    <article class="comment-reply-item" id="comment-${reply.id}" data-comment-id="${reply.id}">
+      <div class="comment-reply-item__head">
         <div class="comment-reply-item__meta">
           ${renderAuthorProfileLink(reply.author_id, reply.author_nickname, 'comment-reply-item__author')}
-          <div class="comment-meta-inline">
-            ${renderDateMeta(reply.created_at, reply.updated_at)}
-          </div>
-        </div>
-
-        <div class="comment-item__tools">
-          <div class="community-safety__actions comment-item__safety" data-comment-safety></div>
-          ${
-            isMine
-              ? `
-            <div class="comment-item__actions">
-              ${renderDeleteButton(reply.id, true)}
+          ${renderCommentTools(reply.id, { isMine })}
+          <div class="comment-item__date-row">
+            <div class="comment-meta-inline">
+              ${renderDateMeta(reply.created_at, reply.updated_at)}
             </div>
-          `
-              : ''
-          }
+          </div>
         </div>
       </div>
 
@@ -568,47 +565,19 @@ function renderCommentItem(comment, replies = [], currentUserId = '') {
   const replyCount = replies.length;
 
   return `
-<article
-  class="comment-item"
-  id="comment-${comment.id}"
-  data-comment-id="${comment.id}"
->      <div class="comment-item__head">
+    <article class="comment-item" id="comment-${comment.id}" data-comment-id="${comment.id}">
+      <div class="comment-item__head">
         <div class="comment-item__meta">
           ${renderAuthorProfileLink(comment.author_id, comment.author_nickname, 'comment-item__author')}
-          <div class="comment-meta-inline">
-            ${renderDateMeta(comment.created_at, comment.updated_at)}
-          </div>
-        </div>
-
-        <div class="comment-item__tools">
-          <div class="community-safety__actions comment-item__safety" data-comment-safety></div>
-            <div class="comment-item__actions">
-                <button
-                  type="button"
-                  class="comment-action-btn"
-                  data-action="reply"
-                  data-comment-id="${comment.id}"
-                >
-                  답글
-                </button>
-
-              ${
-                canEdit
-                  ? `
-                <button
-                  type="button"
-                  class="comment-action-btn"
-                  data-action="edit"
-                  data-comment-id="${comment.id}"
-                >
-                  수정
-                </button>
-              `
-                  : ''
-              }
-
-              ${isMine ? renderDeleteButton(comment.id, true) : ''}
+          ${renderCommentTools(comment.id, { isMine, canEdit })}
+          <div class="comment-item__date-row">
+            <div class="comment-meta-inline">
+              ${renderDateMeta(comment.created_at, comment.updated_at)}
             </div>
+            <button type="button" class="comment-action-btn"
+              data-action="reply" data-comment-id="${comment.id}"
+              aria-haspopup="dialog" aria-controls="postCommentComposer" aria-expanded="false">답글 쓰기</button>
+          </div>
         </div>
       </div>
 
@@ -673,65 +642,6 @@ function renderCommentItem(comment, replies = [], currentUserId = '') {
                 : ''
             }
 
-      <form
-        class="comment-reply-form"
-        data-role="reply-form"
-        data-parent-id="${comment.id}"
-        hidden
-      >
-        <label class="comment-reply-form__field">
-          <span class="comment-reply-form__label">답글</span>
-          <textarea
-            class="comment-reply-form__textarea"
-            data-role="reply-textarea"
-            rows="3"
-            maxlength="500"
-            placeholder="답글을 입력해줘. (최대 500자)"
-          ></textarea>
-        </label>
-
-                <div class="comment-reply-form__tools emoticon-picker-box">
-          <div class="emoticon-tool-actions">
-            <button
-              type="button"
-              class="comment-emoticon-toggle"
-              data-action="toggle-emoticon"
-                      aria-label="이모티콘 열기" aria-expanded="false"
-            >
-              <img src="./images/good.webp" alt="" />
-            </button>
-          </div>
-
-          <div
-            class="emoticon-picker"
-            data-role="emoticon-panel"
-            hidden
-          >
-          </div>
-        </div>
-
-        <div class="comment-reply-form__bottom">
-          <p class="comment-reply-form__msg" data-role="reply-msg"></p>
-          <div class="comment-reply-form__actions">
-            <button
-              type="button"
-              class="comment-action-btn"
-              data-action="cancel-reply"
-              data-comment-id="${comment.id}"
-            >
-              취소
-            </button>
-            <button
-              type="submit"
-              class="comment-action-btn is-primary"
-              data-role="reply-submit"
-            >
-              등록
-            </button>
-          </div>
-        </div>
-      </form>
-
       ${
         replyCount > 0
           ? `
@@ -794,9 +704,9 @@ function setCommentFormDisabled(disabled, hintText = '') {
 
   setCommentInputDisabled(textarea, !!disabled);
 
-  if (submitBtn) {
-    submitBtn.disabled = !!disabled;
-  }
+  if (submitBtn) submitBtn.disabled = !!disabled;
+  const writeBtn = $('postCommentWriteBtn');
+  if (writeBtn) writeBtn.disabled = !!disabled;
 }
 
 function renderLockedCommentState(unavailable = false) {
@@ -805,7 +715,7 @@ function renderLockedCommentState(unavailable = false) {
   const countEl = $('commentCount');
 
   if (countEl) countEl.textContent = '0';
-  syncTopCommentMeta(0, !unavailable);
+  syncPostCommentCounts(0, !unavailable);
 
   if (listEl) {
     listEl.innerHTML = unavailable
@@ -854,7 +764,7 @@ async function renderComments(postId, secretPassword = null, { focusTarget = tru
     const nextCount = comments.length;
 
     countEl.textContent = String(nextCount);
-    syncTopCommentMeta(nextCount, false);
+    syncPostCommentCounts(nextCount);
 
     if (!comments.length) {
       listEl.innerHTML = `<div class="comment-empty">아직 댓글이 없어. 첫 댓글을 남겨봐.</div>`;
@@ -924,12 +834,7 @@ async function renderComments(postId, secretPassword = null, { focusTarget = tru
         if (!isCurrent() || !role.isAdmin) return;
         for (const { container, comment } of displayedComments) {
           if (String(comment.author_id) === String(currentUserId)) continue;
-          let actions = container.nextElementSibling;
-          if (!actions) {
-            actions = document.createElement('div');
-            actions.className = 'comment-item__actions';
-            container.after(actions);
-          }
+          const actions = container.parentElement.querySelector('[data-comment-moderation]');
           actions.insertAdjacentHTML('beforeend', renderDeleteButton(comment.id, false));
         }
       }).catch((error) => console.error('[post-comments] get role failed:', error));
@@ -938,7 +843,7 @@ async function renderComments(postId, secretPassword = null, { focusTarget = tru
     if (!isCurrent()) return;
     console.error('[post-comments] render failed:', error);
     countEl.textContent = '0';
-    syncTopCommentMeta(0, false);
+    syncPostCommentCounts(0);
     listEl.innerHTML = `<div class="comment-empty">댓글을 불러오지 못했어.</div>`;
   }
 }
@@ -956,6 +861,8 @@ async function syncCommentFormUser() {
 
   setCommentInputDisabled(textarea, !user);
   submitBtn.disabled = false;
+  const writeBtn = $('postCommentWriteBtn');
+  if (writeBtn) writeBtn.disabled = false;
 
   if (user) {
     userBox.textContent = `작성자: ${getDisplayName(user)}`;
@@ -1012,66 +919,6 @@ function setEditMessage(commentId, text, type = '') {
   msg.className = type
     ? `comment-edit-form__msg ${type}`
     : 'comment-edit-form__msg';
-}
-
-function closeAllReplyForms() {
-  const forms = document.querySelectorAll('[data-role="reply-form"]:not([hidden])');
-  forms.forEach((form) => {
-    form.hidden = true;
-
-    const textarea = form.querySelector('[data-role="reply-textarea"]');
-    const msg = form.querySelector('[data-role="reply-msg"]');
-
-    if (textarea) clearCommentEditor(textarea);
-    if (msg) {
-      msg.textContent = '';
-      msg.className = 'comment-reply-form__msg';
-    }
-  });
-}
-
-function toggleReplyForm(commentId, shouldOpen = true) {
-  const item = document.querySelector(
-    `.comment-item[data-comment-id="${commentId}"]`,
-  );
-  if (!item) return;
-
-  const form = item.querySelector('[data-role="reply-form"]');
-  if (!form) return;
-
-  if (!shouldOpen) {
-    form.hidden = true;
-
-    const textarea = form.querySelector('[data-role="reply-textarea"]');
-    const msg = form.querySelector('[data-role="reply-msg"]');
-
-    if (textarea) clearCommentEditor(textarea);
-    if (msg) {
-      msg.textContent = '';
-      msg.className = 'comment-reply-form__msg';
-    }
-    return;
-  }
-
-  const wasHidden = form.hidden;
-  closeAllReplyForms();
-  form.hidden = !wasHidden ? true : false;
-
-  if (!form.hidden) {
-    const textarea = form.querySelector('[data-role="reply-textarea"]');
-    if (textarea) focusEditorForTextarea(textarea);
-  }
-}
-
-function setReplyFormMessage(formEl, text, type = '') {
-  if (!formEl) return;
-  const msg = formEl.querySelector('[data-role="reply-msg"]');
-  if (!msg) return;
-
-  msg.textContent = text;
-  msg.className = type
-    ? `comment-reply-form__msg ${type}`
-    : 'comment-reply-form__msg';
 }
 
 function renderCommentEmoticonPicker(emoticons, options) {
@@ -1147,9 +994,6 @@ function toggleEmoticonPanel(button) {
   panel.hidden = !nextOpen;
   button.setAttribute('aria-expanded', String(nextOpen));
   button.setAttribute('aria-label', nextOpen ? '이모티콘 닫기' : '이모티콘 열기');
-  if (nextOpen && panel.id === 'commentEmoticonPanel') {
-    panel.scrollIntoView({ block: 'nearest' });
-  }
 }
 
 function insertEmoticonToForm(formEl, emoticonCode) {
@@ -1248,12 +1092,15 @@ function bindMainCommentFormExtras() {
 }
 
 function focusTargetCommentFromUrl() {
-  const commentId = getPostCommentTargetId();
+  focusDisplayedComment(getPostCommentTargetId());
+}
+
+function focusDisplayedComment(commentId) {
   const sheet = $('postCommentsSection');
   const scroller = $('postCommentsContent');
   if (!commentId || !sheet?.open || !scroller) return;
 
-  const targetEl = document.querySelector(`[data-comment-id="${commentId}"]`);
+  const targetEl = document.getElementById(`comment-${commentId}`);
   if (!targetEl) return;
 
   const hiddenReplyWrap = targetEl.closest(
@@ -1316,179 +1163,191 @@ function toggleReplyThread(commentId) {
   toggleBtn.textContent = getThreadToggleLabel(replyCount, nextOpen);
 }
 
-function handleCreateComment(postId) {
-  const form = $('commentForm');
-  const textarea = $('commentBody');
-  const submitBtn = $('commentSubmitBtn');
+function bindCommentComposer(postId, form, textarea, submitBtn, dialog, writeBtn) {
+  const context = $('commentReplyContext');
+  const recipient = $('commentReplyRecipient');
+  const title = $('postCommentComposerTitle');
+  const closeBtn = $('postCommentComposerCloseBtn');
+  const sheet = $('postCommentsSection');
+  const writeStatus = $('postCommentWriteStatus');
+  const label = $('commentBodyLabel');
+  const editor = ensureCommentRichEditor(textarea);
+  const commentPlaceholder = textarea.placeholder;
+  const drafts = new Map();
+  let parentId = null;
+  let opener = null;
+  let submitting = false;
 
-  if (!form || !textarea || !submitBtn) return;
+  editor.setAttribute('aria-labelledby', label.id);
 
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-
-    if (isPrivatePostLocked) {
-      setFormMessage('비밀번호를 먼저 입력해줘.', 'is-error');
-      return;
+  function setReplyTarget(nextId, author = '') {
+    if (nextId !== parentId) {
+      if (textarea.value) drafts.set(parentId, textarea.value);
+      else drafts.delete(parentId);
+      parentId = nextId;
+      textarea.value = drafts.get(parentId) || '';
+      syncTextareaToEditor(textarea, editor);
     }
 
-    const user = await getCurrentUser();
+    const replying = parentId !== null;
+    context.hidden = !replying;
+    recipient.textContent = replying ? `${author} 님에게 답글 작성 중` : '';
+    label.textContent = replying ? '답글' : '댓글';
+    title.textContent = replying ? '답글 쓰기' : '댓글 쓰기';
+    editor.dataset.placeholder = replying
+      ? '답글을 입력해줘. (최대 500자)'
+      : commentPlaceholder;
+    if (replying) editor.setAttribute('aria-describedby', recipient.id);
+    else editor.removeAttribute('aria-describedby');
+    setFormMessage('');
+  }
 
-    if (!user) {
+  function closeComposer({ restoreFocus = true } = {}) {
+    if (!dialog.open) return;
+    closeAllEmoticonPanels();
+    dialog.close();
+    dialog.style.removeProperty('--post-comments-viewport-height');
+    dialog.style.removeProperty('--post-comments-bottom-offset');
+    opener?.setAttribute('aria-expanded', 'false');
+    if (restoreFocus && sheet.open) {
+      const trigger = opener?.isConnected ? opener : writeBtn;
+      trigger.focus({ preventScroll: true });
+    }
+    opener = null;
+  }
+
+  async function openComposer(trigger, id = null, author = '') {
+    if (submitting || isPrivatePostLocked || dialog.open) return;
+    const userIsAuthenticated = getAuthStatus() === 'authenticated' || !!(await getCurrentUser());
+    if (!trigger.isConnected || !sheet.open || isPrivatePostLocked || dialog.open) return;
+    if (!userIsAuthenticated) {
       saveRedirect();
       window.location.href = loginHref();
       return;
     }
 
-    const body = textarea.value.trim();
+    opener = trigger;
+    if (writeStatus) writeStatus.textContent = '';
+    setReplyTarget(id, author);
+    dialog.showModal();
+    updatePostCommentViewport(dialog);
+    trigger.setAttribute('aria-expanded', 'true');
+    focusEditorForTextarea(textarea);
+  }
 
-    if (!body) {
-      setFormMessage('댓글 내용을 입력해줘.', 'is-error');
-      textarea.focus();
-      return;
-    }
+  writeBtn.addEventListener('click', () => openComposer(writeBtn));
+  closeBtn.addEventListener('click', () => closeComposer());
+  dialog.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    closeComposer();
+  });
 
-    if (body.length > 500) {
-      setFormMessage('댓글은 500자 이하로 입력해줘.', 'is-error');
-      textarea.focus();
-      return;
-    }
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (submitting || isPrivatePostLocked || !dialog.open) return;
 
-    setFormMessage('댓글 등록 중...');
+    const targetId = parentId;
+    const kind = targetId === null ? '댓글' : '답글';
+    const draft = textarea.value;
+    const body = draft.trim();
+    submitting = true;
     submitBtn.disabled = true;
 
-    const payload = {
-      post_id: postId,
-      parent_comment_id: null,
-      body,
-      author_id: user.id,
-      author_nickname: getDisplayName(user),
-    };
-
-    const { data: insertedComment, error } = await supabase
-      .from('post_comments')
-      .insert(payload)
-      .select('id')
-      .single();
-
-    submitBtn.disabled = false;
-
-    if (error) {
+    function showInsertError(error) {
       console.error('[post-comments] insert failed:', error);
       setFormMessage(
         error.message?.includes('MALLINOI_COMMUNITY_CONTENT_RESTRICTED')
-          ? '커뮤니티 운영 기준을 확인하고 댓글을 수정해 주세요.'
-          : '댓글 등록에 실패했어. 잠시 후 다시 시도해줘.',
+          ? `커뮤니티 운영 기준을 확인하고 ${kind}을 수정해 주세요.`
+          : `${kind} 등록에 실패했어. 잠시 후 다시 시도해줘.`,
         'is-error',
       );
-      return;
     }
 
-    const rewardGranted = await hasCommentPickleReward(
-      user.id,
-      insertedComment?.id,
-    );
+    try {
+      const user = await getCurrentUser();
+      if (!form.isConnected || isPrivatePostLocked) return;
+      if (!user) {
+        saveRedirect();
+        window.location.href = loginHref();
+        return;
+      }
 
-    clearCommentEditor(textarea);
-    setFormMessage('댓글이 등록됐어.', 'is-success');
+      if (!body || body.length > 500) {
+        setFormMessage(
+          body ? `${kind}은 500자 이하로 입력해줘.` : `${kind} 내용을 입력해줘.`,
+          'is-error',
+        );
+        focusEditorForTextarea(textarea);
+        return;
+      }
 
-    if (rewardGranted) {
-      playPickleBurst({
-        originEl: submitBtn,
-        count: 9,
-      });
-      window.dispatchEvent(new Event('pickle-balance-changed'));
+      if (targetId !== null && !document.getElementById(`comment-${targetId}`)) {
+        setFormMessage('답글을 달 댓글을 찾을 수 없어.', 'is-error');
+        return;
+      }
+
+      setFormMessage(`${kind} 등록 중...`);
+      const { data: inserted, error } = await supabase
+        .from('post_comments')
+        .insert({
+          post_id: postId,
+          parent_comment_id: targetId,
+          body,
+          author_id: user.id,
+          author_nickname: getDisplayName(user),
+        })
+        .select('id')
+        .single();
+
+      if (!form.isConnected || isPrivatePostLocked) return;
+      if (error) {
+        showInsertError(error);
+        return;
+      }
+
+      if (textarea.value === draft) clearCommentEditor(textarea);
+      setReplyTarget(null);
+      const returnFocus = dialog.open;
+      closeComposer({ restoreFocus: false });
+      if (writeStatus) writeStatus.textContent = `${kind}이 등록됐어.`;
+
+      void hasCommentPickleReward(user.id, inserted?.id).then((granted) => {
+        if (!granted) return;
+        if (writeBtn.isConnected && sheet.open) playPickleBurst({ originEl: writeBtn, count: 9 });
+        window.dispatchEvent(new Event('pickle-balance-changed'));
+      }).catch((error) => console.error('[post-comments] reward check failed:', error));
+
+      await renderComments(postId, currentSecretPassword, { focusTarget: false });
+      if (!form.isConnected || isPrivatePostLocked) return;
+      if (returnFocus && sheet.open) {
+        const replyTrigger = targetId === null ? null : document
+          .getElementById(`comment-${targetId}`)?.querySelector('[data-action="reply"]');
+        (replyTrigger || writeBtn).focus({ preventScroll: true });
+      }
+      if (targetId !== null) {
+        focusDisplayedComment(inserted?.id);
+      } else {
+        const scroller = $('postCommentsContent');
+        if (scroller) scroller.scrollTop = 0;
+      }
+    } catch (error) {
+      if (form.isConnected && !isPrivatePostLocked) showInsertError(error);
+    } finally {
+      submitting = false;
+      if (form.isConnected) submitBtn.disabled = isPrivatePostLocked;
     }
-
-    if (!form.isConnected) return;
-    await Promise.all([
-      syncCommentFormUser(),
-      renderComments(postId, currentSecretPassword, { focusTarget: false }),
-    ]);
-    const scroller = $('postCommentsContent');
-    if (scroller) scroller.scrollTop = 0;
   });
-}
 
-async function handleCreateReply(replyForm, postId, parentCommentId) {
-  if (isPrivatePostLocked) {
-    setReplyFormMessage(replyForm, '비밀번호를 먼저 입력해줘.', 'is-error');
-    return;
-  }
-
-  const textarea = replyForm.querySelector('[data-role="reply-textarea"]');
-  const submitBtn = replyForm.querySelector('[data-role="reply-submit"]');
-
-  if (!textarea || !submitBtn) return;
-
-  const user = await getCurrentUser();
-
-  if (!user) {
-    saveRedirect();
-    window.location.href = loginHref();
-    return;
-  }
-
-  const body = textarea.value.trim();
-
-  if (!body) {
-    setReplyFormMessage(replyForm, '답글 내용을 입력해줘.', 'is-error');
-    textarea.focus();
-    return;
-  }
-
-  if (body.length > 500) {
-    setReplyFormMessage(replyForm, '답글은 500자 이하로 입력해줘.', 'is-error');
-    textarea.focus();
-    return;
-  }
-
-  setReplyFormMessage(replyForm, '답글 등록 중...');
-  submitBtn.disabled = true;
-
-  const payload = {
-    post_id: postId,
-    parent_comment_id: parentCommentId,
-    body,
-    author_id: user.id,
-    author_nickname: getDisplayName(user),
+  return {
+    startReply: openComposer,
+    closeForParent() {
+      closeComposer({ restoreFocus: false });
+    },
+    clearReplyTarget() {
+      closeComposer({ restoreFocus: false });
+      setReplyTarget(null);
+    },
   };
-
-  const { data: insertedReply, error } = await supabase
-    .from('post_comments')
-    .insert(payload)
-    .select('id')
-    .single();
-
-  submitBtn.disabled = false;
-
-  if (error) {
-    console.error('[post-comments] reply insert failed:', error);
-    setReplyFormMessage(
-      replyForm,
-      error.message?.includes('MALLINOI_COMMUNITY_CONTENT_RESTRICTED')
-        ? '커뮤니티 운영 기준을 확인하고 답글을 수정해 주세요.'
-        : '답글 등록에 실패했어. 잠시 후 다시 시도해줘.',
-      'is-error',
-    );
-    return;
-  }
-
-  const rewardGranted = await hasCommentPickleReward(
-    user.id,
-    insertedReply?.id,
-  );
-
-  setReplyFormMessage(replyForm, '답글이 등록됐어.', 'is-success');
-
-  if (rewardGranted) {
-    playPickleBurst({
-      originEl: submitBtn,
-      count: 9,
-    });
-    window.dispatchEvent(new Event('pickle-balance-changed'));
-  }
-
-  await renderComments(postId, currentSecretPassword);
 }
 
 async function handleDeleteComment(commentId, postId, isMine = true) {
@@ -1555,7 +1414,7 @@ async function handleSaveEdit(commentId, postId) {
   await renderComments(postId, currentSecretPassword);
 }
 
-function bindCommentListEvents(postId) {
+function bindCommentListEvents(postId, startReply) {
   const listEl = $('commentList');
   if (!listEl || listEl.dataset.bound === '1') return;
 
@@ -1599,20 +1458,8 @@ function bindCommentListEvents(postId) {
     }
 
     if (action === 'reply') {
-      const user = await getCurrentUser();
-      if (!user) {
-        saveRedirect();
-        window.location.href = loginHref();
-        return;
-      }
-
-      toggleReplyForm(commentId, true);
-      refreshCommentEmoticonUi();
-      return;
-    }
-
-    if (action === 'cancel-reply') {
-      toggleReplyForm(commentId, false);
+      const author = btn.closest('.comment-item')?.querySelector('.comment-item__author');
+      await startReply(btn, commentId, author?.textContent.trim() || '익명');
       return;
     }
 
@@ -1633,17 +1480,6 @@ function bindCommentListEvents(postId) {
   });
 
   listEl.addEventListener('submit', async (e) => {
-    const replyForm = e.target.closest('[data-role="reply-form"]');
-    if (replyForm) {
-      e.preventDefault();
-
-      const parentCommentId = Number(replyForm.dataset.parentId || 0);
-      if (!Number.isFinite(parentCommentId) || parentCommentId <= 0) return;
-
-      await handleCreateReply(replyForm, postId, parentCommentId);
-      return;
-    }
-
     const form = e.target.closest('[data-role="comment-edit-form"]');
     if (!form) return;
 
@@ -1666,16 +1502,22 @@ export function initPostComments() {
   const form = $('commentForm');
   const textarea = $('commentBody');
   const submitBtn = $('commentSubmitBtn');
+  const dialog = $('postCommentComposer');
+  const writeBtn = $('postCommentWriteBtn');
   const postId = getPostIdFromUrl();
 
-  if (!form || !textarea || !submitBtn || !postId || form.dataset.commentsBound) return;
+  if (!form || !textarea || !submitBtn || !dialog || !writeBtn || !postId || form.dataset.commentsBound) return;
   form.dataset.commentsBound = '1';
 
-  initPostCommentSheet({ onTarget: focusTargetCommentFromUrl });
   initEmoticonSettingsNavigation();
-  bindCommentListEvents(postId);
   bindMainCommentFormExtras();
-  handleCreateComment(postId);
+  const composer = bindCommentComposer(postId, form, textarea, submitBtn, dialog, writeBtn);
+  bindCommentListEvents(postId, composer.startReply);
+  initPostCommentSheet({
+    onTarget: focusTargetCommentFromUrl,
+    composerDialog: dialog,
+    onBeforeClose: composer.closeForParent,
+  });
 
   currentSecretPassword = '';
   isPrivatePostLocked = true;
@@ -1692,6 +1534,7 @@ export function initPostComments() {
     isPrivatePostLocked = unavailable || (detail.isPrivate && !detail.isUnlocked);
     if (isPrivatePostLocked) {
       currentSecretPassword = '';
+      composer.clearReplyTarget();
       renderLockedCommentState(unavailable);
       return;
     }

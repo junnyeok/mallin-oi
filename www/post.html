@@ -46,7 +46,7 @@
     <link rel="stylesheet" href="./assets/css/components/update-banner.css" />
 
     <!-- main -->
-    <link rel="stylesheet" href="./assets/css/main/post-main.css?layout=reaction-members&amp;v=20261222-04" />
+    <link rel="stylesheet" href="./assets/css/main/post-main.css?layout=reaction-members&amp;v=20261226-07" />
     <link
       rel="stylesheet"
       href="./assets/css/components/character-effects.css"
@@ -200,6 +200,18 @@
                   </a>
                 </div>
                 <div class="post-reaction">
+                  <button type="button" class="post-reaction-btn post-reaction-btn--comment" id="postCommentsActionBtn"
+                    aria-haspopup="dialog" aria-expanded="false" aria-controls="postCommentsSection">
+                    <span class="post-reaction-btn__icon" aria-hidden="true">
+                      <img src="./assets/images/post-stats/comments.svg" alt="" />
+                    </span>
+                    <span class="post-reaction-btn__label">
+                      댓글<span class="sr-only"> 열기, 댓글 수 </span>
+                      <span class="post-reaction-btn__count" id="postCommentActionCount">0</span>
+                    </span>
+                  </button>
+                </div>
+                <div class="post-reaction">
                   <button type="button" class="post-reaction-btn post-reaction-btn--bad" id="postDislikeBtn"
                     data-reaction="dislike" aria-label="참신해요" aria-pressed="false">
                     <span class="post-reaction-btn__icon" aria-hidden="true">
@@ -275,6 +287,41 @@
                 </div>
               </div>
 
+              <footer class="post-comments__footer">
+                <p class="sr-only" role="status" id="postCommentWriteStatus"></p>
+                <button
+                  type="button"
+                  class="post-comments__write"
+                  id="postCommentWriteBtn"
+                  aria-haspopup="dialog"
+                  aria-controls="postCommentComposer"
+                  aria-expanded="false"
+                  disabled
+                >
+                  댓글 쓰기
+                </button>
+              </footer>
+            </dialog>
+
+            <dialog
+              class="post-comment-composer"
+              id="postCommentComposer"
+              aria-labelledby="postCommentComposerTitle"
+            >
+              <div class="post-comment-composer__head">
+                <h2 class="post-comments__title" id="postCommentComposerTitle" tabindex="-1">댓글 쓰기</h2>
+                <button
+                  type="button"
+                  class="post-comments__close"
+                  id="postCommentComposerCloseBtn"
+                  aria-label="작성창 닫기"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <path d="m6 6 12 12M18 6 6 18" />
+                  </svg>
+                </button>
+              </div>
+
               <form class="comment-form" id="commentForm">
                 <div class="comment-form__top">
                   <div class="comment-form__user" id="commentUserBox">
@@ -282,8 +329,12 @@
                   </div>
                 </div>
 
+                <p class="comment-form__reply" id="commentReplyContext" hidden>
+                  <span id="commentReplyRecipient"></span>
+                </p>
+
                 <label class="comment-form__field" for="commentBody">
-                  <span class="comment-form__label">댓글</span>
+                  <span class="comment-form__label" id="commentBodyLabel">댓글</span>
                   <textarea
                     id="commentBody"
                     name="commentBody"
@@ -295,13 +346,15 @@
                 </label>
                 <div class="comment-form__tools emoticon-picker-box">
                   <div class="comment-form__bottom emoticon-tool-actions">
-                    <p class="comment-form__msg" id="commentFormMsg"></p>
+                    <p class="comment-form__msg" id="commentFormMsg" role="status"></p>
                     <button
                       type="button"
                       class="comment-emoticon-toggle"
                       id="commentEmoticonToggle"
                       data-action="toggle-emoticon"
-                      aria-label="이모티콘 열기" aria-expanded="false"
+                      aria-label="이모티콘 열기"
+                      aria-expanded="false"
+                      aria-controls="commentEmoticonPanel"
                     >
                       <img src="./images/good.webp" alt="" />
                     </button>

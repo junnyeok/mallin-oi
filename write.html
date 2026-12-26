@@ -45,7 +45,7 @@
     <link rel="stylesheet" href="./assets/css/components/update-banner.css" />
 
     <!-- write page main -->
-    <link rel="stylesheet" href="./assets/css/main/write-main.css?layout=emoticon-below-right&amp;v=20261222-03" />
+    <link rel="stylesheet" href="./assets/css/main/write-main.css?layout=emoticon-below-right&amp;v=20261226-02" />
   </head>
 
   <body class="theme-home" data-page="write">
@@ -115,11 +115,35 @@
                         data-placeholder="여기에 본문을 입력해."
                       ></div>
 
-                      <button type="button" class="write-emoticon-toggle" id="writeEmoticonToggle"
-                        aria-label="이모티콘 열기" aria-expanded="false" aria-controls="writeEmoticonPanel" disabled>
-                        <img src="./images/good.png" alt="" />
-                        <span>이모티콘</span>
-                      </button>
+                      <div class="write-editor-actions">
+                        <button type="button" class="write-attach-toggle" id="writeAttachToggle"
+                          aria-label="첨부" title="첨부" aria-expanded="false" aria-controls="writeAttachPanel">
+                          <span class="write-attach-toggle__icon" aria-hidden="true"></span>
+                        </button>
+                        <label class="write-private-toggle" title="비밀글로 등록">
+                          <input class="sr-only" id="isPrivate" type="checkbox"
+                            aria-label="비밀글로 등록" aria-controls="privatePasswordRow" />
+                          <span class="write-private-toggle__icon" aria-hidden="true"></span>
+                        </label>
+                        <button type="button" class="write-emoticon-toggle" id="writeEmoticonToggle"
+                          aria-label="이모티콘 열기" aria-expanded="false" aria-controls="writeEmoticonPanel" disabled>
+                          <img src="./images/good.png" alt="" />
+                        </button>
+                      </div>
+                      <div class="write-private__pw" id="privatePasswordRow" hidden>
+                        <label class="write-label" for="privatePassword">비밀글 비밀번호</label>
+                        <input
+                          class="write-control"
+                          id="privatePassword"
+                          type="password"
+                          minlength="4"
+                          maxlength="30"
+                          placeholder="비밀글 비밀번호 입력 (4~30자)"
+                          autocomplete="new-password"
+                          disabled
+                        />
+                      </div>
+                      <p id="writeAttachNotice" class="write-attach-notice" aria-live="polite"></p>
                       <div class="emoticon-picker write-emoticon-panel" id="writeEmoticonPanel" hidden aria-label="보유 이모티콘">
                         <div class="write-emoticon-panel__header">
                           <span>이모티콘</span>
@@ -129,6 +153,87 @@
                           <button type="button" class="write-emoticon-close" data-action="close-write-emoticons" aria-label="이모티콘 닫기">×</button>
                         </div>
                         <div class="write-emoticon-panel__content" id="writeEmoticonContent"></div>
+                      </div>
+
+                      <div class="write-attach-box" id="writeAttachPanel" hidden>
+                        <div class="write-upload-grid">
+                          <label class="write-upload-tile" for="writeImage">
+                            <span class="write-upload-tile__icon">🖼️</span>
+                            <span class="write-upload-tile__title"
+                              >사진 업로드</span
+                            >
+                            <span class="write-upload-tile__desc"
+                              >jpg, png, webp / 최대 10MB</span
+                            >
+                          </label>
+                          <input
+                            id="writeImage"
+                            class="write-hidden-file"
+                            type="file"
+                            accept="image/*"
+                            multiple
+                          />
+
+                          <label class="write-upload-tile" for="writeVideo">
+                            <span class="write-upload-tile__icon">🎬</span>
+                            <span class="write-upload-tile__title"
+                              >영상 업로드</span
+                            >
+                            <span class="write-upload-tile__desc"
+                              >mp4, mov, webm / 최대 100MB</span
+                            >
+                          </label>
+                          <input
+                            id="writeVideo"
+                            class="write-hidden-file"
+                            type="file"
+                            accept="video/*"
+                            multiple
+                          />
+
+                          <label class="write-upload-tile" for="writeFile">
+                            <span class="write-upload-tile__icon">📎</span>
+                            <span class="write-upload-tile__title"
+                              >파일 업로드</span
+                            >
+                            <span class="write-upload-tile__desc"
+                              >pdf, hwp, docx, zip / 최대 30MB</span
+                            >
+                          </label>
+                          <input
+                            id="writeFile"
+                            class="write-hidden-file"
+                            type="file"
+                            multiple
+                          />
+                        </div>
+
+                        <div class="write-link-box">
+                          <label class="write-label" for="writeVideoLink"
+                            >동영상 링크 삽입</label
+                          >
+                          <div class="write-link-row">
+                            <input
+                              id="writeVideoLink"
+                              class="write-control"
+                              type="text"
+                              placeholder="유튜브 링크 또는 직접 재생 가능한 mp4/webm 링크를 넣어줘"
+                              inputmode="url"
+                            />
+                            <button
+                              id="writeVideoLinkAddBtn"
+                              class="btn btn--ghost write-link-btn"
+                              type="button"
+                            >
+                              링크 넣기
+                            </button>
+                          </div>
+                          <p class="write-help write-help--compact">
+                            지원 예시: youtube.com, youtu.be, 직접 재생 가능한
+                            mp4/webm 링크. 긴 영상은 유튜브에 일부 공개로 올린 뒤
+                            링크를 넣는 걸 추천해.
+                          </p>
+                        </div>
                       </div>
 
                       <!-- 실제 저장용 -->
@@ -143,96 +248,6 @@
 
                   </div>
 
-                  <!-- 첨부 -->
-                  <div class="write-row">
-                    <div class="write-attach-box">
-                      <p
-                        id="writeAttachNotice"
-                        class="write-attach-notice"
-                        aria-live="polite"
-                      ></p>
-
-                      <div class="write-upload-grid">
-                        <label class="write-upload-tile" for="writeImage">
-                          <span class="write-upload-tile__icon">🖼️</span>
-                          <span class="write-upload-tile__title"
-                            >사진 업로드</span
-                          >
-                          <span class="write-upload-tile__desc"
-                            >jpg, png, webp / 최대 10MB</span
-                          >
-                        </label>
-                        <input
-                          id="writeImage"
-                          class="write-hidden-file"
-                          type="file"
-                          accept="image/*"
-                          multiple
-                        />
-
-                        <label class="write-upload-tile" for="writeVideo">
-                          <span class="write-upload-tile__icon">🎬</span>
-                          <span class="write-upload-tile__title"
-                            >영상 업로드</span
-                          >
-                          <span class="write-upload-tile__desc"
-                            >mp4, mov, webm / 최대 100MB</span
-                          >
-                        </label>
-                        <input
-                          id="writeVideo"
-                          class="write-hidden-file"
-                          type="file"
-                          accept="video/*"
-                          multiple
-                        />
-
-                        <label class="write-upload-tile" for="writeFile">
-                          <span class="write-upload-tile__icon">📎</span>
-                          <span class="write-upload-tile__title"
-                            >파일 업로드</span
-                          >
-                          <span class="write-upload-tile__desc"
-                            >pdf, hwp, docx, zip / 최대 30MB</span
-                          >
-                        </label>
-                        <input
-                          id="writeFile"
-                          class="write-hidden-file"
-                          type="file"
-                          multiple
-                        />
-                      </div>
-
-                      <div class="write-link-box">
-                        <label class="write-label" for="writeVideoLink"
-                          >동영상 링크 삽입</label
-                        >
-                        <div class="write-link-row">
-                          <input
-                            id="writeVideoLink"
-                            class="write-control"
-                            type="url"
-                            placeholder="유튜브 링크 또는 직접 재생 가능한 mp4/webm 링크를 넣어줘"
-                            inputmode="url"
-                          />
-                          <button
-                            id="writeVideoLinkAddBtn"
-                            class="btn btn--ghost write-link-btn"
-                            type="button"
-                          >
-                            링크 넣기
-                          </button>
-                        </div>
-                        <p class="write-help write-help--compact">
-                          지원 예시: youtube.com, youtu.be, 직접 재생 가능한
-                          mp4/webm 링크. 긴 영상은 유튜브에 일부 공개로 올린 뒤
-                          링크를 넣는 걸 추천해.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
                   <!-- 관리자만 표시 -->
                   <div
                     class="write-row"
@@ -244,38 +259,6 @@
                       <input id="pinned" type="checkbox" />
                       고정글(pinned)
                     </label>
-                  </div>
-
-                  <!-- 비밀글 -->
-                  <div class="write-row">
-                    <label class="write-label" for="isPrivate">비밀글</label>
-
-                    <div class="write-private">
-                      <label class="write-check">
-                        <input id="isPrivate" type="checkbox" />
-                        비밀글로 등록
-                      </label>
-
-                      <div
-                        class="write-private__pw"
-                        id="privatePasswordRow"
-                        hidden
-                      >
-                        <input
-                          class="write-control"
-                          id="privatePassword"
-                          type="password"
-                          minlength="4"
-                          maxlength="30"
-                          placeholder="비밀글 비밀번호 입력 (4~30자)"
-                          autocomplete="new-password"
-                        />
-                        <p class="write-help">
-                          비밀글 체크 시 비밀번호를 꼭 입력해야 해. 수정
-                          모드에서는 비워두면 기존 비밀번호를 유지해.
-                        </p>
-                      </div>
-                    </div>
                   </div>
 
                   <div class="write-actions">

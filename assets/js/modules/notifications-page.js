@@ -77,7 +77,9 @@ function renderNotificationItem(item) {
       data-notification-id="${escapeNotificationHtml(notification.id)}"
     >
       <summary class="notifications-list__summary">
-        <span class="notifications-list__icon" aria-hidden="true">${escapeNotificationHtml(notification.icon)}</span>
+        <span class="notifications-list__icon" aria-hidden="true">
+          <img src="${escapeNotificationHtml(notification.iconUrl)}" width="24" height="24" alt="" />
+        </span>
         <span class="notifications-list__content">
           <span class="notifications-list__title">${escapeNotificationHtml(notification.title)}</span>
           <span class="notifications-list__meta">

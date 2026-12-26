@@ -22,10 +22,12 @@ const [
   { getCharacterEffectRenderMeta },
   { prepareCharacterEffects, renderCharacterEffectHtml },
   { listenEquipmentChanged },
+  { syncPostCommentCounts },
 ] = await Promise.all([
   import(`./store-data.js?v=${MODULE_VERSION}`),
   import(`./character-effects.js?v=${MODULE_VERSION}`),
   import(`./equipment-events.js?v=${MODULE_VERSION}`),
+  import(`./post-comment-sheet.js?v=${MODULE_VERSION}`),
 ]);
 
 function getProfileImageSrc(url) {
@@ -892,7 +894,6 @@ function applyPost(post, secretPassword = null) {
   const privateBadge = $('postPrivateBadge');
   const viewsEl = $('postViews');
   const reactionMetaEl = $('postReactionMeta');
-  const commentMetaEl = $('postCommentMeta');
 
   if (titleEl) titleEl.textContent = post.title || '';
   if (excerptEl) excerptEl.textContent = post.excerpt || '';
@@ -907,12 +908,7 @@ function applyPost(post, secretPassword = null) {
     reactionMetaEl.textContent = String(Number(post.totalReactionsCount || 0));
   }
 
-  if (commentMetaEl) {
-    commentMetaEl.textContent =
-      post.isPrivate && !post.isUnlocked
-        ? '비공개'
-        : String(Number(post.commentCount || 0));
-  }
+  syncPostCommentCounts(post.commentCount, post.isPrivate && !post.isUnlocked);
 
   renderPostDateTime(post);
   syncBookmarkButton(post);

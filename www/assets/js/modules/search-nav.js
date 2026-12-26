@@ -13,8 +13,13 @@ export function initSearchNav({
     document.querySelector(inputSelector) ||
     document.querySelector('input[name="q"]');
 
-  if (!form || !input) return;
+  if (!form || !input || form.dataset.searchNavBound) return;
+  form.dataset.searchNavBound = 'true';
 
+  const dialog = form.closest('dialog');
+  const trigger = document.getElementById('headerSearchBtn');
+  const dialogClose = dialog?.querySelector('#headerSearchCloseBtn');
+  const formAction = form.getAttribute('action') ? new URL(form.action) : null;
   const typeBtns = Array.from(form.querySelectorAll(typeBtnSelector));
   const currentBtn = form.querySelector('#searchTypeCurrent');
   const currentLabel = form.querySelector('.search-type-current__label');
@@ -56,6 +61,36 @@ export function initSearchNav({
     if (!menu || !currentBtn) return;
     menu.hidden = true;
     currentBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function closeDialog() {
+    if (!dialog?.open) return;
+    closeMenu();
+    dialog.close();
+    trigger?.setAttribute('aria-expanded', 'false');
+  }
+
+  if (dialog && trigger && dialogClose) {
+    trigger.addEventListener('click', () => {
+      if (dialog.open) return;
+      dialog.showModal();
+      trigger.setAttribute('aria-expanded', 'true');
+      input.focus();
+    });
+    dialogClose.addEventListener('click', closeDialog);
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      closeDialog();
+    });
+    dialog.addEventListener('click', (event) => {
+      if (event.target !== dialog) return;
+      const rect = dialog.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientX > rect.right
+        || event.clientY < rect.top || event.clientY > rect.bottom) {
+        closeDialog();
+      }
+    });
+    window.addEventListener('mallin:before-pjax-swap', closeDialog);
   }
 
   function setTypeUI(type) {
@@ -113,9 +148,10 @@ export function initSearchNav({
     });
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        closeMenu();
-      }
+      if (e.key !== 'Escape' || menu.hidden) return;
+      e.preventDefault();
+      closeMenu();
+      currentBtn.focus();
     });
   }
 
@@ -146,10 +182,11 @@ export function initSearchNav({
     }
 
     input.value = '';
+    closeDialog();
 
     const basePath = getSiteBasePath();
     const query = params.toString();
-    const nextUrl = `${basePath}${baseUrl}${query ? `?${query}` : ''}`;
+    const nextUrl = `${formAction?.pathname || basePath + baseUrl}${query ? `?${query}` : ''}`;
 
     const pjaxNavigate = window.__mallinNavigate;
 

@@ -16,17 +16,26 @@ const DEFAULT_NOTIFICATION_LIMIT = 10;
 const NOTIFICATION_READ_TIMEOUT_MS = 12_000;
 
 const NOTIFICATION_TYPE_META = Object.freeze({
-  post_reaction_like: { icon: '♥', label: '좋아요' },
-  post_reaction_dislike: { icon: '💡', label: '참신해요' },
-  post_comment: { icon: '💬', label: '댓글·답글' },
-  post_participant_comment: { icon: '↩', label: '댓글·답글' },
-  suggestion_new: { icon: '💬', label: '새 건의사항' },
-  suggestion_reply: { icon: '↩', label: '건의사항 답변' },
-  qna_new: { icon: '❓', label: '새 질문' },
-  qna_reply: { icon: '↩', label: 'Q&A 답변' },
-  store_new_item: { icon: '🛍', label: '새 상품' },
-  admin_announcement: { icon: '📢', label: '안내' },
+  post_reaction_like: { icon: 'like', label: '좋아요' },
+  post_reaction_dislike: { icon: 'idea', label: '참신해요' },
+  post_comment: { icon: 'comment', label: '댓글·답글' },
+  post_participant_comment: { icon: 'reply', label: '댓글·답글' },
+  suggestion_new: { icon: 'comment', label: '새 건의사항' },
+  suggestion_reply: { icon: 'reply', label: '건의사항 답변' },
+  qna_new: { icon: 'question', label: '새 질문' },
+  qna_reply: { icon: 'reply', label: 'Q&A 답변' },
+  store_new_item: { icon: 'product', label: '새 상품' },
+  admin_announcement: { icon: 'announcement', label: '안내' },
 });
+
+const notificationIconDirectory = new URL('../../images/notification-icons/', import.meta.url);
+const notificationHeadingDirectory = new URL('../../../images/heading-icons/', import.meta.url);
+
+function getNotificationIconUrl(icon) {
+  if (icon === 'bell') return new URL('bell.webp', notificationHeadingDirectory).href;
+  if (icon === 'question') return new URL('qna.webp', notificationHeadingDirectory).href;
+  return new URL(`${icon}.svg`, notificationIconDirectory).href;
+}
 
 let currentUserId = '';
 let notificationChannel = null;
@@ -63,12 +72,10 @@ export function formatNotificationDateTime(value) {
 }
 
 export function getNotificationTypeMeta(type = '') {
-  return (
-    NOTIFICATION_TYPE_META[String(type || '').trim()] || {
-      icon: '🔔',
-      label: '알림',
-    }
-  );
+  const key = String(type || '').trim();
+  return Object.hasOwn(NOTIFICATION_TYPE_META, key)
+    ? NOTIFICATION_TYPE_META[key]
+    : { icon: 'bell', label: '알림' };
 }
 
 export function buildNotificationHref(item = {}) {
@@ -104,7 +111,7 @@ export function getNotificationPresentation(item = {}) {
     createdAt: String(item.created_at || '').trim(),
     dateText: formatNotificationDateTime(item.created_at),
     href: buildNotificationHref(item),
-    icon: type.icon,
+    iconUrl: getNotificationIconUrl(type.icon),
     isRead: item.is_read === true,
     label: type.label,
     messageHtml: renderTextWithEmoticons(item.message || '', {
