@@ -282,6 +282,14 @@ html.is-calendar-app-mode body {
   background: var(--color-bg);
 }
 
+html.is-calendar-app-mode body:is(
+  [data-page='calendar-study'], [data-page='calendar-work'], [data-page='calendar-event']
+) {
+  /* Let the sticky app menu follow the whole calendar, including tall group weeks. */
+  min-height: 100%;
+  height: auto;
+}
+
 html.is-calendar-app-mode .page {
   min-height: 100vh;
 }

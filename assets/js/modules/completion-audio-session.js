@@ -52,6 +52,17 @@ export async function shouldPlayCompletionSound(windowRef = window) {
   return shouldPlaySecondaryAudio(windowRef);
 }
 
+export async function playNativeCompletionSound(windowRef = window) {
+  if (windowRef?.Capacitor?.getPlatform?.() !== 'ios') return null;
+
+  try {
+    return await getNativePlugin(windowRef)?.playCompletionSound?.() ?? null;
+  } catch {
+    // Older native builds and playback failures can use the web audio player.
+    return null;
+  }
+}
+
 export async function endCompletionAudioSession(windowRef = window) {
   const plugin = getNativePlugin(windowRef);
   if (!plugin?.endInterruption) return false;

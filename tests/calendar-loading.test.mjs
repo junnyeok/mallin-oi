@@ -616,7 +616,7 @@ test('가입한 그룹의 첫 조회는 11월 화면의 날짜만 미리 요청�
 async function createCalendarViewFixture(groups, { legacyGroupId, native = true } = {}) {
   const source = await readFile('assets/js/modules/calendar-groups.js', 'utf8');
   const methods = [
-    'getSelectedGroupId', 'setSelectedGroupId', 'clearSelectedGroup', 'isAllowed',
+    'toDateKey', 'getSelectedGroupId', 'setSelectedGroupId', 'clearSelectedGroup', 'isAllowed',
     'getAllowedGroups', 'prepareCalendarGroup', 'clearWidgetGroupParam', 'loadGroups', 'renderSelect',
     'selectGroup',
   ].map((name) => {
@@ -633,12 +633,16 @@ async function createCalendarViewFixture(groups, { legacyGroupId, native = true 
   let writesBlocked = false;
   const location = { href: '' };
   const calls = [];
+  const groupEntries = [];
   const groupMenu = {
     children: [],
     append(option) { this.children.push(option); },
   };
   const context = {
     URL, groupMenu, CALENDAR_LABELS: { study: '자기개발', work: '업무', event: '이벤트' },
+    Date: class extends Date {
+      constructor(...args) { super(...(args.length ? args : [2026, 11, 30, 12])); }
+    },
     groupSelect: { setAttribute() {} },
     document: {
       createElement() {
@@ -673,6 +677,9 @@ async function createCalendarViewFixture(groups, { legacyGroupId, native = true 
     isInitialLoadCurrent: () => true,
     updateBackupButtonState() {},
     closeWidgetOrder() {},
+    onEnterGroup({ viewDate, selectedDateKey }) {
+      groupEntries.push([viewDate.getFullYear(), viewDate.getMonth(), viewDate.getDate(), selectedDateKey]);
+    },
     refreshCalendar: async () => {},
     loadGroupEvents: async () => {},
   };
@@ -697,7 +704,7 @@ async function createCalendarViewFixture(groups, { legacyGroupId, native = true 
   }
 
   return {
-    calendarUrl, calls, clearSelectedGroup, location, reload,
+    calendarUrl, calls, clearSelectedGroup, groupEntries, location, reload,
     get controls() {
       return {
         label: context.groupName.textContent,
@@ -775,6 +782,18 @@ test('업무 그룹을 선택한 뒤 돌아와도 자기개발과 이벤트는 �
   assert.equal(await app.open('work'), null);
 });
 
+test('말일에 그룹을 선택하면 오늘이 속한 달과 날짜를 열고 OFF 선택은 초기화하지 않는다', async () => {
+  const app = await createCalendarViewFixture([allCalendarGroup]);
+  await app.open('event');
+  assert.deepEqual(app.groupEntries, []);
+
+  await app.select(allCalendarGroup.id);
+  assert.deepEqual(app.groupEntries, [[2026, 11, 1, '2026-12-30']]);
+
+  await app.select('');
+  assert.deepEqual(app.groupEntries, [[2026, 11, 1, '2026-12-30']]);
+});
+
 test('개인·그룹 위젯의 직접 주소는 해당 종류에만 적용되며 가입 및 연동을 확인한다', async () => {
   const app = await createCalendarViewFixture([allCalendarGroup, workOnlyGroup]);
 
@@ -850,15 +869,17 @@ test('그룹 일정 표시는 개인 일정 및 백업 비교가 끝날 때까�
   const methods = ['loadGroupEvents', 'getCalendarLoadKey', 'refreshCalendar', 'loadGroups']
     .map(name => source.match(new RegExp(`^  (?:async )?function ${name}\\([\\s\\S]*?^  }`, 'm'))[0]);
   const group = { id: 'group', name: '그룹', allow_work: true };
-  const state = { eventsByDate: {}, groupLoadId: 0, backupCheckId: 0 };
+  const state = { eventsByDate: {}, groupLoadId: 0, backupCheckId: 0, revealTodayOnRender: false };
   const firstView = deferred();
   const nextView = deferred();
   const selectedView = deferred();
+  const replacedView = deferred();
   const personal = deferred();
   const backup = deferred();
   const rpcCalls = [];
   let viewDate = new Date(2026, 10, 1);
   let renderCount = 0;
+  const revealFlags = [];
   let loaderCount = 0;
   let comparisonCount = 0;
   let personalReloadCount = 0;
@@ -888,11 +909,15 @@ test('그룹 일정 표시는 개인 일정 및 백업 비교가 끝날 때까�
       getMonthRange: date => ({ startDate: date.getMonth(), endDate: date.getMonth() + 2 }),
       fetchGroupEvents(groupId, type, range) {
         rpcCalls.push([groupId, type, range.startDate, range.endDate]);
-        return rpcCalls.length === 1 ? nextView.promise : selectedView.promise;
+        return [nextView.promise, selectedView.promise, replacedView.promise][rpcCalls.length - 1];
       },
       preloadAdjacentGroupEvents() {},
       groupEventsByDateAndUser: rows => ({ '2026-11-21': rows }),
-      renderAll() { renderCount += 1; },
+      renderAll() {
+        renderCount += 1;
+        revealFlags.push(state.revealTodayOnRender);
+        state.revealTodayOnRender = false;
+      },
       refreshBackupNeeded() {
         comparisonCount += 1;
         return backup.promise;
@@ -907,6 +932,7 @@ test('그룹 일정 표시는 개인 일정 및 백업 비교가 끝날 때까�
   const firstLoad = loadGroups();
   await flushMicrotasks();
   assert.equal(state.selectedGroup, group);
+  assert.equal(state.revealTodayOnRender, false);
   assert.equal(loaderCount, 0);
   assert.equal(state.backupStatus, 'unverified');
   assert.equal(rpcCalls.length, 0);
@@ -916,6 +942,8 @@ test('그룹 일정 표시는 개인 일정 및 백업 비교가 끝날 때까�
   await firstLoad;
   assert.equal(state.eventsByDate['2026-11-21'], firstRows);
   assert.equal(comparisonCount, 1);
+  assert.equal(state.revealTodayOnRender, true);
+  state.revealTodayOnRender = false;
 
   viewDate = new Date(2026, 11, 1);
   const nextLoad = refreshCalendar({ reason: 'month-navigation' });
@@ -928,10 +956,12 @@ test('그룹 일정 표시는 개인 일정 및 백업 비교가 끝날 때까�
   assert.equal(renderCount, 1);
   assert.equal(comparisonCount, 1, '월 이동에는 기간 전체의 백업을 다시 비교하지 않는다');
   assert.equal(personalReloadCount, 0);
+  assert.deepEqual(revealFlags, [false]);
 
   state.selectedGroup = { id: 'new-group', name: '새 그룹', allow_work: true };
   const selecting = refreshCalendar({ reason: 'group-selection' });
   assert.equal(personalReloadCount, 1);
+  assert.deepEqual(revealFlags, [false, false]);
   assert.deepEqual(rpcCalls, [[group.id, 'work', 11, 13], ['new-group', 'work', 11, 13]]);
   const selectedRows = [{ title: '새 그룹 일정' }];
   selectedView.resolve(selectedRows);
@@ -939,14 +969,27 @@ test('그룹 일정 표시는 개인 일정 및 백업 비교가 끝날 때까�
   assert.equal(state.eventsByDate['2026-11-21'], selectedRows);
   assert.equal(comparisonCount, 2);
   assert.equal(renderCount, 3);
+  assert.deepEqual(revealFlags, [false, false, true]);
   personal.resolve();
   await flushMicrotasks();
   assert.equal(renderCount, 4);
+  assert.deepEqual(revealFlags, [false, false, true, false]);
 
   state.selectedGroup = null;
   await refreshCalendar({ reason: 'month-navigation' });
   assert.equal(rpcCalls.length, 2);
   assert.equal(loaderCount, 2);
+
+  state.selectedGroup = group;
+  const replaced = refreshCalendar({ reason: 'group-selection' });
+  state.selectedGroup = null;
+  await refreshCalendar({ reason: 'group-selection' });
+  const afterLeaving = renderCount;
+  replacedView.resolve([{ title: '이미 나간 그룹 일정' }]);
+  await replaced;
+  assert.equal(renderCount, afterLeaving);
+  assert.equal(state.revealTodayOnRender, false);
+  assert.equal(state.eventsByDate['2026-11-21'], undefined);
   backup.resolve();
 });
 

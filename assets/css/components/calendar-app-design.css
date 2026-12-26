@@ -240,7 +240,9 @@ html[data-calendar-appearance] :is(.calendar-group-schedule__date-head, .calenda
 }
 
 html[data-calendar-appearance] .calendar-group-schedule__date-head.is-today .calendar-group-schedule__date-label {
-  outline-color: var(--color-primary);
+  background: var(--color-primary);
+  box-shadow: none;
+  color: var(--color-on-primary);
 }
 
 html[data-calendar-appearance] :is(.calendar-group-bar__switch, .calendar-group-bar__list,

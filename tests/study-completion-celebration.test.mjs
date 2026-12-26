@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 import {
   STUDY_COMPLETION_AUDIO_GAIN,
+  STUDY_COMPLETION_IMAGE_PATH,
   STUDY_COMPLETION_PARTICLE_LIMIT,
   createStudyCompletionAudioOutput,
   createStudyCompletionCelebration,
@@ -14,6 +14,7 @@ import {
 import {
   beginCompletionAudioSession,
   endCompletionAudioSession,
+  playNativeCompletionSound,
   shouldPlayCompletionSound,
 } from '../assets/js/modules/completion-audio-session.js';
 
@@ -77,6 +78,7 @@ function createHarness({
   playRejects = false,
   externalAudioPlaying = false,
   audioContextClass = null,
+  playNativeSound,
 } = {}) {
   const body = new FakeElement('body');
   const documentRef = {
@@ -145,6 +147,7 @@ function createHarness({
       soundPermission.checkCalls += 1;
       return !externalAudioPlaying;
     },
+    playNativeSound,
     beginAudioSession: async () => {
       nativeAudioSession.beginCalls += 1;
       return true;
@@ -246,82 +249,6 @@ function createAudioOutputHarness() {
   };
 }
 
-function decodePngAlpha(filePath) {
-  const png = fs.readFileSync(filePath);
-  assert.deepEqual(
-    [...png.subarray(0, 8)],
-    [137, 80, 78, 71, 13, 10, 26, 10],
-  );
-  let offset = 8;
-  let width = 0;
-  let height = 0;
-  let bitDepth = 0;
-  let colorType = 0;
-  const idat = [];
-
-  while (offset < png.length) {
-    const length = png.readUInt32BE(offset);
-    const type = png.toString('ascii', offset + 4, offset + 8);
-    const data = png.subarray(offset + 8, offset + 8 + length);
-    if (type === 'IHDR') {
-      width = data.readUInt32BE(0);
-      height = data.readUInt32BE(4);
-      bitDepth = data[8];
-      colorType = data[9];
-    } else if (type === 'IDAT') {
-      idat.push(data);
-    }
-    offset += 12 + length;
-    if (type === 'IEND') break;
-  }
-
-  assert.equal(bitDepth, 8);
-  assert.equal(colorType, 6);
-  const bytesPerPixel = 4;
-  const stride = width * bytesPerPixel;
-  const raw = zlib.inflateSync(Buffer.concat(idat));
-  const decoded = Buffer.alloc(stride * height);
-  const paeth = (a, b, c) => {
-    const p = a + b - c;
-    const pa = Math.abs(p - a);
-    const pb = Math.abs(p - b);
-    const pc = Math.abs(p - c);
-    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-  };
-
-  let inputOffset = 0;
-  for (let row = 0; row < height; row += 1) {
-    const filter = raw[inputOffset];
-    inputOffset += 1;
-    const rowOffset = row * stride;
-    for (let column = 0; column < stride; column += 1) {
-      const source = raw[inputOffset + column];
-      const left = column >= bytesPerPixel
-        ? decoded[rowOffset + column - bytesPerPixel]
-        : 0;
-      const up = row > 0 ? decoded[rowOffset - stride + column] : 0;
-      const upLeft = row > 0 && column >= bytesPerPixel
-        ? decoded[rowOffset - stride + column - bytesPerPixel]
-        : 0;
-      let value = source;
-      if (filter === 1) value += left;
-      else if (filter === 2) value += up;
-      else if (filter === 3) value += Math.floor((left + up) / 2);
-      else if (filter === 4) value += paeth(left, up, upLeft);
-      decoded[rowOffset + column] = value & 0xff;
-    }
-    inputOffset += stride;
-  }
-
-  let transparentPixels = 0;
-  let visiblePixels = 0;
-  for (let index = 3; index < decoded.length; index += 4) {
-    if (decoded[index] === 0) transparentPixels += 1;
-    if (decoded[index] > 0) visiblePixels += 1;
-  }
-  return { width, height, transparentPixels, visiblePixels, size: png.length };
-}
-
 test('효과음 출력은 원본 파일을 바꾸지 않고 압축·메이크업 게인으로 체감 음량을 높인다', async () => {
   const harness = createAudioOutputHarness();
   const player = { volume: 0.4 };
@@ -368,6 +295,10 @@ test('완료 성공 효과는 이미지·상한 내 파티클·음원을 한 번
   await flushPromises();
 
   assert.equal(harness.body.children.length, 1);
+  const images = harness.body.querySelectorAll('.study-completion-celebration__image');
+  assert.equal(images.length, 1);
+  assert.equal(images[0].tagName, 'IMG');
+  assert.equal(images[0].src, STUDY_COMPLETION_IMAGE_PATH);
   assert.equal(
     harness.controller.getState().particleCount,
     STUDY_COMPLETION_PARTICLE_LIMIT,
@@ -378,6 +309,54 @@ test('완료 성공 효과는 이미지·상한 내 파티클·음원을 한 번
   assert.equal(harness.nativeAudioSession.beginCalls, 1);
   assert.equal(harness.nativeAudioSession.endCalls, 0);
   assert.deepEqual(harness.getTimerDelays(), [10000]);
+});
+
+test('오디오 컨텍스트가 응답하지 않으면 준비를 기다리지 않고 직접 재생한다', async () => {
+  const { FakeAudioContext, contextState } = createAudioOutputHarness();
+  class StalledAudioContext extends FakeAudioContext {
+    resume() { return new Promise(() => {}); }
+  }
+  const harness = createHarness({ audioContextClass: StalledAudioContext });
+  harness.controller.celebrate();
+  await flushPromises();
+  assert.equal(harness.sound.playCalls, 0);
+  harness.runTimers({ maxDelay: 300 });
+  await flushPromises();
+  assert.equal(contextState.closeCalls, 1);
+  assert.equal(harness.sound.playCalls, 1);
+  assert.equal(harness.sound.volume, 1);
+  harness.sound.emit('ended');
+  await flushPromises();
+  assert.equal(harness.nativeAudioSession.endCalls, 1);
+});
+
+test('iOS 네이티브 재생은 HTML 재생을 생략하고 음원 길이 이후 정리한다', async () => {
+  const harness = createHarness({
+    playNativeSound: async () => ({ played: true, durationMs: 4224 }),
+  });
+  harness.controller.prepare();
+  harness.controller.celebrate();
+  await flushPromises();
+  assert.equal(harness.sound.playCalls, 0);
+  assert.equal(harness.nativeAudioSession.beginCalls, 0);
+  harness.sound.emit('error');
+  await flushPromises();
+  assert.equal(harness.nativeAudioSession.endCalls, 0);
+  assert.deepEqual(harness.getTimerDelays(), [4304]);
+  harness.runTimers();
+  await flushPromises();
+  assert.equal(harness.controller.getState().active, false);
+  assert.deepEqual(harness.releaseOrder, ['end-native-session', 'restore-bgm']);
+});
+
+test('재생 직전에 외부 오디오가 시작되면 HTML 효과음도 재생하지 않는다', async () => {
+  const harness = createHarness({ playNativeSound: async () => ({ played: false }) });
+  harness.controller.celebrate();
+  await flushPromises();
+  assert.equal(harness.controller.getState().active, true);
+  assert.equal(harness.sound.playCalls, 0);
+  assert.equal(harness.nativeAudioSession.beginCalls, 0);
+  assert.deepEqual(harness.getTimerDelays(), [3000]);
 });
 
 test('외부 오디오 재생 중에는 효과음 없이 시각 축하만 표시한다', async () => {
@@ -540,6 +519,7 @@ test('자기개발 캘린더는 외부 오디오 판별과 네이티브 오디�
     'utf8',
   );
   assert.match(study, /shouldPlaySound:\s*shouldPlayCompletionSound/);
+  assert.match(study, /playNativeSound:\s*playNativeCompletionSound/);
   assert.match(study, /beginAudioSession:\s*beginCompletionAudioSession/);
   assert.match(study, /endAudioSession:\s*endCompletionAudioSession/);
 });
@@ -591,6 +571,25 @@ test('Capacitor 외부 오디오 판별 실패 시에는 효과음을 안전하�
   assert.equal(await shouldPlayCompletionSound({}), true);
 });
 
+test('iOS에서만 네이티브 효과음을 호출하고 미지원 응답은 직접 재생으로 넘긴다', async () => {
+  const windowRef = {
+    Capacitor: {
+      isNativePlatform: () => true,
+      getPlatform: () => 'ios',
+      registerPlugin: () => ({
+        async playCompletionSound() { return { played: true, durationMs: 4224 }; },
+      }),
+    },
+  };
+  assert.deepEqual(await playNativeCompletionSound(windowRef), { played: true, durationMs: 4224 });
+  windowRef.Capacitor.registerPlugin = () => ({
+    async playCompletionSound() { throw new Error('method unavailable'); },
+  });
+  assert.equal(await playNativeCompletionSound(windowRef), null);
+  windowRef.Capacitor.getPlatform = () => 'android';
+  assert.equal(await playNativeCompletionSound(windowRef), null);
+});
+
 test('iOS와 Android는 외부 오디오를 감지하고 없을 때만 기존 효과음 세션을 연다', () => {
   const iosPlugin = fs.readFileSync(
     path.join(rootDir, 'ios/App/App/CompletionAudioSessionPlugin.swift'),
@@ -639,14 +638,12 @@ test('축하 CSS는 터치를 막지 않고 중앙·반응형·reduced motion을
   assert.match(css, /transform[\s\S]*opacity/);
 });
 
-test('생성 축하 이미지는 1536×1024 RGBA PNG이며 투명·가시 픽셀이 모두 있다', () => {
-  const image = decodePngAlpha(
-    path.join(rootDir, 'images/calendar/study-completion-celebration.png'),
-  );
-  assert.deepEqual([image.width, image.height], [1536, 1024]);
-  assert.ok(image.transparentPixels > 500_000);
-  assert.ok(image.visiblePixels > 500_000);
-  assert.ok(image.size > 100_000);
+test('축하 이미지는 투명도가 있는 단일 가로형 WebP다', () => {
+  const image = fs.readFileSync(path.resolve(rootDir, STUDY_COMPLETION_IMAGE_PATH));
+  assert.equal(image.toString('ascii', 8, 16), 'WEBPVP8X');
+  assert.equal(image[20] & 0x10, 0x10);
+  assert.equal(image[20] & 0x02, 0);
+  assert.ok(image.readUIntLE(24, 3) > image.readUIntLE(27, 3));
 });
 
 test('루트·www·Android·iOS 축하 코드·CSS·이미지가 바이트 단위로 같다', () => {
@@ -655,7 +652,8 @@ test('루트·www·Android·iOS 축하 코드·CSS·이미지가 바이트 단�
     'assets/js/modules/study-completion-celebration.js',
     'assets/js/modules/study-calendar.js',
     'assets/css/components/study-completion-celebration.css',
-    'images/calendar/study-completion-celebration.png',
+    STUDY_COMPLETION_IMAGE_PATH,
+    'assets/mp3/mallinoi-reward.mp3',
   ];
   const targets = [
     'www',

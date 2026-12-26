@@ -917,6 +917,28 @@ function appendScheduleRow({
   weekEl.append(row);
 }
 
+async function centerTodayGroupDate(root, groupState) {
+  if (!root.isConnected || !groupState.revealTodayOnRender) return;
+
+  groupState.revealTodayOnRender = false;
+  const loadId = groupState.groupLoadId;
+  const view = root.ownerDocument.defaultView;
+  if (!view) return;
+
+  await waitForCalendarPaint(view);
+  if (!root.isConnected || groupState.groupLoadId !== loadId) return;
+
+  // Another schedule render can replace the date label while the layout settles.
+  const today = root.querySelector('.calendar-group-schedule__date-head.is-today:not(.is-muted)');
+  const label = today?.querySelector('.calendar-group-schedule__date-label');
+  if (!label) return;
+
+  const { top, height } = label.getBoundingClientRect();
+  const scrollTop = Math.max(0, view.scrollY + top + height / 2 - view.innerHeight / 2);
+  if (Math.abs(scrollTop - view.scrollY) < 1) return;
+  view.scrollTo({ top: scrollTop, behavior: 'auto' });
+}
+
 export function appendCalendarGroupBoard(
   root,
   dateItems = [],
@@ -1028,6 +1050,7 @@ export function appendCalendarGroupBoard(
 
   if (wrap.children.length === 0) return;
   root.append(wrap);
+  void centerTodayGroupDate(root, groupState);
 }
 
 export async function initCalendarGroupBar({
@@ -1037,6 +1060,7 @@ export async function initCalendarGroupBar({
   initialGroup,
   pageRoot,
   getViewDate,
+  onEnterGroup,
   renderAll,
   onModeChange,
   runCalendarLoad,
@@ -1061,6 +1085,7 @@ export async function initCalendarGroupBar({
     groupLoadId: 0,
     backupStatus: BACKUP_STATUS.IDLE,
     mode: CALENDAR_MODES.PERSONAL,
+    revealTodayOnRender: false,
   };
 
   const bar = document.createElement('section');
@@ -1604,6 +1629,7 @@ export async function initCalendarGroupBar({
     state.eventsByDate = groupEventsByDateAndUser(rows || []);
     groupRowsReady = true;
     if (isInitialLoad || isGroupSelection) {
+      state.revealTodayOnRender = true;
       setStatus(`${selectedGroup.name} · ${CALENDAR_LABELS[calendarType]} 그룹 일정 표시 중`);
       void refreshBackupNeeded();
     }
@@ -1663,6 +1689,14 @@ export async function initCalendarGroupBar({
     closeWidgetOrder();
     state.selectedGroup = getAllowedGroups(state.groups, calendarType)
       .find((group) => group.id === groupId) || null;
+    state.revealTodayOnRender = false;
+    if (state.selectedGroup) {
+      const today = new Date();
+      onEnterGroup?.({
+        viewDate: new Date(today.getFullYear(), today.getMonth(), 1),
+        selectedDateKey: toDateKey(today),
+      });
+    }
     setSelectedGroupId(calendarType, state.selectedGroup?.id || '');
     clearWidgetGroupParam();
     state.backupCheckId += 1;

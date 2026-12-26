@@ -21,14 +21,12 @@
   position: relative;
   z-index: 2;
   display: block;
-  width: min(92vw, 760px);
+  width: min(92vw, 700px);
   max-width: 100%;
   max-height: min(58vh, 560px);
   object-fit: contain;
-  transform-origin: 50% 58%;
-  animation: study-completion-character-pop 900ms cubic-bezier(0.2, 0.8, 0.2, 1)
-    both;
-  filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.2));
+  animation: study-completion-character-fade 220ms ease-out both;
+  filter: drop-shadow(0 9px 8px rgba(0, 0, 0, 0.2));
 }
 
 .study-completion-celebration__particles {
@@ -66,27 +64,6 @@
   border: 0;
 }
 
-@keyframes study-completion-character-pop {
-  0% {
-    opacity: 0;
-    transform: scale(0.35) translateY(24px);
-  }
-
-  56% {
-    opacity: 1;
-    transform: scale(1.08) translateY(-8px);
-  }
-
-  76% {
-    transform: scale(0.96) translateY(2px);
-  }
-
-  100% {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-}
-
 @keyframes study-completion-particle-burst {
   0% {
     opacity: 0;
@@ -121,14 +98,13 @@
 
 @media (max-width: 420px) {
   .study-completion-celebration__image {
-    width: 96vw;
     max-height: 48vh;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .study-completion-celebration__image {
-    animation: study-completion-character-fade 500ms ease-out both;
+    animation: none;
   }
 
   .study-completion-celebration__particle {
@@ -140,12 +116,10 @@
 @keyframes study-completion-character-fade {
   from {
     opacity: 0;
-    transform: scale(0.94);
   }
 
   to {
     opacity: 1;
-    transform: scale(1);
   }
 }
 

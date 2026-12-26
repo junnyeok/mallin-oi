@@ -21,6 +21,7 @@ import { createCalendarDeletionQueue } from './calendar-deletion.js';
 import {
   beginCompletionAudioSession,
   endCompletionAudioSession,
+  playNativeCompletionSound,
   shouldPlayCompletionSound,
 } from './completion-audio-session.js';
 import { openCalendarDetailSheet } from './calendar-entry-sheet.js';
@@ -1151,6 +1152,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     pauseBgm: pauseBgmForExternalAudio,
     restoreBgm: restoreBgmAfterExternalAudio,
     shouldPlaySound: shouldPlayCompletionSound,
+    playNativeSound: playNativeCompletionSound,
     beginAudioSession: beginCompletionAudioSession,
     endAudioSession: endCompletionAudioSession,
   });
@@ -1660,6 +1662,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     isCurrent,
     pageRoot,
     getViewDate: () => state.viewDate,
+    onEnterGroup: (view) => Object.assign(state, view),
     renderAll,
     onModeChange: reloadStoreForMode,
     runCalendarLoad: loadingController?.runLatest,

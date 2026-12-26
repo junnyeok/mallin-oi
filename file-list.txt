@@ -164,6 +164,7 @@
 ./android/app/src/main/assets/public/images/calendar/logo-study.png
 ./android/app/src/main/assets/public/images/calendar/logo-work.png
 ./android/app/src/main/assets/public/images/calendar/study-completion-celebration.png
+./android/app/src/main/assets/public/images/calendar/study-completion-group.webp
 ./android/app/src/main/assets/public/images/character-effects/spider-web-effect-01.png
 ./android/app/src/main/assets/public/images/characters/brocolli.png
 ./android/app/src/main/assets/public/images/characters/tomato.png
@@ -1051,6 +1052,7 @@
 ./images/calendar/logo-study.png
 ./images/calendar/logo-work.png
 ./images/calendar/study-completion-celebration.png
+./images/calendar/study-completion-group.webp
 ./images/character-effects/autumn-leaves-effect-01.svg
 ./images/character-effects/banknote-toss-effect-01.svg
 ./images/character-effects/cucumber-heart.png
@@ -1444,6 +1446,7 @@
 ./ios/App/App/public/images/calendar/logo-study.png
 ./ios/App/App/public/images/calendar/logo-work.png
 ./ios/App/App/public/images/calendar/study-completion-celebration.png
+./ios/App/App/public/images/calendar/study-completion-group.webp
 ./ios/App/App/public/images/character-effects/spider-web-effect-01.png
 ./ios/App/App/public/images/characters/brocolli.png
 ./ios/App/App/public/images/characters/tomato.png
@@ -1925,6 +1928,7 @@
 ./www/images/calendar/logo-study.png
 ./www/images/calendar/logo-work.png
 ./www/images/calendar/study-completion-celebration.png
+./www/images/calendar/study-completion-group.webp
 ./www/images/character-effects/autumn-leaves-effect-01.svg
 ./www/images/character-effects/banknote-toss-effect-01.svg
 ./www/images/character-effects/cucumber-heart.png

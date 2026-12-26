@@ -2026,6 +2026,7 @@ async function initPageCalendar(loadingController, user, isCurrent) {
     isCurrent,
     pageRoot,
     getViewDate: () => state.viewDate,
+    onEnterGroup: (view) => Object.assign(state, view),
     renderAll,
     onModeChange: reloadStoreForMode,
     runCalendarLoad: loadingController?.runLatest,

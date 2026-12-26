@@ -1,10 +1,11 @@
 export const STUDY_COMPLETION_IMAGE_PATH =
-  './images/calendar/study-completion-celebration.png';
+  './images/calendar/study-completion-group.webp';
 export const STUDY_COMPLETION_AUDIO_PATH = './assets/mp3/mallinoi-reward.mp3';
 export const STUDY_COMPLETION_PARTICLE_LIMIT = 18;
 export const STUDY_COMPLETION_AUDIO_GAIN = 2.25;
 
 const PARTICLES = ['🎉', '🎊', '✨', '⭐', '💚'];
+const AUDIO_RESUME_TIMEOUT_MS = 300;
 
 function stopAudio(audio) {
   if (!audio) return;
@@ -35,7 +36,6 @@ export function createStudyCompletionAudioOutput({
 
   try {
     context = new AudioContextClass();
-    source = context.createMediaElementSource(player);
     compressor = context.createDynamicsCompressor();
     output = context.createGain();
 
@@ -46,9 +46,10 @@ export function createStudyCompletionAudioOutput({
     compressor.release.value = 0.25;
     output.gain.value = Math.max(1, Number(gain) || 1);
 
-    source.connect(compressor);
     compressor.connect(output);
     output.connect(context.destination);
+    source = context.createMediaElementSource(player);
+    source.connect(compressor);
   } catch {
     void context?.close?.();
     return null;
@@ -57,7 +58,7 @@ export function createStudyCompletionAudioOutput({
   return {
     async resume() {
       if (context.state === 'suspended') await context.resume();
-      return context.state !== 'suspended';
+      return context.state === 'running';
     },
     close() {
       source?.disconnect?.();
@@ -76,6 +77,7 @@ export function createStudyCompletionCelebration({
   pauseBgm = () => null,
   restoreBgm = async () => false,
   shouldPlaySound = async () => true,
+  playNativeSound = async () => null,
   beginAudioSession = async () => false,
   endAudioSession = async () => false,
   imagePath = STUDY_COMPLETION_IMAGE_PATH,
@@ -92,6 +94,8 @@ export function createStudyCompletionCelebration({
   let bgmHandle = null;
   let nativeAudioSessionActive = false;
   let pendingAudioRelease = Promise.resolve();
+  let pendingAudioStart = Promise.resolve();
+  let artwork = null;
   let destroyed = false;
   let runSequence = 0;
   let activePlaybackSequence = 0;
@@ -177,12 +181,14 @@ export function createStudyCompletionCelebration({
 
   function ensureAudio() {
     if (audio) return audio;
-    audio = soundFactory();
-    audio.preload = 'auto';
-    audio.playsInline = true;
-    audio.loop = false;
-    audio.src = pathResolver(audioPath);
-    audio.addEventListener?.('ended', () => {
+    const player = soundFactory();
+    audio = player;
+    player.preload = 'auto';
+    player.playsInline = true;
+    player.loop = false;
+    player.src = pathResolver(audioPath);
+    player.addEventListener?.('ended', () => {
+      if (audio !== player || !activePlaybackSequence) return;
       const sequence = activePlaybackSequence;
       activePlaybackSequence = 0;
       if (sequence && sequence === runSequence && !destroyed) {
@@ -191,17 +197,19 @@ export function createStudyCompletionCelebration({
       }
       void queueAudioRelease();
     });
-    audio.addEventListener?.('error', () => {
+    player.addEventListener?.('error', () => {
+      if (audio !== player || !activePlaybackSequence) return;
       const sequence = activePlaybackSequence;
       activePlaybackSequence = 0;
       void queueAudioRelease();
       scheduleCleanup(sequence, durationMs);
     });
-    return audio;
+    return player;
   }
 
   function prepare() {
     if (destroyed) return false;
+    ensureArtwork();
     try {
       ensureAudio().load?.();
       return true;
@@ -210,9 +218,13 @@ export function createStudyCompletionCelebration({
     }
   }
 
+  function isCurrentRun(sequence) {
+    return sequence === runSequence && !destroyed && overlay?.isConnected;
+  }
+
   async function playSound(sequence) {
     await pendingAudioRelease.catch(() => {});
-    if (destroyed || sequence !== runSequence) return false;
+    if (!isCurrentRun(sequence)) return false;
 
     let soundAllowed = false;
     try {
@@ -221,7 +233,29 @@ export function createStudyCompletionCelebration({
       soundAllowed = false;
     }
 
-    if (destroyed || sequence !== runSequence || !soundAllowed) return false;
+    if (!isCurrentRun(sequence) || !soundAllowed) return false;
+
+    bgmHandle = pauseBgm('study-completion-celebration');
+    let nativePlayback = null;
+    try {
+      nativePlayback = await playNativeSound();
+    } catch {
+      // Keep the original media player available if native playback fails.
+    }
+    if (nativePlayback?.played) nativeAudioSessionActive = true;
+
+    if (!isCurrentRun(sequence) || nativePlayback?.played === false) {
+      await queueAudioRelease();
+      return false;
+    }
+    if (nativePlayback?.played) {
+      const soundDuration = Number(nativePlayback.durationMs);
+      scheduleCleanup(
+        sequence,
+        soundDuration > 0 ? Math.min(soundDuration + 80, audioEndFallbackMs) : durationMs,
+      );
+      return true;
+    }
 
     let player = ensureAudio();
     stopAudio(player);
@@ -232,15 +266,13 @@ export function createStudyCompletionCelebration({
       // 일부 WebView에서는 명시적 load가 없어도 play가 가능하다.
     }
 
-    bgmHandle = pauseBgm('study-completion-celebration');
-
     try {
       nativeAudioSessionActive = Boolean(await beginAudioSession());
     } catch {
       nativeAudioSessionActive = false;
     }
 
-    if (destroyed || sequence !== runSequence) {
+    if (!isCurrentRun(sequence)) {
       stopAudio(player);
       await queueAudioRelease();
       return false;
@@ -252,25 +284,31 @@ export function createStudyCompletionCelebration({
       gain: audioGain,
     });
     if (audioOutput) {
+      const output = audioOutput;
+      let resumeTimeout;
       try {
-        const resumed = await audioOutput.resume();
+        const resumed = await Promise.race([
+          output.resume(),
+          new Promise((resolve) => {
+            resumeTimeout = windowRef.setTimeout(() => resolve(false), AUDIO_RESUME_TIMEOUT_MS);
+          }),
+        ]);
         if (!resumed) throw new Error('audio output remained suspended');
       } catch {
+        if (audioOutput !== output) return false;
         stopAudio(player);
-        void audioOutput.close?.();
+        void output.close?.();
         audioOutput = null;
         audio = null;
+        if (!isCurrentRun(sequence)) return false;
         player = ensureAudio();
-        player.src = pathResolver(audioPath);
-        try {
-          player.load?.();
-        } catch {
-          // 증폭 경로를 열 수 없으면 기본 최대 음량으로 재생한다.
-        }
+        player.volume = 1;
+      } finally {
+        windowRef.clearTimeout(resumeTimeout);
       }
     }
 
-    if (destroyed || sequence !== runSequence) {
+    if (!isCurrentRun(sequence)) {
       stopAudio(player);
       if (audioOutput) {
         void audioOutput.close?.();
@@ -285,7 +323,7 @@ export function createStudyCompletionCelebration({
 
     try {
       await player.play();
-      if (destroyed || sequence !== runSequence) {
+      if (!isCurrentRun(sequence)) {
         activePlaybackSequence = 0;
         stopAudio(player);
         await queueAudioRelease();
@@ -299,17 +337,21 @@ export function createStudyCompletionCelebration({
     }
   }
 
+  function ensureArtwork() {
+    if (artwork) return artwork;
+    artwork = documentRef.createElement('img');
+    artwork.className = 'study-completion-celebration__image';
+    artwork.alt = '';
+    artwork.setAttribute('aria-hidden', 'true');
+    artwork.decoding = 'async';
+    artwork.src = pathResolver(imagePath);
+    return artwork;
+  }
+
   function createOverlay(reducedMotion) {
     const root = documentRef.createElement('div');
     root.className = 'study-completion-celebration';
     root.dataset.reducedMotion = reducedMotion ? 'true' : 'false';
-
-    const image = documentRef.createElement('img');
-    image.className = 'study-completion-celebration__image';
-    image.src = pathResolver(imagePath);
-    image.alt = '';
-    image.setAttribute('aria-hidden', 'true');
-    image.decoding = 'async';
 
     const particleCount = Math.min(
       STUDY_COMPLETION_PARTICLE_LIMIT,
@@ -352,7 +394,7 @@ export function createStudyCompletionCelebration({
     status.setAttribute('aria-live', 'polite');
     status.textContent = '일정 완료! 잘했어!';
 
-    root.append(image, particles, status);
+    root.append(ensureArtwork(), particles, status);
     return root;
   }
 
@@ -367,7 +409,10 @@ export function createStudyCompletionCelebration({
     documentRef.body.append(overlay);
 
     scheduleCleanup(sequence, audioEndFallbackMs);
-    void playSound(sequence)
+    pendingAudioStart = pendingAudioStart
+      .catch(() => {})
+      .then(() => playSound(sequence));
+    void pendingAudioStart
       .then((started) => {
         if (!started) scheduleCleanup(sequence, durationMs);
       })
@@ -383,6 +428,7 @@ export function createStudyCompletionCelebration({
     runSequence += 1;
     cleanup();
     audio = null;
+    artwork = null;
   }
 
   return {
