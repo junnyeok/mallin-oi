@@ -49,15 +49,57 @@ function renderRow(post, currentId) {
   `;
 }
 
-function bindListSwipe(listEl, changePage, signal) {
+function bindListSwipe(listEl, track, { canChangePage, changePage }, signal) {
   let gesture = null;
+  let offset = 0;
+  let motion = null;
   let suppressClickUntil = 0;
+
+  function reset() {
+    gesture = null;
+    motion?.cancel();
+    motion = null;
+    offset = 0;
+    track.style.removeProperty('transform');
+  }
+
+  function settle(delta) {
+    const destination = -delta * listEl.clientWidth;
+    const finish = () => {
+      reset();
+      if (delta) changePage(delta);
+    };
+
+    if (offset === destination || typeof track.animate !== 'function'
+      || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      finish();
+      return;
+    }
+
+    const animation = track.animate([
+      { transform: `translate3d(${offset}px, 0, 0)` },
+      { transform: `translate3d(${destination}px, 0, 0)` },
+    ], { duration: 230, easing: 'cubic-bezier(.22, .7, .26, 1)', fill: 'forwards' });
+    motion = animation;
+    animation.finished.then(() => {
+      if (motion === animation) finish();
+    }, () => {});
+  }
+
+  function cancelGesture() {
+    if (gesture?.axis === 'horizontal') {
+      suppressClickUntil = performance.now() + 500;
+      settle(0);
+    }
+    gesture = null;
+  }
 
   listEl.addEventListener('touchstart', (event) => {
     if (event.touches.length !== 1) {
-      gesture = null;
+      cancelGesture();
       return;
     }
+    if (motion) return;
 
     const touch = event.touches[0];
     gesture = {
@@ -71,25 +113,32 @@ function bindListSwipe(listEl, changePage, signal) {
 
   listEl.addEventListener('touchmove', (event) => {
     if (event.touches.length !== 1) {
-      gesture = null;
+      cancelGesture();
       return;
     }
     if (!gesture) return;
     const touch = event.touches[0];
     if (touch.identifier !== gesture.id) return;
+    const deltaX = touch.clientX - gesture.startX;
 
     if (!gesture.axis) {
-      const deltaX = Math.abs(touch.clientX - gesture.startX);
       const deltaY = Math.abs(touch.clientY - gesture.startY);
       if (!deltaX && !deltaY) return;
 
       // Cancel the first horizontal move before the browser locks native scrolling.
-      gesture.axis = event.cancelable && deltaX > deltaY ? 'horizontal' : 'vertical';
+      gesture.axis = event.cancelable && Math.abs(deltaX) > deltaY ? 'horizontal' : 'vertical';
     }
 
     if (gesture.axis !== 'horizontal') return;
     if (event.cancelable) event.preventDefault();
     event.stopPropagation();
+
+    const direction = deltaX < 0 ? 1 : -1;
+    const distance = Math.abs(deltaX);
+    offset = Math.sign(deltaX) * (canChangePage(direction)
+      ? Math.min(distance, listEl.clientWidth)
+      : Math.min(distance * 0.25, 44));
+    track.style.transform = `translate3d(${offset}px, 0, 0)`;
   }, { passive: false, signal });
 
   listEl.addEventListener('touchend', (event) => {
@@ -101,25 +150,32 @@ function bindListSwipe(listEl, changePage, signal) {
 
     suppressClickUntil = performance.now() + 500;
     const deltaX = touch.clientX - startX;
+    const direction = deltaX < 0 ? 1 : -1;
     const threshold = Math.max(40, Math.min(72, listEl.clientWidth * 0.12));
-    if (Math.abs(deltaX) >= threshold) changePage(deltaX < 0 ? 1 : -1);
+    settle(Math.abs(deltaX) >= threshold && canChangePage(direction) ? direction : 0);
   }, { passive: true, signal });
 
-  listEl.addEventListener('touchcancel', () => { gesture = null; }, { passive: true, signal });
+  listEl.addEventListener('touchcancel', cancelGesture, { passive: true, signal });
   listEl.addEventListener('click', (event) => {
-    if (event.detail === 0 || performance.now() >= suppressClickUntil) return;
+    if (event.detail === 0 || (!motion && performance.now() >= suppressClickUntil)) return;
     event.preventDefault();
     event.stopPropagation();
   }, { capture: true, signal });
+  signal.addEventListener('abort', reset, { once: true });
+  return reset;
 }
 
 export async function initPostDetailList() {
   const listEl = document.getElementById('detailPostList');
+  const track = listEl?.querySelector('.post-detail-list__track');
+  const rows = track?.querySelector('.post-detail-list__rows');
+  const prevRows = track?.querySelector('.post-detail-list__preview--prev');
+  const nextRows = track?.querySelector('.post-detail-list__preview--next');
   const prevBtn = document.getElementById('detailPrevBtn');
   const nextBtn = document.getElementById('detailNextBtn');
   const pageInfo = document.getElementById('detailPageInfo');
 
-  if (!listEl || !prevBtn || !nextBtn || !pageInfo) return;
+  if (!rows || !prevRows || !nextRows || !prevBtn || !nextBtn || !pageInfo) return;
 
   const listeners = new AbortController();
   const { signal } = listeners;
@@ -135,7 +191,7 @@ export async function initPostDetailList() {
     if (signal.aborted || !listEl.isConnected) return;
     listeners.abort();
     console.error('[post-detail-list] load failed:', e);
-    listEl.innerHTML = `<div class="empty">다른 게시물을 불러오지 못했어.</div>`;
+    rows.innerHTML = `<div class="empty">다른 게시물을 불러오지 못했어.</div>`;
     return;
   }
   if (signal.aborted || !listEl.isConnected) {
@@ -149,31 +205,50 @@ export async function initPostDetailList() {
   const currentIndex = source.findIndex((p) => Number(p.id) === currentId);
   let page = Math.floor(Math.max(0, currentIndex) / perPage) + 1;
 
-  function render() {
-    const start = (page - 1) * perPage;
-    const pagePosts = source.slice(start, start + perPage);
+  function canChangePage(delta) {
+    return page + delta >= 1 && page + delta <= totalPages;
+  }
 
-    listEl.innerHTML =
-      pagePosts.length === 0
-        ? `<div class="empty">게시물이 없어.</div>`
-        : pagePosts.map((post) => renderRow(post, currentId)).join('');
+  function render() {
+    const visiblePosts = [];
+    for (const [pane, delta] of [[prevRows, -1], [rows, 0], [nextRows, 1]]) {
+      pane.hidden = !canChangePage(delta);
+      if (pane.hidden) {
+        pane.replaceChildren();
+        continue;
+      }
+      const start = (page + delta - 1) * perPage;
+      const pagePosts = source.slice(start, start + perPage);
+      pane.innerHTML = pagePosts.length
+        ? pagePosts.map((post) => renderRow(post, currentId)).join('')
+        : '<div class="empty">게시물이 없어.</div>';
+      visiblePosts.push(...pagePosts);
+    }
 
     pageInfo.textContent = `${page} / ${totalPages}`;
-    prevBtn.disabled = page <= 1;
-    nextBtn.disabled = page >= totalPages;
-    void updatePostListCommentCounts(pagePosts, listEl);
+    prevBtn.disabled = !canChangePage(-1);
+    nextBtn.disabled = !canChangePage(1);
+    void updatePostListCommentCounts(visiblePosts, listEl);
   }
 
   function changePage(delta) {
-    const nextPage = page + delta;
-    if (nextPage < 1 || nextPage > totalPages) return;
-    page = nextPage;
+    if (!canChangePage(delta)) return;
+    page += delta;
     render();
   }
 
-  prevBtn.addEventListener('click', () => changePage(-1), { signal });
-  nextBtn.addEventListener('click', () => changePage(1), { signal });
-  if (totalPages > 1) bindListSwipe(listEl, changePage, signal);
+  const resetSwipe = totalPages > 1
+    ? bindListSwipe(listEl, track, { canChangePage, changePage }, signal)
+    : null;
+
+  prevBtn.addEventListener('click', () => {
+    resetSwipe?.();
+    changePage(-1);
+  }, { signal });
+  nextBtn.addEventListener('click', () => {
+    resetSwipe?.();
+    changePage(1);
+  }, { signal });
 
   render();
 }

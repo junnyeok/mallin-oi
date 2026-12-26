@@ -388,7 +388,15 @@
                 </h2>
               </div>
 
-              <div class="post-detail-list__rows posts-all__rows" id="detailPostList"></div>
+              <div class="post-detail-list__viewport" id="detailPostList">
+                <div class="post-detail-list__track">
+                  <div class="post-detail-list__preview post-detail-list__preview--prev posts-all__rows"
+                    aria-hidden="true" inert hidden></div>
+                  <div class="post-detail-list__rows posts-all__rows"></div>
+                  <div class="post-detail-list__preview post-detail-list__preview--next posts-all__rows"
+                    aria-hidden="true" inert hidden></div>
+                </div>
+              </div>
 
               <div class="post-detail-list__pager" role="group" aria-label="다른 게시물 페이지 이동">
                 <button

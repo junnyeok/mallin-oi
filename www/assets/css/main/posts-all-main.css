@@ -311,8 +311,28 @@ a.post-row.post-detail-row.is-current .post-row__meta {
   font-weight: 800;
 }
 
-.post-detail-list__rows {
+.post-detail-list__viewport {
+  overflow: hidden;
+  overflow: clip;
   touch-action: pan-y pinch-zoom;
+}
+
+.post-detail-list__track {
+  position: relative;
+}
+
+.post-detail-list__preview {
+  position: absolute;
+  top: 0;
+  width: 100%;
+}
+
+.post-detail-list__preview--prev {
+  right: 100%;
+}
+
+.post-detail-list__preview--next {
+  left: 100%;
 }
 
 .post-detail-list__pager {
