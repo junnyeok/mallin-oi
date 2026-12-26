@@ -154,7 +154,6 @@ test('compact header transport reflects the current song, pause and next state',
 test('now-playing cover and seek follow the selected track even with the queue closed', async () => {
   const { api, player, elements } = harness();
   const coverAttributes = new Map();
-  const wheelClasses = new Set();
   const seekAttributes = new Map();
   const seek = {
     id: 'bgmNowSeek',
@@ -168,9 +167,6 @@ test('now-playing cover and seek follow the selected track even with the queue c
     setAttribute: (key, value) => coverAttributes.set(key, value),
     removeAttribute: key => coverAttributes.delete(key),
   };
-  elements.bgmNowCover = { classList: {
-    toggle: (name, enabled) => enabled ? wheelClasses.add(name) : wheelClasses.delete(name),
-  } };
   elements.bgmNowSeek = seek;
   elements.bgmNowElapsed = {};
   elements.bgmNowDuration = {};
@@ -179,7 +175,7 @@ test('now-playing cover and seek follow the selected track even with the queue c
   api.syncNowPlaying();
   assert.equal(elements.bgmNowTrack.textContent, 'Track 1');
   assert.equal(coverAttributes.get('src'), '/cover-1.webp');
-  assert.equal(wheelClasses.has('is-playing'), true);
+  assert.equal(elements.bgmNowCoverImage.hidden, false);
   assert.equal(elements.bgmNowDuration.textContent, '3:20');
   assert.equal(seek.disabled, false);
 
@@ -188,7 +184,6 @@ test('now-playing cover and seek follow the selected track even with the queue c
   api.syncNowPlaying();
   assert.equal(elements.bgmNowTrack.textContent, 'Track 2');
   assert.equal(coverAttributes.get('src'), '/cover-2.webp');
-  assert.equal(wheelClasses.has('is-playing'), false);
   seek.value = '500';
   api.previewSeek(seek);
   assert.equal(player.currentTime, 100);

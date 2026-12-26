@@ -230,7 +230,7 @@ html.bgm-modal-open body {
 
 .bgm-panel {
   --bgm-panel-padding: clamp(14px, 4vw, 24px);
-  --bgm-disc-size: clamp(114px, calc(var(--bgm-panel-available, 640px) - 290px), 272px);
+  --bgm-art-size: clamp(114px, calc(var(--bgm-panel-available, 640px) - 290px), 272px);
   position: fixed;
   inset: var(--bgm-panel-top, 12px) auto auto var(--bgm-panel-left, 12px);
   margin: 0;
@@ -330,7 +330,7 @@ html.bgm-modal-open body {
 
 @media (max-height: 650px) {
   .bgm-panel {
-    --bgm-disc-size: clamp(96px, calc(var(--bgm-panel-available, 640px) - 318px), 232px);
+    --bgm-art-size: clamp(96px, calc(var(--bgm-panel-available, 640px) - 318px), 232px);
   }
 
   .bgm-panel__now-playing {
@@ -344,63 +344,23 @@ html.bgm-modal-open body {
 }
 
 .bgm-now__art {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  place-items: center;
-  padding: 14px;
-  border: 1px solid #e1eacb;
-  border-radius: 20px;
-  background: radial-gradient(ellipse at 50% 40%, #f6fbdc 0%, #e8f0d1 100%);
-  isolation: isolate;
-}
-
-.bgm-now__record {
   position: relative;
-  display: grid;
-  place-items: center;
-  width: min(100%, var(--bgm-disc-size));
-  aspect-ratio: 1;
-  border: 1px solid #273323;
-  border-radius: 50%;
-  background:
-    conic-gradient(from 220deg, transparent 0, rgba(224, 238, 196, 0.17) 32deg, transparent 64deg 171deg, rgba(224, 238, 196, 0.11) 190deg, transparent 230deg),
-    repeating-radial-gradient(circle closest-side, #181e17 0 2px, #293127 3px, #151b15 4px);
-  box-shadow: 0 9px 18px rgba(36, 48, 24, 0.32), inset 0 0 0 3px #191f17;
-  animation: bgmLpSpin 4s linear infinite paused;
-}
-
-.bgm-now__record.is-playing {
-  animation-play-state: running;
-}
-
-.bgm-now__label {
-  position: absolute;
-  display: grid;
-  place-items: center;
-  width: 89%;
+  align-self: center;
+  width: min(100%, var(--bgm-art-size));
   aspect-ratio: 1;
   overflow: hidden;
-  border: 1px solid #566547;
-  border-radius: 50%;
-  background: radial-gradient(circle at 43% 40%, #36472a, #202a1b 84%);
+  border-radius: 14px;
+  background: #e9efd9;
+  box-shadow: 0 8px 20px rgb(37 56 18 / 16%);
 }
 
 .bgm-now__cover-image {
-  display: block;
-  width: 80%;
-  aspect-ratio: 1;
-  object-fit: contain;
-}
-
-.bgm-now__record::after {
-  content: '';
   position: absolute;
-  width: 5.5%;
-  aspect-ratio: 1;
-  border: 2px solid #dce7bd;
-  border-radius: 50%;
-  background: #151c12;
-  box-shadow: 0 0 0 3px rgba(24, 33, 18, 0.51);
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .bgm-now__track {
@@ -563,7 +523,6 @@ html.bgm-modal-open body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bgm-now__record,
   .bgm-item.is-playing .bgm-item__cover {
     animation: none;
   }

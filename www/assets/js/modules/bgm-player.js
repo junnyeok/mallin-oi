@@ -588,7 +588,6 @@ function syncNowPlaying() {
     }
     cover.hidden = !coverPath;
   }
-  $('bgmNowCover')?.classList.toggle('is-playing', Boolean(track?.id === currentTrackId && isPlaying));
   updateSeekControls();
 }
 
