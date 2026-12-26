@@ -4,7 +4,11 @@ const openFrame = { transform: 'translateY(0)', opacity: 1 };
 
 // Keep the real hidden/expanded state in sync immediately. Only the closing
 // animation is allowed to paint a hidden panel, and its controls stay inert.
-export function setFloatingPanelExpanded(panel, button, expanded, { offsetY = 42 } = {}) {
+export function setFloatingPanelExpanded(panel, button, expanded, {
+  offsetY = 42,
+  openDuration = 220,
+  openEasing = 'cubic-bezier(.2,.75,.25,1)',
+} = {}) {
   if (!panel) return;
   button?.setAttribute('aria-expanded', String(expanded));
   if (panel.hidden === !expanded) return;
@@ -29,10 +33,10 @@ export function setFloatingPanelExpanded(panel, button, expanded, { offsetY = 42
     return;
   }
 
-  const duration = expanded ? 220 : 200;
+  const duration = expanded ? openDuration : 200;
   const animation = panel.animate([from, expanded ? openFrame : closedFrame], {
     duration,
-    easing: expanded ? 'cubic-bezier(.2,.75,.25,1)' : 'ease-in',
+    easing: expanded ? openEasing : 'ease-in',
     fill: 'both',
   });
   const cleanup = () => {

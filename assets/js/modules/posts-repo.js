@@ -4,7 +4,7 @@ import { getBlockedMemberIds } from './community-safety.js';
 export const ALLOWED_CATEGORIES = new Set(['general', 'study', 'work', 'event', 'career']);
 
 const LATEST_FIELDS = 'id, title, category, views, total_reactions_count, author_id, author_nickname, created_at, is_private';
-const SUMMARY_FIELDS = `${LATEST_FIELDS}, excerpt, tags, pinned, likes_count, dislikes_count, updated_at`;
+const SUMMARY_FIELDS = `${LATEST_FIELDS}, tags, pinned, likes_count, dislikes_count, updated_at`;
 const pendingSummaries = new WeakMap();
 const pendingCommentCounts = new WeakMap();
 
@@ -123,7 +123,6 @@ export function mapPostRow(row, commentCount = 0) {
   return {
     id: row.id,
     title: String(row?.title || ''),
-    excerpt: String(row?.excerpt || ''),
     body: safeBody,
     category: normalizeCategory(row?.category),
     date: formatDateOnly(row?.created_at),
@@ -262,7 +261,6 @@ export async function loadCareerMonthlyBest(awardMonth, limit = 5) {
       {
         id: row.post_id,
         title: row.post_title,
-        excerpt: '',
         body: '',
         category: row.category || 'general',
         created_at: row.created_at,
@@ -335,7 +333,7 @@ export async function loadEditablePostById(id) {
     const { data: fallbackData, error: fallbackError } = await supabase
       .from('posts')
       .select(
-        'id, title, excerpt, body, category, tags, pinned, media_items, author_id, author_nickname, is_private',
+        'id, title, body, category, tags, pinned, media_items, author_id, author_nickname, is_private',
       )
       .eq('id', safeId)
       .maybeSingle();

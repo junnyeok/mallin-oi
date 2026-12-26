@@ -260,13 +260,13 @@ async function renderAuthor(post) {
       href="${publicProfileHref(post.authorId)}"
     >${nickname}</a>${privateMark}
     <span class="character-effect-wrap post-author__character-effect-wrap">
-  <img
-    class="post-author__character character-effect-character"
-    src="${escapeHtml(characterImageUrl)}"
-    alt="${nickname} 캐릭터"
-  />
-  ${characterEffectHtml}
-</span>
+      <img
+        class="post-author__character character-effect-character"
+        src="${escapeHtml(characterImageUrl)}"
+        alt="${nickname} 캐릭터"
+      />
+      ${characterEffectHtml}
+    </span>
   </span>
 `;
     prepareCharacterEffects(authorEl);
@@ -285,13 +285,13 @@ async function renderAuthor(post) {
     />
     <span>${nickname}</span>${privateMark}
     <span class="character-effect-wrap post-author__character-effect-wrap">
-  <img
-    class="post-author__character character-effect-character"
-    src="${escapeHtml(DEFAULT_CHARACTER_IMAGE)}"
-    alt="${nickname} 캐릭터"
-  />
-  ${characterEffectHtml}
-</span>
+      <img
+        class="post-author__character character-effect-character"
+        src="${escapeHtml(DEFAULT_CHARACTER_IMAGE)}"
+        alt="${nickname} 캐릭터"
+      />
+      ${characterEffectHtml}
+    </span>
   </span>
 `;
   prepareCharacterEffects(authorEl);
@@ -890,13 +890,11 @@ function applyPost(post, secretPassword = null) {
   syncHomeTheme();
 
   const titleEl = $('postTitle');
-  const excerptEl = $('postExcerpt');
   const privateBadge = $('postPrivateBadge');
   const viewsEl = $('postViews');
   const reactionMetaEl = $('postReactionMeta');
 
   if (titleEl) titleEl.textContent = post.title || '';
-  if (excerptEl) excerptEl.textContent = post.excerpt || '';
 
   if (privateBadge) privateBadge.hidden = !post.isPrivate;
 

@@ -23,15 +23,16 @@
 .post-head {
   display: flex;
   flex-direction: column;
-  gap: var(--space-12);
+  gap: var(--space-6);
 }
 
-.post-head > :is(.post-excerpt, .post-tags):empty {
+.post-head > .post-tags:empty {
   display: none;
 }
 
 .post-head__top {
   display: flex;
+  margin-block-end: var(--space-6);
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-12);
@@ -185,12 +186,6 @@ button.post-meta__link {
   word-break: break-word;
 }
 
-.post-excerpt {
-  font-size: var(--text-body);
-  color: var(--color-text-sub);
-  word-break: break-word;
-}
-
 .post-author-meta-block {
   display: flex;
   flex-direction: column;
@@ -289,12 +284,6 @@ button.post-meta__link {
   opacity: 1;
 }
 
-.post-author {
-  font-size: var(--text-small);
-  font-weight: 600;
-  margin: 0;
-}
-
 .post-author__link,
 .comment-author-link {
   color: inherit;
@@ -346,15 +335,13 @@ button.post-meta__link {
   overflow-wrap: anywhere;
 }
 
-/* The header gap also leaves room for the banknotes above the post author. */
-.post-author:has([data-character-effect-banknote]) {
-  padding-block-start: calc(var(--post-author-character-size) * 0.27);
-}
-
+/* Leave room for the animation above the character. */
+.post-author__character-effect-wrap:has([data-character-effect-banknote]),
 .comment-author-character-effect-wrap:has([data-character-effect-banknote]) {
   margin-block-start: calc(var(--post-author-character-size) * 0.16);
 }
 
+.post-author [data-character-effect-id='cha-cash-01'],
 .comment-author-wrap [data-character-effect-id='cha-cash-01'] {
   max-width: calc(var(--post-author-character-size) * 1.2);
 }
@@ -403,19 +390,6 @@ button.post-meta__link {
 @media (max-width: 700px) {
   .post {
     --post-author-character-size: 80px;
-  }
-
-  .post-excerpt:not(:empty) + .post-author-meta-block {
-    margin-block-start: calc(-1 * var(--space-8));
-  }
-
-  .post-excerpt:not(:empty) + .post-author-meta-block .post-author:has([data-character-effect-banknote]) {
-    padding-block-start: 0;
-  }
-
-  /* Keep the banknotes below the summary even on a wide character. */
-  .post-excerpt:not(:empty) + .post-author-meta-block .post-author [data-character-effect-id='cha-cash-01'] {
-    max-width: calc(var(--post-author-character-size) * 1.2);
   }
 }
 

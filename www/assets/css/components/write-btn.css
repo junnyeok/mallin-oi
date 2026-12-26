@@ -101,6 +101,11 @@
   position: relative;
 }
 
+.service-menu.is-open {
+  --service-menu-slide-duration: 400ms;
+  --service-menu-slide-easing: cubic-bezier(.3, .62, .32, 1);
+}
+
 .service-menu-btn {
   display: inline-flex;
   align-items: center;
@@ -163,7 +168,7 @@
   pointer-events: none;
   touch-action: none;
   z-index: 1490;
-  transition: opacity 220ms ease;
+  transition: opacity var(--service-menu-slide-duration, 220ms) ease;
 }
 
 .service-menu__panel {
@@ -187,7 +192,8 @@
   transform: translateX(100%);
   pointer-events: none;
 
-  transition: transform 220ms ease;
+  transition: transform var(--service-menu-slide-duration, 220ms)
+    var(--service-menu-slide-easing, ease);
 }
 
 .service-menu__panel.is-swipe-dragging {

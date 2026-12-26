@@ -183,7 +183,6 @@ function renderPostRow(post, selectedKeys) {
       <a class="history-row__link" href="${post.url}">
         <div class="history-row__main">
           <div class="history-row__title">${escapeHtml(post.title)}</div>
-          <div class="history-row__body">${escapeHtml(post.excerpt || '(요약 없음)')}</div>
         </div>
         <span class="history-row__meta">
           <span>${formatDateTime(post.createdAt || post.date)}</span>
@@ -251,7 +250,7 @@ async function loadMyPostsByAuthorId(authorId) {
   const { data, error } = await supabase
     .from('posts')
     .select(
-      'id, title, excerpt, body, tags, pinned, views, media_items, author_id, author_nickname, created_at, updated_at, is_private',
+      'id, title, body, tags, pinned, views, media_items, author_id, author_nickname, created_at, updated_at, is_private',
     )
     .eq('author_id', authorId)
     .order('created_at', { ascending: false })
@@ -262,7 +261,6 @@ async function loadMyPostsByAuthorId(authorId) {
   return (data || []).map((row) => ({
     id: row.id,
     title: String(row?.title || ''),
-    excerpt: String(row?.excerpt || ''),
     body: String(row?.body || ''),
     date: formatDateOnly(row?.created_at),
     createdAt: row?.created_at,
@@ -354,7 +352,7 @@ function filterPostsByKeyword(posts, keyword) {
   if (!keyword) return posts;
 
   return posts.filter((post) =>
-    includesKeyword([post.title, post.excerpt, post.body], keyword),
+    includesKeyword([post.title, post.body], keyword),
   );
 }
 

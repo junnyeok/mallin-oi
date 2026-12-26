@@ -142,7 +142,6 @@ function renderMyPostRow(post) {
     <a class="mypage-row" href="${post.url}">
       <div class="mypage-row__main">
         <div class="mypage-row__title">${escapeHtml(post.title)}</div>
-        <div class="mypage-row__body">${escapeHtml(post.excerpt || '(요약 없음)')}</div>
       </div>
       <span class="mypage-row__meta">
         ${formatMMDD(post.date)}

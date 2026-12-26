@@ -209,6 +209,7 @@ function setPanelDesc(text) {
   const desc = $('bgmPanelDesc');
   if (desc) desc.textContent = text;
   updateMiniPlayer();
+  syncNowPlaying();
 }
 
 function getTabPlaybackState({ includeBackgroundPaused = false } = {}) {
@@ -557,6 +558,7 @@ function renderPlaybackIcon(action) {
     previous: '<rect x="5" y="5" width="3" height="14" rx="1"/><path d="M18 5.5v13L8 12Z"/>',
     next: '<rect x="16" y="5" width="3" height="14" rx="1"/><path d="M6 5.5v13L16 12Z"/>',
     shuffle: '<g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h2c5 0 5 12 10 12h6m-4-4 4 4-4 3M3 18h2c1.4 0 2.5-1.2 3.5-3M12 8c1-1.2 1.8-2 3-2h6m-4-3 4 3-4 4"/></g>',
+    queue: '<g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1"/></g>',
     sequential: '<g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V6h16m-4-4 4 4-4 4M20 15v3H4m4-4-4 4 4 4"/></g>',
   };
   return `<svg class="bgm-control-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${shapes[action] || shapes.play}</svg>`;
@@ -573,7 +575,7 @@ function updateMiniPlayer() {
 
   const button = $('bgmBtn');
   const trackState = isPlaying ? '재생 중' : '선택된 곡';
-  button?.setAttribute('aria-label', track ? `BGM 목록, ${trackState} ${track.title}` : 'BGM 목록');
+  button?.setAttribute('aria-label', track ? `BGM 플레이어, ${trackState} ${track.title}` : 'BGM 플레이어');
 
   const play = $('bgmMiniPlayToggleBtn');
   if (play) {
@@ -586,6 +588,24 @@ function updateMiniPlayer() {
 
   const next = $('bgmMiniNextBtn');
   if (next) next.disabled = !track;
+}
+
+function syncNowPlaying() {
+  const track = hasAuthenticatedUser() ? getCurrentTrack() : null;
+  const title = $('bgmNowTrack');
+  const cover = $('bgmNowCoverImage');
+  if (title) title.textContent = track?.title || '배경음악';
+  if (cover) {
+    const coverPath = track?.coverPath || '';
+    if (coverPath && cover.getAttribute('src') !== coverPath) {
+      cover.setAttribute('src', coverPath);
+    } else if (!coverPath) {
+      cover.removeAttribute('src');
+    }
+    cover.hidden = !coverPath;
+  }
+  $('bgmNowCover')?.classList.toggle('is-playing', Boolean(track?.id === currentTrackId && isPlaying));
+  updateSeekControls();
 }
 
 function updatePanelDesc() {
@@ -619,7 +639,7 @@ function updatePanelDesc() {
   }
 
   if (isPlaying) {
-    setPanelDesc(`지금 재생 중: ${track.title}`);
+    setPanelDesc('지금 재생 중');
     return;
   }
 
@@ -630,18 +650,18 @@ function updatePanelDesc() {
     return;
   }
 
-  setPanelDesc(`현재 선택된 곡: ${track.title}`);
+  setPanelDesc('현재 선택된 곡');
 }
 
 // Scroll only the BGM list, leaving the page and the saved playlist order alone.
 function revealCurrentTrack({ force = false } = {}) {
-  if (!panelOpen) return;
+  if (!panelOpen || $('bgmQueueView')?.hidden) return;
   const id = getCurrentTrack()?.id;
   if (!id || (!force && id === lastRevealedTrackId)) return;
   if (revealFrame !== null) cancelAnimationFrame(revealFrame);
   revealFrame = requestAnimationFrame(() => {
     revealFrame = null;
-    if (!panelOpen) return;
+    if (!panelOpen || $('bgmQueueView')?.hidden) return;
     const list = $('bgmList');
     const card = list?.children[currentIndex];
     if (!list || !card) return;
@@ -1333,39 +1353,55 @@ function paintSeekControl(input, ratio, duration = 0) {
   const fraction = Math.min(1, Math.max(0, ratio));
   input.style.setProperty('--bgm-progress', `${fraction * 100}%`);
   input.parentElement?.style?.setProperty('--bgm-progress', `${fraction * 100}%`);
-  const text = duration > 0
-    ? `${formatPlaybackTime(fraction * duration)} / ${formatPlaybackTime(duration)}`
-    : `${Math.round(fraction * 100)}%`;
+  const elapsed = formatPlaybackTime(fraction * duration);
+  const total = duration > 0 ? formatPlaybackTime(duration) : '—:—';
+  const text = duration > 0 ? `${elapsed} / ${total}` : '재생 시간 확인 중';
   input.setAttribute('aria-valuetext', text);
   input.title = text;
-  const time = input.parentElement?.querySelector('.bgm-item__time');
-  if (time) time.textContent = duration > 0 ? text : '—:—';
+  if (input.id === 'bgmNowSeek') {
+    $('bgmNowElapsed').textContent = elapsed;
+    $('bgmNowDuration').textContent = total;
+  } else {
+    const time = input.parentElement?.querySelector('.bgm-item__time');
+    if (time) time.textContent = duration > 0 ? text : total;
+  }
+}
+
+function getSeekTrackIndex(input) {
+  return input.id === 'bgmNowSeek' ? currentIndex : Number(input.dataset.bgmSeek);
+}
+
+function getTrackSeekState(track) {
+  if (!track) return { duration: 0, position: 0, loaded: false };
+  const loaded = track.id === currentTrackId && Boolean(audio?.src);
+  const released = releasedTrackPosition?.trackId === track.id ? releasedTrackPosition : null;
+  const duration = loaded && Number.isFinite(audio.duration) && audio.duration > 0
+    ? audio.duration
+    : released?.duration || trackDurations.get(track.id) || 0;
+  const position = released?.currentTime ?? (loaded ? audio.currentTime : 0);
+  return { duration, position, loaded };
 }
 
 function updateSeekControls() {
-  const list = $('bgmList');
-  if (!list) return;
-  list.querySelectorAll('[data-bgm-seek]').forEach((input) => {
+  const inputs = Array.from($('bgmList')?.querySelectorAll('[data-bgm-seek]') || []);
+  const nowSeek = $('bgmNowSeek');
+  if (nowSeek) inputs.push(nowSeek);
+  inputs.forEach((input) => {
     // Never replace the thumb under a user's finger or keyboard focus.
     if (scrubbingSeek === input) return;
-    const track = playlist[Number(input.dataset.bgmSeek)];
-    const loaded = track?.id === currentTrackId;
-    const duration = loaded && Number.isFinite(audio?.duration) && audio.duration > 0
-      ? audio.duration : trackDurations.get(track?.id) || 0;
-    const position = releasedTrackPosition?.trackId === track?.id
-      ? releasedTrackPosition.currentTime : audio?.currentTime || 0;
-    const ratio = loaded && duration > 0 ? position / duration : 0;
-    input.value = String(Math.round(ratio * 1000));
+    const track = hasAuthenticatedUser() ? playlist[getSeekTrackIndex(input)] : null;
+    const { duration, position } = getTrackSeekState(track);
+    if (input === nowSeek) input.disabled = !track || duration <= 0;
+    const ratio = duration > 0 ? (Number(position) || 0) / duration : 0;
+    input.value = String(Math.round(Math.min(1, Math.max(0, ratio)) * 1000));
     paintSeekControl(input, ratio, duration);
   });
 }
 
 function previewSeek(input) {
-  const track = playlist[Number(input.dataset.bgmSeek)];
+  const track = playlist[getSeekTrackIndex(input)];
   const ratio = Number(input.value) / 1000;
-  const loaded = track?.id === currentTrackId;
-  const duration = loaded && Number.isFinite(audio?.duration) && audio.duration > 0
-    ? audio.duration : trackDurations.get(track?.id) || 0;
+  const { duration, loaded } = getTrackSeekState(track);
   paintSeekControl(input, ratio, duration);
   if (releasedTrackPosition?.trackId === track?.id && duration > 0) {
     releasedTrackPosition.currentTime = ratio * duration;
@@ -1447,14 +1483,34 @@ function positionBgmPanel() {
   const margin = 12;
   const topLimit = viewportTop + margin;
   const bottom = viewportTop + viewportHeight - bottomNavHeight - margin;
-  const minimumSpace = Math.min(330, bottom - topLimit);
-  const top = Math.max(topLimit, Math.min(rect.bottom + 8, bottom - minimumSpace));
-  const width = Math.min(380, viewportWidth - 2 * margin);
+  const playerHeight = Math.max(0, Math.min(680, bottom - topLimit));
+  const top = Math.max(topLimit, Math.min(rect.bottom + 8, bottom - playerHeight));
+  const width = Math.max(0, Math.min(420, viewportWidth - 2 * margin));
   const left = Math.max(viewportLeft + margin, Math.min(rect.left, viewportLeft + viewportWidth - width - margin));
 
   panel.style.setProperty('--bgm-panel-top', `${top}px`);
   panel.style.setProperty('--bgm-panel-left', `${left}px`);
+  panel.style.setProperty('--bgm-panel-width', `${width}px`);
   panel.style.setProperty('--bgm-panel-available', `${Math.max(0, bottom - top)}px`);
+}
+
+function showBgmQueue(showQueue, { moveFocus = false } = {}) {
+  const playerView = $('bgmNowPlaying');
+  const queueView = $('bgmQueueView');
+  const queueBtn = $('bgmQueueBtn');
+  const backBtn = $('bgmBackBtn');
+  const title = $('bgmPanelTitle');
+  if (!playerView || !queueView || !queueBtn || !backBtn || !title) return;
+
+  playerView.hidden = showQueue;
+  queueView.hidden = !showQueue;
+  backBtn.hidden = !showQueue;
+  const settingsLink = $('bgmSettingsLink');
+  if (settingsLink) settingsLink.hidden = !showQueue;
+  queueBtn.setAttribute('aria-expanded', String(showQueue));
+  title.textContent = showQueue ? '재생 목록' : '배경음악';
+  if (showQueue) revealCurrentTrack({ force: true });
+  if (moveFocus) (showQueue ? backBtn : queueBtn).focus({ preventScroll: true });
 }
 
 function openPanel() {
@@ -1462,10 +1518,15 @@ function openPanel() {
   const panel = $('bgmPanel');
   if (!btn || !panel) return;
 
+  showBgmQueue(false);
   positionBgmPanel();
-  setFloatingPanelExpanded(panel, btn, true, { offsetY: -42 });
+  setFloatingPanelExpanded(panel, btn, true, {
+    offsetY: -42,
+    openDuration: 380,
+    openEasing: 'cubic-bezier(.3,.62,.32,1)',
+  });
   panelOpen = true;
-  revealCurrentTrack({ force: true });
+  $('bgmCloseBtn')?.focus({ preventScroll: true });
   const userId = authenticatedUserId;
   if (userId) loadItemOrder(userId, 'bgm').then(() => {
     if (authenticatedUserId === userId) {
@@ -1480,8 +1541,10 @@ function closePanel() {
   const panel = $('bgmPanel');
   if (!btn || !panel) return;
 
+  const restoreFocus = panelOpen && panel.contains?.(document.activeElement);
   setFloatingPanelExpanded(panel, btn, false, { offsetY: -42 });
   panelOpen = false;
+  if (restoreFocus) btn.focus({ preventScroll: true });
 }
 
 function bindBgmSettingsQuickLink() {
@@ -1807,10 +1870,17 @@ async function setupBgmPlayer() {
 
   // Inject SVG only after the header partial is fetched: Live Server otherwise
   // injects its reload script at every </svg> and truncates the response body.
-  for (const [id, icon] of [['bgmModeBtn', playbackMode], ['bgmPreviousBtn', 'previous'], ['bgmPlayToggleBtn', 'play'], ['bgmNextBtn', 'next'], ['bgmMiniPlayToggleBtn', 'play'], ['bgmMiniNextBtn', 'next']]) {
+  for (const [id, icon] of [['bgmModeBtn', playbackMode], ['bgmPreviousBtn', 'previous'], ['bgmPlayToggleBtn', 'play'], ['bgmNextBtn', 'next'], ['bgmQueueBtn', 'queue'], ['bgmMiniPlayToggleBtn', 'play'], ['bgmMiniNextBtn', 'next']]) {
     const control = $(id);
     if (control) control.innerHTML = renderPlaybackIcon(icon);
   }
+
+  const queueBtn = $('bgmQueueBtn');
+  const backBtn = $('bgmBackBtn');
+  const closeBtn = $('bgmCloseBtn');
+  if (queueBtn) queueBtn.onclick = () => showBgmQueue(true, { moveFocus: true });
+  if (backBtn) backBtn.onclick = () => showBgmQueue(false, { moveFocus: true });
+  if (closeBtn) closeBtn.onclick = closePanel;
 
   bindBgmSettingsQuickLink();
 
@@ -1879,33 +1949,35 @@ async function setupBgmPlayer() {
 
   await syncPlaylistWithSelection({ autoPlay: false });
 
-  list.onpointerdown = (event) => {
+  panel.onpointerdown = (event) => {
     scrubbingSeek = event.target.closest('[data-bgm-seek]');
   };
   const releaseSeek = () => { scrubbingSeek = null; };
-  list.onpointerup = releaseSeek;
-  list.onpointercancel = releaseSeek;
-  list.onkeydown = (event) => {
+  panel.onpointerup = releaseSeek;
+  panel.onpointercancel = releaseSeek;
+  panel.onkeydown = (event) => {
     if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
       scrubbingSeek = event.target.closest('[data-bgm-seek]');
     }
   };
-  list.onkeyup = releaseSeek;
-  list.oninput = (event) => {
+  panel.onkeyup = releaseSeek;
+  panel.oninput = (event) => {
     const input = event.target.closest('[data-bgm-seek]');
     if (input) previewSeek(input);
   };
-  list.onchange = async (event) => {
+  panel.onchange = async (event) => {
     const input = event.target.closest('[data-bgm-seek]');
-    if (input) await seekTrack(Number(input.dataset.bgmSeek), Number(input.value) / 1000);
+    if (input) await seekTrack(getSeekTrackIndex(input), Number(input.value) / 1000);
   };
-  list.addEventListener('focusout', () => {
+  panel.onfocusout = () => {
     releaseSeek();
     updateSeekControls();
-  });
+  };
 
   list.onclick = async (event) => {
-    const actionBtn = event.target.closest('[data-bgm-index]');
+    const actionBtn = event.target.closest('[data-bgm-index]') ||
+      event.target.closest('.bgm-item__title, .bgm-item__cover')
+        ?.closest('.bgm-item')?.querySelector('[data-bgm-index]');
     if (!actionBtn) return;
 
     const index = Number(actionBtn.dataset.bgmIndex || 0);

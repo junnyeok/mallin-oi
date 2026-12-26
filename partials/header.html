@@ -72,7 +72,7 @@
             data-type="title"
             aria-pressed="true"
           >
-            제목/요약
+            제목
           </button>
           <button
             type="button"
@@ -102,7 +102,7 @@
             aria-expanded="false"
             aria-controls="searchTypeMenu"
           >
-            <span class="search-type-current__label">제목/요약</span>
+            <span class="search-type-current__label">제목</span>
             <span class="search-type-current__arrow" aria-hidden="true">▾</span>
           </button>
 
@@ -120,7 +120,7 @@
               role="menuitemradio"
               aria-checked="true"
             >
-              제목/요약
+              제목
             </button>
             <button
               type="button"
@@ -170,38 +170,62 @@
           </button>
         </div>
 
-        <section class="bgm-panel" id="bgmPanel" role="dialog" aria-label="배경음악 목록" hidden>
+        <section class="bgm-panel" id="bgmPanel" role="dialog" aria-labelledby="bgmPanelTitle" hidden>
           <div class="bgm-panel__head">
-            <strong class="bgm-panel__title">배경음악</strong>
-            <div class="bgm-panel__controls">
-              <button type="button" class="bgm-panel__toggle bgm-player-control" id="bgmModeBtn" aria-label="순차 반복 재생 중 · 랜덤 재생으로 전환" title="순차 반복 재생 중 · 랜덤 재생으로 전환" aria-pressed="false">
-                <span aria-hidden="true"></span>
-              </button>
-              <button type="button" class="bgm-panel__toggle bgm-player-control" id="bgmPreviousBtn" aria-label="이전 곡" title="이전 곡">
-                <span aria-hidden="true"></span>
-              </button>
-              <button type="button" class="bgm-panel__toggle bgm-player-control" id="bgmPlayToggleBtn" aria-label="재생" title="재생">
-                <span aria-hidden="true"></span>
-              </button>
-              <button type="button" class="bgm-panel__toggle bgm-player-control" id="bgmNextBtn" aria-label="다음 곡" title="다음 곡">
-                <span aria-hidden="true"></span>
+            <button type="button" class="bgm-panel__icon-btn" id="bgmBackBtn" aria-label="재생 화면으로 돌아가기" hidden>
+              <span aria-hidden="true">‹</span>
+            </button>
+            <strong class="bgm-panel__title" id="bgmPanelTitle">배경음악</strong>
+            <div class="bgm-panel__head-actions">
+              <a class="bgm-panel__icon-btn bgm-panel__quick-link" id="bgmSettingsLink"
+                href="__BASE__inventory.html#bgm-inventory" aria-label="BGM 설정" title="BGM 설정" hidden>
+                <img src="__BASE__images/heading-icons/bgm-inventory.webp" width="32" height="32" alt="" />
+              </a>
+              <button type="button" class="bgm-panel__icon-btn" id="bgmCloseBtn" aria-label="배경음악 닫기">
+                <span aria-hidden="true">×</span>
               </button>
             </div>
           </div>
 
-          <p class="bgm-panel__desc" id="bgmPanelDesc">
-            배경음악을 불러오는 중이야.
-          </p>
+          <div class="bgm-panel__now-playing" id="bgmNowPlaying">
+            <div class="bgm-now__art" aria-hidden="true">
+              <div class="bgm-now__record" id="bgmNowCover">
+                <img id="bgmNowCoverImage" class="bgm-now__cover-image" alt="" hidden />
+              </div>
+            </div>
 
-          <a
-            class="bgm-panel__quick-link"
-            href="__BASE__inventory.html#bgm-inventory"
-          >
-            BGM 설정하러 가기
-          </a>
+            <div class="bgm-now__track">
+              <p class="bgm-now__track-title" id="bgmNowTrack">배경음악</p>
+              <p class="bgm-panel__desc" id="bgmPanelDesc">배경음악을 불러오는 중이야.</p>
+            </div>
 
-          <div class="bgm-panel__list" id="bgmList">
-            <div class="bgm-empty">등록된 배경음악을 확인하는 중이야.</div>
+            <div class="bgm-now__seek">
+              <div class="bgm-now__seek-track">
+                <input type="range" id="bgmNowSeek" class="bgm-item__progress" data-bgm-seek
+                  min="0" max="1000" step="1" value="0" aria-label="재생 위치" disabled />
+                <span class="bgm-item__rail" aria-hidden="true"><span class="bgm-item__thumb"></span></span>
+              </div>
+              <div class="bgm-now__times" aria-hidden="true">
+                <span id="bgmNowElapsed">0:00</span>
+                <span id="bgmNowDuration">—:—</span>
+              </div>
+            </div>
+
+            <div class="bgm-panel__controls">
+              <button type="button" class="bgm-panel__toggle bgm-player-control" id="bgmModeBtn" aria-label="순차 반복 재생 중 · 랜덤 재생으로 전환" aria-pressed="false" disabled></button>
+              <button type="button" class="bgm-panel__toggle bgm-player-control" id="bgmPreviousBtn" aria-label="이전 곡" disabled></button>
+              <button type="button" class="bgm-panel__toggle bgm-player-control" id="bgmPlayToggleBtn" aria-label="재생" disabled></button>
+              <button type="button" class="bgm-panel__toggle bgm-player-control" id="bgmNextBtn" aria-label="다음 곡" disabled></button>
+              <button type="button" class="bgm-panel__toggle bgm-player-control" id="bgmQueueBtn" aria-label="BGM 목록 보기" aria-controls="bgmQueueView" aria-expanded="false" title="BGM 목록">
+                <span aria-hidden="true">☰</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="bgm-panel__queue" id="bgmQueueView" hidden>
+            <div class="bgm-panel__list" id="bgmList">
+              <div class="bgm-empty">등록된 배경음악을 확인하는 중이야.</div>
+            </div>
           </div>
         </section>
       </div>

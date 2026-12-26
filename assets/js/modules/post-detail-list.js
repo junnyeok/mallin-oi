@@ -49,6 +49,70 @@ function renderRow(post, currentId) {
   `;
 }
 
+function bindListSwipe(listEl, changePage, signal) {
+  let gesture = null;
+  let suppressClickUntil = 0;
+
+  listEl.addEventListener('touchstart', (event) => {
+    if (event.touches.length !== 1) {
+      gesture = null;
+      return;
+    }
+
+    const touch = event.touches[0];
+    gesture = {
+      id: touch.identifier,
+      startX: touch.clientX,
+      startY: touch.clientY,
+      axis: null,
+    };
+    suppressClickUntil = 0;
+  }, { passive: true, signal });
+
+  listEl.addEventListener('touchmove', (event) => {
+    if (event.touches.length !== 1) {
+      gesture = null;
+      return;
+    }
+    if (!gesture) return;
+    const touch = event.touches[0];
+    if (touch.identifier !== gesture.id) return;
+
+    if (!gesture.axis) {
+      const deltaX = Math.abs(touch.clientX - gesture.startX);
+      const deltaY = Math.abs(touch.clientY - gesture.startY);
+      if (!deltaX && !deltaY) return;
+
+      // Cancel the first horizontal move before the browser locks native scrolling.
+      gesture.axis = event.cancelable && deltaX > deltaY ? 'horizontal' : 'vertical';
+    }
+
+    if (gesture.axis !== 'horizontal') return;
+    if (event.cancelable) event.preventDefault();
+    event.stopPropagation();
+  }, { passive: false, signal });
+
+  listEl.addEventListener('touchend', (event) => {
+    const touch = event.changedTouches[0];
+    if (!gesture || touch?.identifier !== gesture.id) return;
+    const { axis, startX } = gesture;
+    gesture = null;
+    if (axis !== 'horizontal') return;
+
+    suppressClickUntil = performance.now() + 500;
+    const deltaX = touch.clientX - startX;
+    const threshold = Math.max(40, Math.min(72, listEl.clientWidth * 0.12));
+    if (Math.abs(deltaX) >= threshold) changePage(deltaX < 0 ? 1 : -1);
+  }, { passive: true, signal });
+
+  listEl.addEventListener('touchcancel', () => { gesture = null; }, { passive: true, signal });
+  listEl.addEventListener('click', (event) => {
+    if (event.detail === 0 || performance.now() >= suppressClickUntil) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }, { capture: true, signal });
+}
+
 export async function initPostDetailList() {
   const listEl = document.getElementById('detailPostList');
   const prevBtn = document.getElementById('detailPrevBtn');
@@ -57,6 +121,10 @@ export async function initPostDetailList() {
 
   if (!listEl || !prevBtn || !nextBtn || !pageInfo) return;
 
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  window.addEventListener('mallin:before-pjax-swap', () => listeners.abort(), { once: true, signal });
+
   const sp = new URLSearchParams(window.location.search);
   const currentId = Number(sp.get('id') || 0);
 
@@ -64,50 +132,48 @@ export async function initPostDetailList() {
   try {
     posts = await loadPostSummaries(listEl.closest('main'));
   } catch (e) {
+    if (signal.aborted || !listEl.isConnected) return;
+    listeners.abort();
     console.error('[post-detail-list] load failed:', e);
     listEl.innerHTML = `<div class="empty">다른 게시물을 불러오지 못했어.</div>`;
     return;
   }
-  if (!listEl.isConnected) return;
+  if (signal.aborted || !listEl.isConnected) {
+    listeners.abort();
+    return;
+  }
 
   const source = sortByDateDesc(posts);
-  const PER_PAGE = 5;
-
+  const perPage = 5;
+  const totalPages = Math.max(1, Math.ceil(source.length / perPage));
   const currentIndex = source.findIndex((p) => Number(p.id) === currentId);
-  let page = currentIndex >= 0 ? Math.floor(currentIndex / PER_PAGE) + 1 : 1;
+  let page = Math.floor(Math.max(0, currentIndex) / perPage) + 1;
 
   function render() {
-    const safeTotalPages = Math.max(1, Math.ceil(source.length / PER_PAGE));
-
-    if (page > safeTotalPages) page = safeTotalPages;
-    if (page < 1) page = 1;
-
-    const start = (page - 1) * PER_PAGE;
-    const pagePosts = source.slice(start, start + PER_PAGE);
+    const start = (page - 1) * perPage;
+    const pagePosts = source.slice(start, start + perPage);
 
     listEl.innerHTML =
       pagePosts.length === 0
         ? `<div class="empty">게시물이 없어.</div>`
         : pagePosts.map((post) => renderRow(post, currentId)).join('');
 
-    pageInfo.textContent = `${page} / ${safeTotalPages}`;
+    pageInfo.textContent = `${page} / ${totalPages}`;
     prevBtn.disabled = page <= 1;
-    nextBtn.disabled = page >= safeTotalPages;
+    nextBtn.disabled = page >= totalPages;
     void updatePostListCommentCounts(pagePosts, listEl);
   }
 
-  prevBtn.addEventListener('click', () => {
-    if (page <= 1) return;
-    page -= 1;
+  function changePage(delta) {
+    const nextPage = page + delta;
+    if (nextPage < 1 || nextPage > totalPages) return;
+    page = nextPage;
     render();
-  });
+  }
 
-  nextBtn.addEventListener('click', () => {
-    const safeTotalPages = Math.max(1, Math.ceil(source.length / PER_PAGE));
-    if (page >= safeTotalPages) return;
-    page += 1;
-    render();
-  });
+  prevBtn.addEventListener('click', () => changePage(-1), { signal });
+  nextBtn.addEventListener('click', () => changePage(1), { signal });
+  if (totalPages > 1) bindListSwipe(listEl, changePage, signal);
 
   render();
 }

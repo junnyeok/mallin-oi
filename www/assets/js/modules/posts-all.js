@@ -147,8 +147,7 @@ function filterPosts(posts, { q, type }) {
 
   return posts.filter((post) => {
     const title = String(post.title || '').toLowerCase();
-    const excerpt = String(post.excerpt || '').toLowerCase();
-    return title.includes(query) || excerpt.includes(query);
+    return title.includes(query);
   });
 }
 

@@ -39,7 +39,7 @@ export function initSearchNav({
     const safeType = normalizeType(type);
     if (safeType === 'tag') return '태그';
     if (safeType === 'author') return '작성자';
-    return '제목/요약';
+    return '제목';
   }
 
   function getTypeFromUrl() {

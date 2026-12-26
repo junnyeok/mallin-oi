@@ -60,7 +60,7 @@ function harness({ session = {}, local = {}, playing = true, audioSession, media
   const api = vm.runInNewContext(source + `
     if (enableVideoWatcher) ensureAudio();
     else audio = player;
-    playlist = [1,2,3].map(i => ({id: 'track-'+i, title: 'Track '+i}));
+    playlist = [1,2,3].map(i => ({id: 'track-'+i, title: 'Track '+i, coverPath: '/cover-'+i+'.webp'}));
     currentIndex = 0;
     currentTrackId = 'track-1';
     isPlaying = playing;
@@ -83,7 +83,7 @@ function harness({ session = {}, local = {}, playing = true, audioSession, media
       getPreferredIndex, syncPlaylistWithSelection,
       setCurrentTrackId: id => {currentTrackId=id;},
       setOwnedBgmList: tracks => {loadOwnedBgmList=async()=>tracks;},
-      getAdjacentTrackIndex, getBgmPlaybackState, updateMiniPlayer, mode: () => playbackMode, setIndex: i => {currentIndex=i;currentTrackId=playlist[i].id;},
+      getAdjacentTrackIndex, getBgmPlaybackState, updateMiniPlayer, syncNowPlaying, mode: () => playbackMode, setIndex: i => {currentIndex=i;currentTrackId=playlist[i].id;},
       reorder: () => { const id=getCurrentTrack().id; playlist.reverse(); currentIndex=playlist.findIndex(t=>t.id===id); }});
   `, context);
   const flushVideoResume = async () => {
@@ -133,6 +133,59 @@ test('compact header transport reflects the current song, pause and next state',
   assert.equal(elements.bgmMiniPlayToggleBtn.disabled, true);
   assert.equal(elements.bgmMiniNextBtn.disabled, true);
   assert.equal(elements.bgmMiniTrack.textContent, '배경음악');
+});
+
+test('now-playing cover and seek follow the selected track even with the queue closed', async () => {
+  const { api, player, elements } = harness();
+  const coverAttributes = new Map();
+  const wheelClasses = new Set();
+  const seekAttributes = new Map();
+  const seek = {
+    id: 'bgmNowSeek',
+    dataset: {},
+    style: { setProperty() {} },
+    setAttribute: (key, value) => seekAttributes.set(key, value),
+  };
+  elements.bgmNowTrack = {};
+  elements.bgmNowCoverImage = {
+    getAttribute: key => coverAttributes.get(key),
+    setAttribute: (key, value) => coverAttributes.set(key, value),
+    removeAttribute: key => coverAttributes.delete(key),
+  };
+  elements.bgmNowCover = { classList: {
+    toggle: (name, enabled) => enabled ? wheelClasses.add(name) : wheelClasses.delete(name),
+  } };
+  elements.bgmNowSeek = seek;
+  elements.bgmNowElapsed = {};
+  elements.bgmNowDuration = {};
+  elements.bgmQueueView = { hidden: true };
+
+  api.syncNowPlaying();
+  assert.equal(elements.bgmNowTrack.textContent, 'Track 1');
+  assert.equal(coverAttributes.get('src'), '/cover-1.webp');
+  assert.equal(wheelClasses.has('is-playing'), true);
+  assert.equal(elements.bgmNowDuration.textContent, '3:20');
+  assert.equal(seek.disabled, false);
+
+  await api.playNextTrack();
+  api.pauseTrack();
+  api.syncNowPlaying();
+  assert.equal(elements.bgmNowTrack.textContent, 'Track 2');
+  assert.equal(coverAttributes.get('src'), '/cover-2.webp');
+  assert.equal(wheelClasses.has('is-playing'), false);
+  seek.value = '500';
+  api.previewSeek(seek);
+  assert.equal(player.currentTime, 100);
+  assert.equal(seekAttributes.get('aria-valuetext'), '1:40 / 3:20');
+  assert.equal(elements.bgmNowElapsed.textContent, '1:40');
+  assert.equal(player.paused, true);
+
+  api.setAuthenticatedUser(null);
+  api.syncNowPlaying();
+  assert.equal(elements.bgmNowTrack.textContent, '배경음악');
+  assert.equal(elements.bgmNowCoverImage.hidden, true);
+  assert.equal(coverAttributes.has('src'), false);
+  assert.equal(seek.disabled, true);
 });
 
 test('manual BGM playback switches a previously ambient WebKit session to media playback', async () => {
@@ -395,16 +448,22 @@ test('current track is revealed in the list without extra space or repeated scro
   let callback;
   const styles = {};
   const list = {children: [{}, {getBoundingClientRect: () => ({top:320})}], lastElementChild: {offsetHeight:80}, clientHeight:400, clientTop:0, scrollTop:77, style:{setProperty:(key,value)=>styles[key]=value}, getBoundingClientRect:()=>({top:200})};
+  const queueView = { hidden: true };
   const api=vm.runInNewContext(`let panelOpen=true,currentIndex=1,lastRevealedTrackId='',revealFrame=null;${fn};({revealCurrentTrack,close:()=>panelOpen=false})`, {
-    $:()=>list, getCurrentTrack:()=>({id:'last-track'}), getComputedStyle:()=>({paddingTop:'8px'}),
+    $:id=>id==='bgmQueueView'?queueView:list, getCurrentTrack:()=>({id:'last-track'}), getComputedStyle:()=>({paddingTop:'8px'}),
     requestAnimationFrame:fn=>{callback=fn;return 1;},cancelAnimationFrame:()=>{},
   });
+  api.revealCurrentTrack();
+  assert.equal(callback,undefined);
+  queueView.hidden=false;
   api.revealCurrentTrack();callback();
   assert.equal(list.scrollTop,189);
   assert.equal(Object.keys(styles).length,0);
   callback=null; api.revealCurrentTrack();
   assert.equal(callback,null);
   api.revealCurrentTrack({force:true});assert.equal(typeof callback,'function');
+  queueView.hidden=true;callback();
+  assert.equal(list.scrollTop,189);
   api.close();callback=null;api.revealCurrentTrack({force:true});assert.equal(callback,null);
 });
 

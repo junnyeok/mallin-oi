@@ -105,7 +105,6 @@
                 </div>
 
                 <h1 class="post-title" id="postTitle">로딩중...</h1>
-                <p class="post-excerpt" id="postExcerpt"></p>
 
                 <div class="post-author-meta-block">
                   <p class="post-author" id="postAuthor">작성자 : -</p>
@@ -380,39 +379,37 @@
             <section
               class="post-detail-list posts-all__list"
               id="postOtherPostsSection"
-              aria-label="다른 게시물 목록"
+              aria-labelledby="postOtherPostsTitle"
             >
               <div class="post-detail-list__head">
-                <h2 class="post-detail-list__title">다른 게시물</h2>
+                <h2 class="post-detail-list__title" id="postOtherPostsTitle">
+                  <img class="site-heading-icon" src="./images/heading-icons/related.webp" width="32" height="32" alt="" />
+                  <span>다른 게시물</span>
+                </h2>
               </div>
 
-              <div class="posts-all__rows" id="detailPostList"></div>
+              <div class="post-detail-list__rows posts-all__rows" id="detailPostList"></div>
 
-              <div
-                class="post-detail-list__pager post posts-all__pager"
-                aria-label="목록 페이지네이션"
-              >
+              <div class="post-detail-list__pager" role="group" aria-label="다른 게시물 페이지 이동">
                 <button
                   type="button"
-                  class="weekly-nav__btn"
+                  class="post-detail-list__nav post-detail-list__nav--prev"
                   id="detailPrevBtn"
                   aria-label="이전 페이지"
-                >
-                  ←
-                </button>
+                  aria-controls="detailPostList"
+                  disabled
+                ></button>
 
-                <span class="post-detail-list__page" id="detailPageInfo"
-                  >1 / 1</span
-                >
+                <span class="post-detail-list__page" id="detailPageInfo" role="status">1 / 1</span>
 
                 <button
                   type="button"
-                  class="weekly-nav__btn"
+                  class="post-detail-list__nav post-detail-list__nav--next"
                   id="detailNextBtn"
                   aria-label="다음 페이지"
-                >
-                  →
-                </button>
+                  aria-controls="detailPostList"
+                  disabled
+                ></button>
               </div>
             </section>
           </div>

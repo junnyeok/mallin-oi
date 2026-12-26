@@ -858,11 +858,6 @@
 }
 
 @media (max-width: 768px) {
-  #excerpt.write-control--area {
-    height: 48px;
-    min-height: 48px;
-  }
-
   .write-emoticon-panel .emoticon-setting-link {
     width: 44px;
     height: 44px;

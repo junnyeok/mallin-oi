@@ -55,7 +55,6 @@ function createWriteLeaveGuard(form) {
   const editor = $('#bodyEditor');
   const watchedSelectors = [
     '#title',
-    '#excerpt',
     '#tags',
     '#body',
     '#isPrivate',
@@ -438,7 +437,7 @@ function setWriteModeUi(isEdit) {
   if (descEl) {
     descEl.textContent = isEdit
       ? '기존 게시물을 수정할 수 있어.'
-      : '제목, 요약, 본문을 입력해서 새 게시물을 등록해줘.';
+      : '제목과 본문을 입력해서 새 게시물을 등록해줘.';
   }
 
   if (submitBtn) {
@@ -2528,8 +2527,8 @@ function getPublicVideoContentType(item) {
   throw new Error('공개 동영상을 업로드할 수 없는 형식이야. MP4, MOV, WebM 등 지원하는 형식으로 다시 첨부해줘.');
 }
 
-function hasR2VideoReference(items, body, excerpt) {
-  return R2_VIDEO_LINK.test(body) || R2_VIDEO_LINK.test(excerpt) ||
+function hasR2VideoReference(items, body) {
+  return R2_VIDEO_LINK.test(body) ||
     items.some((item) => item.storage === 'r2' || R2_VIDEO_PATH.test(item.path) ||
       R2_VIDEO_LINK.test(item.url) || R2_VIDEO_LINK.test(item.originalUrl));
 }
@@ -2850,7 +2849,6 @@ function appendMissingExistingAttachmentsToEditor(items = []) {
 
 function fillWriteForm(post, isAdmin) {
   const titleEl = $('#title');
-  const excerptEl = $('#excerpt');
   const bodyEl = $('#body');
   const editorEl = getBodyEditor();
   const tagsEl = $('#tags');
@@ -2859,7 +2857,6 @@ function fillWriteForm(post, isAdmin) {
   const privatePasswordEl = $('#privatePassword');
 
   if (titleEl) titleEl.value = post.title || '';
-  if (excerptEl) excerptEl.value = post.excerpt || '';
   if (bodyEl) bodyEl.value = post.body || '';
 
   if (editorEl) {
@@ -2996,7 +2993,6 @@ export async function initWrite() {
 
     reconcileAttachmentStateWithEditor();
     const title = $('#title')?.value?.trim() || '';
-    const excerpt = $('#excerpt')?.value?.trim() || '';
     const body = syncBodyFromEditor().trim();
     const tags = parseTags($('#tags')?.value || '');
     const pinned = isAdmin ? !!$('#pinned')?.checked : false;
@@ -3011,7 +3007,7 @@ export async function initWrite() {
     }
 
     if (isPrivate) {
-      if (hasR2VideoReference(attachmentState, body, excerpt)) {
+      if (hasR2VideoReference(attachmentState, body)) {
         if (note) note.textContent = R2_PRIVATE_POST_MESSAGE;
         return;
       }
@@ -3073,7 +3069,6 @@ export async function initWrite() {
       if (editPostId) {
         const payload = {
           title,
-          excerpt,
           body: finalBody,
           tags,
           pinned,
@@ -3118,7 +3113,6 @@ export async function initWrite() {
 
       const payload = {
         title,
-        excerpt,
         body: finalBody,
         category: 'general',
         tags,

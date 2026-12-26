@@ -922,9 +922,6 @@ function renderMyPostRow(post) {
     <a class="profile-row" href="${post.url}">
       <div class="profile-row__main">
         <div class="profile-row__title">${escapeHtml(post.title)}</div>
-        <div class="profile-row__body">${escapeHtml(
-          post.excerpt || '(요약 없음)',
-        )}</div>
       </div>
       <span class="profile-row__meta">
         ${formatMMDD(post.date)}
