@@ -96,6 +96,20 @@ function createHarness() {
   };
 }
 
+test('슬라이드를 시작하기 전에 패널의 열리기 전 위치를 확정한다', () => {
+  const h = createHarness();
+  const measuredStates = [];
+  h.panel.getBoundingClientRect = () => {
+    measuredStates.push({ hidden: h.panel.hidden, open: h.isOpen() });
+    return { width: 346 };
+  };
+
+  h.open();
+
+  assert.deepEqual(measuredStates, [{ hidden: false, open: false }]);
+  assert.equal(h.isOpen(), true);
+});
+
 test('열 때 배경 위치를 저장하고 닫는 전환이 끝난 뒤 같은 위치로 복귀한다', () => {
   const h = createHarness();
   h.document.body.style.color = 'red';

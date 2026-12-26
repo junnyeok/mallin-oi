@@ -91,6 +91,9 @@ export function initServiceMenu() {
       backdrop.hidden = false;
     }
 
+    // Commit the offscreen position before starting the slide from a hidden panel.
+    panel.getBoundingClientRect();
+
     openFrame = requestAnimationFrame(() => {
       openFrame = null;
       menu.classList.add('is-open');
