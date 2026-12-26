@@ -292,7 +292,9 @@ test('루트/www가 일치하고 배경 고정·메뉴 내부 세로 스크롤·
   assert.match(css, /html\.service-menu-scroll-locked\s*\{[^}]*overscroll-behavior: none;/);
   assert.match(css, /\.service-menu__panel\s*\{[^}]*overflow-y: auto;[^}]*overscroll-behavior: contain;[^}]*touch-action: pan-y pinch-zoom;/);
   assert.match(css, /@keyframes service-menu-enter\s*\{\s*from\s*\{\s*transform: translate3d\(100%, 0, 0\)/);
-  assert.match(css, /--service-menu-enter-duration: 1200ms;/);
+  assert.match(css, /--service-menu-motion-duration: 220ms;/);
+  assert.match(css, /animation: service-menu-enter var\(--service-menu-motion-duration\)/);
+  assert.match(css, /transition: transform var\(--service-menu-motion-duration\)/);
   assert.match(css, /\.service-menu__backdrop\s*\{[^}]*touch-action: none;/);
   assert.match(css, /prefers-reduced-motion: reduce[\s\S]*\.service-menu__panel\s*\{\s*transition: none;/);
 });

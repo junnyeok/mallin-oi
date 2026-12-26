@@ -230,6 +230,7 @@ html.bgm-modal-open body {
 
 .bgm-panel {
   --bgm-panel-padding: clamp(14px, 4vw, 24px);
+  --bgm-panel-motion-duration: 200ms;
   --bgm-art-size: clamp(114px, calc(var(--bgm-panel-available, 640px) - 290px), 272px);
   position: fixed;
   inset: var(--bgm-panel-top, 12px) auto auto var(--bgm-panel-left, 12px);
@@ -261,16 +262,16 @@ html.bgm-modal-open body {
 
 @media (prefers-reduced-motion: no-preference) {
   .bgm-panel[open]:not([hidden]) {
-    animation: bgm-panel-enter 1200ms cubic-bezier(.33, .18, .67, .82) backwards;
+    animation: bgm-panel-enter var(--bgm-panel-motion-duration) ease-out backwards;
   }
 
   .bgm-panel[open]::backdrop {
-    animation: bgm-backdrop-enter 1200ms linear backwards;
+    animation: bgm-backdrop-enter var(--bgm-panel-motion-duration) linear backwards;
   }
 }
 
 @keyframes bgm-panel-enter {
-  from { transform: translate3d(0, calc(-1 * clamp(120px, 24vh, 180px)), 0); opacity: 0; }
+  from { transform: translate3d(0, -42px, 0); opacity: 0; }
   to { transform: translate3d(0, 0, 0); opacity: 1; }
 }
 

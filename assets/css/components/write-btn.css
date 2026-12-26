@@ -98,8 +98,7 @@
 ========================= */
 
 .service-menu {
-  --service-menu-enter-duration: 1200ms;
-  --service-menu-enter-easing: cubic-bezier(.33, .18, .67, .82);
+  --service-menu-motion-duration: 220ms;
   position: relative;
 }
 
@@ -197,7 +196,7 @@
   transform: translate3d(100%, 0, 0);
   pointer-events: none;
 
-  transition: transform 220ms ease;
+  transition: transform var(--service-menu-motion-duration) ease;
 }
 
 .service-menu__panel.is-swipe-dragging {
@@ -211,7 +210,7 @@
 
 /* Start from the right edge even when WebKit paints the newly shown drawer and its open state together. */
 .service-menu__panel.is-opening {
-  animation: service-menu-enter var(--service-menu-enter-duration) var(--service-menu-enter-easing) backwards;
+  animation: service-menu-enter var(--service-menu-motion-duration) ease backwards;
   transition: none;
 }
 
@@ -223,7 +222,7 @@
 .service-menu.is-open .service-menu__backdrop {
   opacity: 1;
   pointer-events: auto;
-  animation: service-menu-backdrop-enter var(--service-menu-enter-duration) linear backwards;
+  animation: service-menu-backdrop-enter var(--service-menu-motion-duration) linear backwards;
 }
 
 @keyframes service-menu-backdrop-enter {
