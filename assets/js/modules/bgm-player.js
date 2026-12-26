@@ -54,6 +54,7 @@ let audio = null;
 let playlist = [];
 let currentIndex = 0;
 let panelOpen = false;
+let bgmPageScroll = null;
 let lastRevealedTrackId = '';
 let revealFrame = null;
 let playBlocked = false;
@@ -400,27 +401,10 @@ function bindPanelGlobalEvents() {
   if (panelEventsBinded) return;
   panelEventsBinded = true;
 
-  document.addEventListener('click', (event) => {
-    if (!panelOpen) return;
-
-    const menu = $('bgmMenu');
-    // Playlist rendering can detach the clicked button before this event bubbles.
-    if (event.composedPath().includes(menu) || menu?.contains(event.target)) return;
-
-    closePanel();
-  });
-
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      closePanel();
-    }
-  });
-
   const repositionOpenPanel = () => {
     if (panelOpen) positionBgmPanel();
   };
   window.addEventListener('resize', repositionOpenPanel);
-  window.addEventListener('scroll', repositionOpenPanel, { passive: true });
   window.visualViewport?.addEventListener('resize', repositionOpenPanel);
   window.addEventListener('mallin:before-pjax-swap', closePanel);
 }
@@ -1519,7 +1503,11 @@ function openPanel() {
   if (!btn || !panel) return;
 
   showBgmQueue(false);
+  bgmPageScroll = { x: window.scrollX, y: window.scrollY };
+  document.body.style.setProperty('--bgm-page-scroll-top', `${-bgmPageScroll.y}px`);
+  document.documentElement.classList.add('bgm-modal-open');
   positionBgmPanel();
+  panel.showModal();
   setFloatingPanelExpanded(panel, btn, true, {
     offsetY: -42,
     openDuration: 380,
@@ -1539,12 +1527,32 @@ function openPanel() {
 function closePanel() {
   const btn = $('bgmBtn');
   const panel = $('bgmPanel');
-  if (!btn || !panel) return;
-
-  const restoreFocus = panelOpen && panel.contains?.(document.activeElement);
-  setFloatingPanelExpanded(panel, btn, false, { offsetY: -42 });
+  const restoreFocus = panelOpen && panel?.contains(document.activeElement);
   panelOpen = false;
-  if (restoreFocus) btn.focus({ preventScroll: true });
+  if (panel?.open) {
+    setFloatingPanelExpanded(panel, btn, false, { offsetY: -42 });
+    panel.close();
+  }
+
+  if (bgmPageScroll) {
+    const { x, y } = bgmPageScroll;
+    bgmPageScroll = null;
+    document.documentElement.classList.remove('bgm-modal-open');
+    document.body.style.removeProperty('--bgm-page-scroll-top');
+    window.scrollTo({ left: x, top: y, behavior: 'instant' });
+  }
+  if (restoreFocus) btn?.focus({ preventScroll: true });
+}
+
+function closeOnBgmBackdropClick(event) {
+  const panel = event.currentTarget;
+  if (event.target !== panel) return;
+  const rect = panel.getBoundingClientRect();
+  if (event.clientX >= rect.left && event.clientX <= rect.right
+    && event.clientY >= rect.top && event.clientY <= rect.bottom) return;
+
+  event.stopPropagation();
+  closePanel();
 }
 
 function bindBgmSettingsQuickLink() {
@@ -1698,6 +1706,7 @@ function bindPageLifecycleSave() {
     savePlaybackState();
   });
   window.addEventListener('pagehide', (event) => {
+    closePanel();
     // A BFCache page may remain alive after leaving the website. Do not keep its media playing.
     if (continuingSiteNavigation || (documentUnloading && !event.persisted)) {
       savePlaybackState();
@@ -1881,6 +1890,11 @@ async function setupBgmPlayer() {
   if (queueBtn) queueBtn.onclick = () => showBgmQueue(true, { moveFocus: true });
   if (backBtn) backBtn.onclick = () => showBgmQueue(false, { moveFocus: true });
   if (closeBtn) closeBtn.onclick = closePanel;
+  panel.onclick = closeOnBgmBackdropClick;
+  panel.oncancel = (event) => {
+    event.preventDefault();
+    closePanel();
+  };
 
   bindBgmSettingsQuickLink();
 

@@ -170,7 +170,7 @@
           </button>
         </div>
 
-        <section class="bgm-panel" id="bgmPanel" role="dialog" aria-labelledby="bgmPanelTitle" hidden>
+        <dialog class="bgm-panel" id="bgmPanel" aria-labelledby="bgmPanelTitle" hidden>
           <div class="bgm-panel__head">
             <button type="button" class="bgm-panel__icon-btn" id="bgmBackBtn" aria-label="재생 화면으로 돌아가기" hidden>
               <span aria-hidden="true">‹</span>
@@ -190,7 +190,9 @@
           <div class="bgm-panel__now-playing" id="bgmNowPlaying">
             <div class="bgm-now__art" aria-hidden="true">
               <div class="bgm-now__record" id="bgmNowCover">
-                <img id="bgmNowCoverImage" class="bgm-now__cover-image" alt="" hidden />
+                <div class="bgm-now__label">
+                  <img id="bgmNowCoverImage" class="bgm-now__cover-image" alt="" hidden />
+                </div>
               </div>
             </div>
 
@@ -227,7 +229,7 @@
               <div class="bgm-empty">등록된 배경음악을 확인하는 중이야.</div>
             </div>
           </div>
-        </section>
+        </dialog>
       </div>
 
       <div class="site-stats" data-site-stats hidden aria-live="polite">

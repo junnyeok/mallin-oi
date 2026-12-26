@@ -217,12 +217,25 @@ body {
   line-height: 1;
 }
 
+html.bgm-modal-open {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+html.bgm-modal-open body {
+  position: fixed;
+  inset: var(--bgm-page-scroll-top, 0px) 0 auto;
+  overflow: hidden;
+}
+
 .bgm-panel {
   --bgm-panel-padding: clamp(14px, 4vw, 24px);
   --bgm-disc-size: clamp(114px, calc(var(--bgm-panel-available, 640px) - 290px), 272px);
   position: fixed;
-  top: var(--bgm-panel-top, 12px);
-  left: var(--bgm-panel-left, 12px);
+  inset: var(--bgm-panel-top, 12px) auto auto var(--bgm-panel-left, 12px);
+  margin: 0;
+  padding: 0;
+  max-width: none;
   display: flex;
   flex-direction: column;
   width: var(--bgm-panel-width, min(420px, calc(100vw - 24px)));
@@ -235,6 +248,15 @@ body {
   box-shadow: 0 16px 48px rgba(37, 56, 18, 0.22);
   color: #263f1a;
   overscroll-behavior: contain;
+}
+
+.bgm-panel:not([open]) {
+  display: none;
+}
+
+.bgm-panel::backdrop {
+  background: rgb(21 31 15 / 23%);
+  touch-action: none;
 }
 
 .bgm-panel__head {
@@ -351,14 +373,23 @@ body {
   animation-play-state: running;
 }
 
-.bgm-now__record::before {
-  content: '';
+.bgm-now__label {
   position: absolute;
-  width: 69%;
+  display: grid;
+  place-items: center;
+  width: 89%;
   aspect-ratio: 1;
+  overflow: hidden;
   border: 1px solid #566547;
   border-radius: 50%;
-  background: radial-gradient(circle at 43% 40%, #647f45, #33472b 76%);
+  background: radial-gradient(circle at 43% 40%, #36472a, #202a1b 84%);
+}
+
+.bgm-now__cover-image {
+  display: block;
+  width: 80%;
+  aspect-ratio: 1;
+  object-fit: contain;
 }
 
 .bgm-now__record::after {
@@ -370,16 +401,6 @@ body {
   border-radius: 50%;
   background: #151c12;
   box-shadow: 0 0 0 3px rgba(24, 33, 18, 0.51);
-}
-
-.bgm-now__record > img {
-  position: relative;
-  display: block;
-  width: 69%;
-  aspect-ratio: 1;
-  object-fit: cover;
-  border-radius: 50%;
-  box-shadow: 0 0 0 1px #20251b;
 }
 
 .bgm-now__track {

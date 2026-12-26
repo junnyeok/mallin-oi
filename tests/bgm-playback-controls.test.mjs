@@ -24,8 +24,19 @@ function harness({ session = {}, local = {}, playing = true, audioSession, media
   const windowHandlers = {};
   const videoTimers = new Map();
   let timerId = 0;
-  const menu = { contains: () => false };
-  const panel = { hidden: false };
+  const pageClasses = new Set();
+  const scrollRestorations = [];
+  const pageStyles = new Map();
+  const menu = { getBoundingClientRect: () => ({ left: 18, bottom: 220 }) };
+  const panel = {
+    open: true,
+    hidden: false,
+    style: { setProperty() {} },
+    showModal() { this.open = true; },
+    close() { this.open = false; },
+    contains() { return false; },
+    getBoundingClientRect: () => ({ left: 18, right: 358, top: 20, bottom: 620 }),
+  };
   const list = { innerHTML: '', querySelectorAll: () => [] };
   const button = { setAttribute() {} };
   const player = Object.assign(new EventTarget(), { src: 'track-1.mp3', duration: 200, readyState: 1, currentTime: playing ? 37.5 : 0, paused: !playing, pause() { this.paused = true; }, removeAttribute(name) { if (name === 'src') this.src = ''; }, load() { if (!this.src) this.currentTime = 0; }, async play() { this.paused = false; } });
@@ -33,6 +44,8 @@ function harness({ session = {}, local = {}, playing = true, audioSession, media
   const context = {
     window: {
       __SITE_VERSION__: 'test', navigator: { audioSession, mediaSession },
+      scrollX: 0, scrollY: 340, innerWidth: 375, innerHeight: 720,
+      scrollTo: options => scrollRestorations.push(options),
       addEventListener: (type, fn) => { windowHandlers[type] = fn; },
       dispatchEvent: event => windowHandlers[event.type]?.(event),
       setTimeout: fn => { videoTimers.set(++timerId, fn); return timerId; },
@@ -47,9 +60,11 @@ function harness({ session = {}, local = {}, playing = true, audioSession, media
       hidden: visibility === 'hidden',
       getElementById: id => elements[id],
       querySelectorAll: () => videos || [],
+      querySelector: () => null,
+      documentElement: { classList: { add: name => pageClasses.add(name), remove: name => pageClasses.delete(name) } },
       addEventListener: (type, fn) => { handlers[type] = fn; },
       createElement: () => ({setAttribute() {}, remove() { delete elements[this.id]; }}),
-      body: {appendChild: (element) => { elements[element.id] = element; }},
+      body: {style: {setProperty: (key, value) => pageStyles.set(key, value), removeProperty: key => pageStyles.delete(key)}, appendChild: (element) => { elements[element.id] = element; }},
     },
     localStorage: storage(localStored),
     sessionStorage: storage(stored),
@@ -83,6 +98,7 @@ function harness({ session = {}, local = {}, playing = true, audioSession, media
       getPreferredIndex, syncPlaylistWithSelection,
       setCurrentTrackId: id => {currentTrackId=id;},
       setOwnedBgmList: tracks => {loadOwnedBgmList=async()=>tracks;},
+      openPanel, closePanel, closeOnBgmBackdropClick,
       getAdjacentTrackIndex, getBgmPlaybackState, updateMiniPlayer, syncNowPlaying, mode: () => playbackMode, setIndex: i => {currentIndex=i;currentTrackId=playlist[i].id;},
       reorder: () => { const id=getCurrentTrack().id; playlist.reverse(); currentIndex=playlist.findIndex(t=>t.id===id); }});
   `, context);
@@ -96,7 +112,7 @@ function harness({ session = {}, local = {}, playing = true, audioSession, media
     context.document.hidden = state === 'hidden';
     handlers.visibilitychange?.();
   };
-  return {api, player, stored, localStored, elements, handlers, menu, panel, list, windowHandlers, flushVideoResume, setVisibility};
+  return {api, player, stored, localStored, elements, handlers, menu, panel, list, windowHandlers, flushVideoResume, setVisibility, pageClasses, pageStyles, scrollRestorations};
 }
 
 test('pause preserves time and same-track play resumes', async () => {
@@ -238,13 +254,32 @@ test('the loaded song keeps its seek bar when paused and the bar follows track c
   assert.deepEqual(renderedSeekIndices(), []);
 });
 
-test('rerendered controls remain inside the popup event path; outside clicks close it', () => {
-  const {api, handlers, menu, panel} = harness();
-  api.pauseTrack();
-  handlers.click({target: {}, composedPath: () => [{}, menu]});
+test('BGM modal locks the page, closes on its backdrop and restores the scroll position', () => {
+  const { api, panel, pageClasses, pageStyles, scrollRestorations } = harness();
+  api.closePanel();
+  api.setAuthenticatedUser(null);
+  api.openPanel();
+  assert.equal(panel.open, true);
   assert.equal(panel.hidden, false);
-  handlers.click({target: {}, composedPath: () => [{}]});
+  assert.equal(pageClasses.has('bgm-modal-open'), true);
+  assert.equal(pageStyles.get('--bgm-page-scroll-top'), '-340px');
+
+  const tap = { currentTarget: panel, clientX: 2, clientY: 400 };
+  let stopped = false;
+  tap.stopPropagation = () => { stopped = true; };
+  api.closeOnBgmBackdropClick({ ...tap, target: {} });
+  api.closeOnBgmBackdropClick({ ...tap, target: panel, clientX: 100 });
+  assert.equal(panel.open, true);
+  assert.equal(stopped, false);
+
+  api.closeOnBgmBackdropClick({ ...tap, target: panel });
+  assert.equal(stopped, true);
+  assert.equal(panel.open, false);
   assert.equal(panel.hidden, true);
+  assert.equal(pageClasses.has('bgm-modal-open'), false);
+  assert.equal(pageStyles.has('--bgm-page-scroll-top'), false);
+  assert.equal(scrollRestorations.length, 1);
+  assert.equal(scrollRestorations[0].top, 340);
 });
 
 test('sequential next wraps last to first; previous wraps first to last', async () => {
