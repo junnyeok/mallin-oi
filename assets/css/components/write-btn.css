@@ -102,8 +102,8 @@
 }
 
 .service-menu.is-open {
-  --service-menu-slide-duration: 600ms;
-  --service-menu-slide-easing: cubic-bezier(.42, 0, .3, 1);
+  --service-menu-slide-duration: 1200ms;
+  --service-menu-slide-easing: cubic-bezier(.33, .18, .67, .82);
 }
 
 .service-menu-btn {
@@ -198,7 +198,7 @@
   box-shadow: -18px 0 48px rgb(35 52 20 / 20%);
   z-index: 1500;
 
-  transform: translateX(100%);
+  transform: translate3d(100%, 0, 0);
   pointer-events: none;
 
   transition: transform var(--service-menu-slide-duration, 220ms)
@@ -210,7 +210,7 @@
 }
 
 .service-menu.is-open .service-menu__panel {
-  transform: translateX(0);
+  transform: translate3d(0, 0, 0);
   pointer-events: auto;
 }
 
