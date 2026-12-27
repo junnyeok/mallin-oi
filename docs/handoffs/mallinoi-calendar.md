@@ -6,7 +6,7 @@
 - 원본과 앱 패키지에서 같은 `images/calendar/study-completion-group.webp` 경로를 사용한다. iOS 앱·위젯 빌드 69, Android 빌드 63으로 준비했다. iOS 빌드 68의 업로드는 다리 굵기 요청을 반영하기 위해 전송 전에 중단했다.
 - 최종 코드는 `cf50eff`다. 자동 검사 791개가 통과했고 서명된 앱 번들에서 최종 WebP와 기존 효과음이 일치함을 확인했다.
 - Android 빌드 63을 Google Play 프로덕션에 제출했고 제출 활동 65에서 ‘검토 중’임을 확인했다. 서명 AAB는 `/Users/junnyeok/Documents/mallinoi-releases/1.0.59/mallinoi-calendar-1.0.59-63.aab`에 있다.
-- iOS 빌드 69는 App Store Connect 업로드에 성공했다. 심사 제출은 App Store Connect 로그인 재연결 후 진행한다. 서명 아카이브는 `/private/tmp/mallinoi-calendar-ios-1.0.59-69.yxC6x7/Mallinoi-Calendar-1.0.59-69.xcarchive`에 있다.
+- iOS 빌드 69는 App Store Connect에 업로드하고 수출 규정 답변을 확인했다. iOS 1.0.58 빌드 67의 심사를 회수했고, 1.0.59 빌드 69를 제출해 ‘심사 대기 중’ 상태를 확인했다. 서명 아카이브는 `/private/tmp/mallinoi-calendar-ios-1.0.59-69.yxC6x7/Mallinoi-Calendar-1.0.59-69.xcarchive`에 있다.
 
 ## 캘린더 1.0.58 스토어 제출
 
