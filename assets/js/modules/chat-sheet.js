@@ -1,7 +1,7 @@
 import { formatBytes, seoulTime } from './chat-history.js';
-import { requireLogin } from './auth-store.js';
+import { publicProfileHref, requireLogin } from './auth-store.js';
 import { getBlockedMemberIds, setCommunityMemberBlocked, showCommunityReport } from './community-safety.js?v=20261227-05';
-import { escape, icon, control, search, memberRow } from './chat-view.js?v=20261227-08';
+import { escape, icon, control, search, memberRow, defaultRoomName } from './chat-view.js?v=20261228-01';
 
 export function initChatSheet(dialog, { userId, loadSelfProfile, request, refresh, leave, blocked }) {
   function open(title, content, { back, choosePeople = false, focusHeading = choosePeople } = {}) {
@@ -293,6 +293,7 @@ export function initChatSheet(dialog, { userId, loadSelfProfile, request, refres
     open(
       escape(member.nickname || '말린오이 회원'),
       `<div class="ct-member-action-list">
+        <a href="${escape(publicProfileHref(member.id))}" data-member-profile>${icon('profile')} 프로필 방문</a>
         ${isBlocked ? '' : `<button type="button" data-member-report>${icon('report')} 회원 신고</button>`}
         <button type="button" data-member-block>${icon('block')} ${isBlocked ? '차단 해제' : '회원 차단'}</button>
       </div>`,
@@ -305,7 +306,38 @@ export function initChatSheet(dialog, { userId, loadSelfProfile, request, refres
       if (isBlocked) void applyMemberBlock(block, member.id, false);
       else confirmBlock(member, () => memberActions(room, member, isBlocked, true));
     };
-    (focusBlock ? block : (report || block)).focus();
+    (focusBlock ? block : dialog.querySelector('[data-member-profile]')).focus({ preventScroll: true });
+  }
+
+  function bindRoomTitle(room) {
+    const form = dialog.querySelector('.ct-room-title');
+    const input = form.querySelector('input');
+    const save = form.querySelector('button');
+    const error = form.querySelector('[role=alert]');
+    const original = room.personal_title || '';
+    input.placeholder = defaultRoomName(room, userId);
+    input.value = original || room.title || '';
+    input.oninput = () => {
+      error.textContent = '';
+      const next = input.value.trim();
+      save.disabled = next === original || (!original && next === room.title);
+    };
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      if (save.disabled) return;
+      const value = input.value.trim();
+      input.blur();
+      input.readOnly = save.disabled = true;
+      error.textContent = '';
+      try {
+        await request('chat_set_title', { p_room_id: room.id, p_title: value });
+        if (form.isConnected && dialog.open) dialog.close();
+        await refresh();
+      } catch {
+        input.readOnly = save.disabled = false;
+        error.textContent = '제목을 저장하지 못했어. 다시 시도해줘.';
+      }
+    };
   }
 
   function info(room, focusMemberId) {
@@ -314,12 +346,20 @@ export function initChatSheet(dialog, { userId, loadSelfProfile, request, refres
       (isGroup || (room.kind === 'direct' && room.members.length === 2 && room.members.some((p) => p.id === userId)));
     open(
       '채팅방 정보',
-      `${isGroup ? `<p class="ct-hint">참여자 ${room.members.length}명</p>` : ''}
+      `<form class="ct-room-title">
+        <label for="ctRoomTitle">채팅방 제목</label>
+        <span id="ctTitleNote">나에게만 보여</span>
+        <input id="ctRoomTitle" class="ct-subject" aria-describedby="ctTitleNote" enterkeyhint="done" maxlength="40" autocomplete="off">
+        <button type="submit" data-title-save disabled>저장</button>
+        <p role="alert"></p>
+      </form>
+      ${isGroup ? `<p class="ct-hint">참여자 ${room.members.length}명</p>` : ''}
       ${canInvite ? `<button class="ct-add">${icon('invite')} 참여자 초대</button>` : ''}
       <ul class="ct-people">${room.members.map((p) => memberRow(p, p.id === userId)).join('')}</ul>
       ${isGroup || room.kind === 'self' ? '<button class="ct-leave">채팅방 나가기</button>' : ''}`,
       { focusHeading: !focusMemberId },
     );
+    bindRoomTitle(room);
     dialog.querySelector('.ct-add')?.addEventListener('click', () => choose(room));
     dialog.querySelector('.ct-leave')?.addEventListener('click', () => confirmLeave(room, () => info(room)));
     for (const trigger of dialog.querySelectorAll('[data-member]')) {
@@ -332,7 +372,7 @@ export function initChatSheet(dialog, { userId, loadSelfProfile, request, refres
           if (trigger.isConnected && dialog.open) memberActions(room, member, ids.has(member.id));
         } catch {
           if (trigger.isConnected)
-            dialog.querySelector('[role=alert]').textContent = '회원 메뉴를 열지 못했어. 다시 시도해줘.';
+            dialog.querySelector(':scope > [role=alert]').textContent = '회원 메뉴를 열지 못했어. 다시 시도해줘.';
         } finally {
           trigger.disabled = false;
         }

@@ -28,7 +28,7 @@ test('navigation applies the destination theme color and restores it when leavin
   assert.equal(document.title, '채팅');
 });
 
-test('navigation replaces versioned styles in the head even when the boot script is in the body', () => {
+test('navigation replaces versioned styles in the head only after they have loaded', async () => {
   const location = new URL('https://mallin-oi.com/profile.html?_updated=test');
   const headLinks = [];
   const bodyLinks = [];
@@ -40,6 +40,7 @@ test('navigation replaces versioned styles in the head even when the boot script
       get href() { return new URL(this.getAttribute('href'), location).href; },
       get attributes() { return [...attributes].map(([name, value]) => ({ name, value })); },
       setAttribute: (name, value) => attributes.set(name, value),
+      removeAttribute: name => attributes.delete(name),
       getAttribute: name => attributes.get(name),
       remove() {
         const index = headLinks.indexOf(this);
@@ -52,14 +53,14 @@ test('navigation replaces versioned styles in the head even when the boot script
   const boot = {};
   boot.parentNode = { insertBefore: element => bodyLinks.push(element) };
   const document = {
-    head: { appendChild: link => headLinks.push(link) },
+    head: { insertBefore: (link, before) => headLinks.splice(before ? headLinks.indexOf(before) : headLinks.length, 0, link) },
     createElement: createLink,
     querySelector: () => boot,
     querySelectorAll: () => headLinks.filter(link => link.getAttribute('data-pjax-managed') === 'true'),
   };
   const sync = runInNewContext(
     router.replaceAll('export ', '') + '\nsyncManagedStylesheets',
-    { window: { location }, document, URL },
+    { window: { location, setTimeout, clearTimeout }, document, URL },
   );
 
   const scrollCss = './assets/css/components/scroll-buttons.css';
@@ -67,10 +68,16 @@ test('navigation replaces versioned styles in the head even when the boot script
   updatedLink.setAttribute('data-pjax-managed', 'true');
   headLinks.push(updatedLink);
 
+  let current = true;
   const swap = (file, ...styles) => {
-    sync({ querySelectorAll: () => styles.map(createLink) }, new URL(file, location));
+    return sync({ querySelectorAll: () => styles.map(createLink) }, new URL(file, location), () => current);
   };
-  swap('inventory.html', scrollCss);
+  const opening = swap('inventory.html', scrollCss);
+  assert.equal(headLinks[0], updatedLink);
+  assert.equal(headLinks[1].media, 'not all');
+  headLinks[1].onload();
+  await opening;
+  assert.equal(headLinks[0].media, '');
   assert.deepEqual(headLinks.map(link => new URL(link.href).pathname), [
     '/assets/css/components/scroll-buttons.css',
   ]);
@@ -78,13 +85,81 @@ test('navigation replaces versioned styles in the head even when the boot script
   assert.equal(bodyLinks.length, 0);
 
   const sharedLink = headLinks[0];
-  swap('profile.html', scrollCss);
+  await swap('profile.html', scrollCss);
   assert.deepEqual(headLinks, [sharedLink]);
-  swap('offline.html');
+  const stale = swap('profile.html', './base.css', scrollCss);
+  assert.equal(headLinks[1], sharedLink);
+  current = false;
+  headLinks[0].onload();
+  await stale;
+  assert.deepEqual(headLinks, [sharedLink]);
+  current = true;
+  const failed = swap('home.html', './a.css', './b.css');
+  headLinks[1].onload();
+  await Promise.resolve();
+  assert.equal(headLinks[1].media, 'not all');
+  headLinks[2].onerror();
+  await assert.rejects(failed, /Stylesheet failed/);
+  assert.deepEqual(headLinks, [sharedLink]);
+  await swap('offline.html');
   assert.equal(headLinks.length, 0);
-  swap('post-reaction-members.html', scrollCss);
+  const reopening = swap('post-reaction-members.html', scrollCss);
+  headLinks[0].onload();
+  await reopening;
   assert.equal(headLinks.length, 1);
   assert.equal(bodyLinks.length, 0);
+
+  // A page opened through the automatic update path must not first load
+  // unversioned CSS and then replace every link after showing its header.
+  const refresh = sync({ querySelectorAll: () => [createLink(scrollCss)] },
+    location, () => true, path => path + '?v=new');
+  assert.equal(headLinks[1].href, new URL(scrollCss + '?v=new', location).href);
+  headLinks[1].onload();
+  await refresh;
+  assert.equal(headLinks.length, 1);
+  assert.equal(headLinks[0].href, new URL(scrollCss + '?v=new', location).href);
+});
+
+test('the accessible loading cover skips fast visits and soft refreshes and clears on completion or timeout', () => {
+  const active = new Set();
+  const timers = new Map();
+  let counter = 0;
+  const window = {
+    setTimeout(fn, ms) { timers.set(++counter, { fn, ms }); return counter; },
+    clearTimeout(id) { timers.delete(id); },
+    matchMedia: () => ({ matches: true }),
+  };
+  const classList = { toggle() {} };
+  const document = {
+    body: { append: node => active.add(node), classList },
+    documentElement: { classList },
+    getElementById: () => null,
+    createElement: () => ({
+      style: {}, append(...parts) { this.parts = parts; },
+      animate() { assert.fail('reduced motion'); },
+      setAttribute(key, value) { this[key] = value; },
+      remove() { active.delete(this); },
+    }),
+  };
+  const loading = runInNewContext(router.replaceAll('export ', '') + '\nsetLoading', { window, document });
+  loading(true);
+  loading(false);
+  assert.equal(timers.size, 0);
+  loading(true, true);
+  assert.equal(timers.size, 0);
+  for (const timeout of [false, true]) {
+    loading(true);
+    assert.equal(active.size, 0);
+    const timer = timers.get(counter);
+    assert.ok(timer.ms <= 250);
+    timer.fn();
+    assert.equal([...active][0].role, 'status');
+    assert.equal([...active][0].parts[0], '불러오는 중이야');
+    assert.ok([...active][0].parts[1].src.endsWith('.png'));
+    if (timeout) timers.get(counter).fn();
+    else loading(false);
+    assert.equal(active.size, 0);
+  }
 });
 
 test('이전 캘린더 링크는 본문만 바꾸지 않고 전용 페이지의 이동 처리를 거친다', () => {

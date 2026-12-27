@@ -34,6 +34,8 @@ const shapes = {
   check: '<path d="m5 12 5 5L20 7"/>',
   send: '<path d="M12 20V4m-7 7 7-7 7 7" stroke-width="2.5"/>',
   more: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  options: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="2.1"/><circle cx="12" cy="12" r="2.1"/><circle cx="19" cy="12" r="2.1"/></g>',
+  profile: '<circle cx="12" cy="7.5" r="4.25"/><path d="M4 21a8 7 0 0 1 16 0Z"/>',
   report: '<path d="M4 22V3m0 1c2-2 4-2 7 0s5 2 9 0v11c-4 2-6 2-9 0s-5-2-7 0"/>',
   block: '<circle cx="12" cy="12" r="8"/><path d="m6.35 6.35 11.3 11.3"/>',
   bell: '<path d="M10 20a2.2 2.2 0 0 0 4 0M4 17h16c-3-3-2-7-3-10a5.4 5.4 0 0 0-10 0c-1 3 0 7-3 10Z"/>',
@@ -68,8 +70,9 @@ function memberProfileLink(person, content, className) {
 
 const others = (room, userId) => room.members.filter((p) => p.id !== userId);
 const selfChatName = '나와의 채팅';
-export const roomName = (room, userId) =>
+export const defaultRoomName = (room, userId) =>
   room.kind === 'self' ? selfChatName : room.title || others(room, userId).map(nickname).join(', ') || '단체 채팅';
+export const roomName = (room, userId) => room.personal_title || defaultRoomName(room, userId);
 function roomImage(room, userId) {
   if (room.kind === 'self') return avatar(room.members.find((p) => p.id === userId));
   const people = others(room, userId);
@@ -196,8 +199,8 @@ export function memberRow(person, self, select = false) {
   return select
     ? `<li><button class="ct-person" data-person="${id}" aria-pressed="false">${label}<span>${icon('check')}</span></button></li>`
     : `<li class="ct-person"><a href="${escape(publicProfileHref(person.id))}">${label}</a>
-      ${self ? '' : `<button class="ct-icon ct-member-safety" type="button" data-member="${id}"
-        aria-label="${escape(nickname(person))} 신고 및 차단" title="신고 및 차단">${icon('report')}</button>`}
+      ${self ? '' : `<button class="ct-icon ct-member-more" type="button" data-member="${id}"
+        aria-label="${escape(nickname(person))} 더보기" title="더보기">${icon('options')}</button>`}
     </li>`;
 }
 

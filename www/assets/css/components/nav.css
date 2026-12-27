@@ -448,6 +448,25 @@ html.bgm-modal-open body {
   padding: 0 0 var(--space-12);
 }
 
+.bgm-queue-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 0;
+  height: min(560px, calc(var(--bgm-panel-available, 640px) - 68px));
+  color: #476527;
+  font-size: 16px;
+  font-weight: 750;
+  letter-spacing: -.035em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bgm-queue-loading img { animation: bgm-queue-lift .62s ease-in-out infinite alternate; }
+}
+@keyframes bgm-queue-lift {
+  to { transform: translateY(-5px) rotate(6deg); }
+}
+
 .bgm-panel__list {
   display: flex;
   flex: 1 1 auto;
@@ -503,7 +522,7 @@ html.bgm-modal-open body {
   border-radius: 50%;
   overflow: hidden;
   border: 3px solid #1d1d1d;
-  background: #111;
+  background: radial-gradient(circle, #c9ee83 0 36%, #37532e 38% 42%, #161c14 44%);
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
 }
 

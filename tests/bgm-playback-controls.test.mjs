@@ -98,7 +98,7 @@ function harness({ session = {}, local = {}, playing = true, audioSession, media
       getPreferredIndex, syncPlaylistWithSelection,
       setCurrentTrackId: id => {currentTrackId=id;},
       setOwnedBgmList: tracks => {loadOwnedBgmList=async()=>tracks;},
-      openPanel, closePanel, closeOnBgmBackdropClick,
+      openPanel, closePanel, closeOnBgmBackdropClick, showBgmQueue,
       getAdjacentTrackIndex, getBgmPlaybackState, updateMiniPlayer, syncNowPlaying, mode: () => playbackMode, setIndex: i => {currentIndex=i;currentTrackId=playlist[i].id;},
       reorder: () => { const id=getCurrentTrack().id; playlist.reverse(); currentIndex=playlist.findIndex(t=>t.id===id); }});
   `, context);
@@ -114,6 +114,43 @@ function harness({ session = {}, local = {}, playing = true, audioSession, media
   };
   return {api, player, stored, localStored, elements, handlers, menu, panel, list, windowHandlers, flushVideoResume, setVisibility, pageClasses, pageStyles, scrollRestorations};
 }
+
+test('BGM queue waits for all covers and ignores completions after going back', async () => {
+  const { api, elements, flushVideoResume } = harness();
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  const covers = [first, second].map((job, id) => ({
+    dataset: { cover: '/cover-' + id }, decode: () => job.promise,
+  }));
+  Object.assign(elements, {
+    bgmNowPlaying: {}, bgmQueueLoading: {}, bgmPanelTitle: {}, bgmBackBtn: {},
+    bgmQueueBtn: { setAttribute() {} },
+    bgmQueueView: { hidden: true, querySelectorAll: () => covers },
+  });
+  api.showBgmQueue(true);
+  assert.equal(elements.bgmQueueLoading.hidden, false);
+  assert.equal(covers[1].src, '/cover-1');
+  first.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements.bgmQueueView.hidden, true);
+  api.showBgmQueue(false);
+  second.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements.bgmQueueView.hidden, true);
+  assert.equal(elements.bgmQueueLoading.hidden, true);
+  assert.equal(elements.bgmNowPlaying.hidden, false);
+  api.showBgmQueue(true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements.bgmQueueView.hidden, false);
+  assert.equal(elements.bgmQueueLoading.hidden, true);
+  assert.ok(covers.every(image => !image.hidden));
+  covers.push({ dataset: { cover: '/missing' }, decode: async () => { throw Error(); } });
+  covers.push({ dataset: { cover: '/stalled' }, decode: () => new Promise(() => {}) });
+  api.showBgmQueue(true);
+  await flushVideoResume();
+  assert.equal(elements.bgmQueueView.hidden, false);
+  assert.deepEqual(covers.map(image => image.hidden), [false, false, true, true]);
+});
 
 test('pause preserves time and same-track play resumes', async () => {
   const {api, player} = harness();

@@ -54,6 +54,7 @@ let audio = null;
 let playlist = [];
 let currentIndex = 0;
 let panelOpen = false;
+let queueLoad = null;
 let bgmPageScroll = null;
 let lastRevealedTrackId = '';
 let revealFrame = null;
@@ -661,11 +662,18 @@ function renderPlaylist() {
 
   if (!playlist.length) {
     list.innerHTML = `<div class="bgm-empty">선택한 배경음악이 아직 없어.</div>`;
+    if (queueLoad) prepareBgmQueue();
     return;
   }
 
+  // Playback events rebuild the controls. Reuse already decoded album art.
+  const previous = new Map();
+  for (const image of list.querySelectorAll('.bgm-item__cover-image')) {
+    previous.set(image.dataset.cover, image);
+  }
   list.innerHTML = playlist
     .map((track, index) => {
+      const thumbnail = track.coverPath.replace(/\/BGM\/[^?]+/, `/BGM/queue/${track.id}.webp`);
       const isActive = index === currentIndex;
       const activeClass = isActive ? ' is-active' : '';
       const showSeek = isActive && (
@@ -680,9 +688,8 @@ function renderPlaylist() {
           <div class="bgm-item__cover" aria-hidden="true">
             <img
               class="bgm-item__cover-image"
-              src="${track.coverPath}"
-              alt="${escapeHtml(track.title)}"
-              loading="lazy"
+              data-cover="${escapeHtml(thumbnail)}"
+              alt=""
             />
           </div>
 
@@ -716,6 +723,9 @@ function renderPlaylist() {
     .join('');
   const items = playlist.map(track => ({id: track.id, label: track.title}));
   list.querySelectorAll('.bgm-item').forEach((card, index) => {
+    const cover = card.querySelector('.bgm-item__cover-image');
+    const loaded = previous.get(cover.dataset.cover);
+    if (loaded) cover.replaceWith(loaded);
     appendItemOrderButton(card, {
       userId: authenticatedUserId,
       type: 'bgm',
@@ -726,7 +736,7 @@ function renderPlaylist() {
     card.querySelector('.bgm-item__controls').append(card.querySelector('.item-order-button'));
   });
   updateSeekControls();
-  revealCurrentTrack();
+  if (queueLoad || (panelOpen && $('bgmQueueView')?.hidden === false)) prepareBgmQueue();
 }
 
 
@@ -1477,6 +1487,51 @@ function positionBgmPanel() {
   panel.style.setProperty('--bgm-panel-available', `${Math.max(0, bottom - top)}px`);
 }
 
+function cancelQueueLoad() {
+  if (queueLoad) window.clearTimeout(queueLoad.timer);
+  queueLoad = null;
+  const loading = $('bgmQueueLoading');
+  if (loading) loading.hidden = true;
+}
+
+function prepareBgmQueue({ retry = false } = {}) {
+  cancelQueueLoad();
+  const queue = $('bgmQueueView');
+  const loading = $('bgmQueueLoading');
+  const covers = [...queue.querySelectorAll('.bgm-item__cover-image')];
+  const pending = covers.filter(image => image.hidden ? retry : !image.dataset.decoded);
+  if (!pending.length) {
+    const wasHidden = queue.hidden;
+    queue.hidden = false;
+    revealCurrentTrack({ force: wasHidden });
+    return;
+  }
+
+  queue.hidden = true;
+  if (loading) loading.hidden = false;
+  const job = { timer: null };
+  queueLoad = job;
+  const waiting = new Set(pending);
+  function finish() {
+    if (queueLoad !== job) return;
+    cancelQueueLoad();
+    // A missing or stalled image gets the green record label, never a broken image.
+    for (const image of pending) {
+      image.hidden = waiting.has(image);
+      if (!image.hidden) image.dataset.decoded = 'true';
+    }
+    queue.hidden = false;
+    revealCurrentTrack({ force: true });
+  }
+  job.timer = window.setTimeout(finish, 8000);
+  const downloads = pending.map(async image => {
+    if (!image.src || (image.complete && !image.naturalWidth)) image.src = image.dataset.cover;
+    await image.decode();
+    waiting.delete(image);
+  });
+  void Promise.allSettled(downloads).then(finish);
+}
+
 function showBgmQueue(showQueue, { moveFocus = false } = {}) {
   const playerView = $('bgmNowPlaying');
   const queueView = $('bgmQueueView');
@@ -1486,13 +1541,16 @@ function showBgmQueue(showQueue, { moveFocus = false } = {}) {
   if (!playerView || !queueView || !queueBtn || !backBtn || !title) return;
 
   playerView.hidden = showQueue;
-  queueView.hidden = !showQueue;
+  if (showQueue) prepareBgmQueue({ retry: true });
+  else {
+    cancelQueueLoad();
+    queueView.hidden = true;
+  }
   backBtn.hidden = !showQueue;
   const settingsLink = $('bgmSettingsLink');
   if (settingsLink) settingsLink.hidden = !showQueue;
   queueBtn.setAttribute('aria-expanded', String(showQueue));
   title.textContent = showQueue ? '재생 목록' : '배경음악';
-  if (showQueue) revealCurrentTrack({ force: true });
   if (moveFocus) (showQueue ? backBtn : queueBtn).focus({ preventScroll: true });
 }
 
@@ -1525,6 +1583,7 @@ function closePanel() {
   const panel = $('bgmPanel');
   const restoreFocus = panelOpen && panel?.contains(document.activeElement);
   panelOpen = false;
+  cancelQueueLoad();
   if (panel?.open) {
     setFloatingPanelExpanded(panel, btn, false, { offsetY: -42 });
     panel.close();

@@ -136,8 +136,7 @@ function createStylesheetClone(link, href) {
     clone.setAttribute(attr.name, attr.value);
   });
 
-  clone.setAttribute('data-pjax-managed', 'true');
-
+  clone.removeAttribute('data-pjax-managed');
   clone.setAttribute('href', href);
 
   return clone;
@@ -152,7 +151,7 @@ function getComparableHref(value) {
   }
 }
 
-function syncManagedStylesheets(nextDoc, nextUrl) {
+async function syncManagedStylesheets(nextDoc, nextUrl, isCurrent, versionStylesheet) {
   const currentManaged = [
     ...document.querySelectorAll(
       'head link[rel="stylesheet"][data-pjax-managed="true"]',
@@ -168,10 +167,11 @@ function syncManagedStylesheets(nextDoc, nextUrl) {
   );
 
   const nextItems = incomingLinks.map((link) => {
-    const href = normalizeSameOriginUrl(
+    const path = normalizeSameOriginUrl(
       link.getAttribute('href') || '',
       nextUrl,
     );
+    const href = versionStylesheet ? versionStylesheet(path) : path;
     return {
       key: getComparableHref(href),
       href,
@@ -181,21 +181,53 @@ function syncManagedStylesheets(nextDoc, nextUrl) {
 
   const nextKeySet = new Set(nextItems.map((item) => item.key));
 
-  // 현재 것 중 다음 페이지에 없는 것만 제거
-  currentManaged.forEach((node) => {
-    const key = getComparableHref(node.href);
-    if (!nextKeySet.has(key)) {
-      node.remove();
+  // Keep the previous screen fully styled. Inactive links load in parallel
+  // without changing its layout or being reused by a competing Back action.
+  const pending = [];
+  for (const [index, item] of nextItems.entries()) {
+    if (currentMap.has(item.key)) continue;
+    // Keep base styles ahead of any already-current page overrides.
+    const nextShared = nextItems.slice(index + 1).find(next => currentMap.has(next.key));
+    item.before = currentMap.get(nextShared?.key) || null;
+    pending.push(item);
+  }
+  let deadline;
+  let ready = false;
+  try {
+    const downloads = pending.map(item => new Promise((resolve, reject) => {
+      const node = item.node = createStylesheetClone(item.source, item.href);
+      node.media = 'not all';
+      node.onload = resolve;
+      node.onerror = () => reject(new Error(`Stylesheet failed: ${item.href}`));
+      document.head.insertBefore(node, item.before);
+    }));
+    if (downloads.length) {
+      await Promise.race([
+        Promise.all(downloads),
+        new Promise((_, reject) => {
+          deadline = window.setTimeout(() => reject(new Error('Stylesheet timeout')), 8000);
+        }),
+      ]);
     }
-  });
+    ready = isCurrent();
+  } finally {
+    if (deadline) window.clearTimeout(deadline);
+    for (const { node } of pending) {
+      if (!node) continue;
+      node.onload = node.onerror = null;
+      if (!ready) node.remove();
+    }
+  }
+  if (!ready) return;
 
-  // Keep incoming links in the head so page controls can detect their styles
-  // and the next navigation can reuse or remove the links.
-  nextItems.forEach((item) => {
-    if (currentMap.has(item.key)) return;
-
-    document.head.appendChild(createStylesheetClone(item.source, item.href));
-  });
+  // Apply all replacements together, in time for the same paint as the new main.
+  for (const { node, source } of pending) {
+    node.media = source.getAttribute('media') || '';
+    node.setAttribute('data-pjax-managed', 'true');
+  }
+  for (const node of currentManaged) {
+    if (!nextKeySet.has(getComparableHref(node.href))) node.remove();
+  }
 }
 
 function getCurrentMain(selector = DEFAULT_MAIN_SELECTOR) {
@@ -236,9 +268,49 @@ function shouldHandleAnchor(anchor, event) {
   return true;
 }
 
-function setLoading(isLoading) {
+let loadingTimer;
+let loadingScreen;
+
+function clearLoadingScreen() {
+  window.clearTimeout(loadingTimer);
+  loadingScreen?.remove();
+  loadingScreen = null;
+}
+
+function showLoadingScreen() {
+  const screen = document.createElement('div');
+  screen.setAttribute('role', 'status');
+  screen.setAttribute('aria-live', 'polite');
+  // This cover must also work while common styles are being replaced.
+  screen.style.cssText = `
+    position:fixed;inset:0;z-index:2147483647;display:flex;justify-content:center;
+    align-items:center;gap:6px;background:#f8fce9;color:#476527;
+    font:750 17px/1.5 system-ui,sans-serif;letter-spacing:-.035em;touch-action:none;
+  `;
+  const mascot = document.createElement('img');
+  mascot.alt = '';
+  mascot.src = '/images/android-chrome-192x192.png';
+  mascot.width = 52;
+  mascot.height = 52;
+  mascot.style.objectFit = 'contain';
+  screen.append('불러오는 중이야', mascot);
+  document.body.append(screen);
+  loadingScreen = screen;
+  // Never trap someone behind a cover if the server stops responding.
+  loadingTimer = window.setTimeout(clearLoadingScreen, 8000);
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    mascot.animate?.([{ transform: 'translateY(0)' }, { transform: 'translateY(-6px)' }],
+      { duration: 580, direction: 'alternate', iterations: Infinity, easing: 'ease-in-out' });
+  }
+}
+
+function setLoading(isLoading, softRefresh = false) {
   document.documentElement.classList.toggle(LOADING_CLASS, isLoading);
   document.body?.classList.toggle(LOADING_CLASS, isLoading);
+  clearLoadingScreen();
+  if (isLoading && !softRefresh) {
+    loadingTimer = window.setTimeout(showLoadingScreen, 160);
+  }
 }
 
 let isNavigating = false;
@@ -267,9 +339,17 @@ export function navigateSitePage(href, options = {}) {
 
 export async function initPjaxRouter({
   mainSelector = DEFAULT_MAIN_SELECTOR,
+  versionStylesheet,
   onAfterSwap = async () => {},
 } = {}) {
   markCurrentStylesheetsManaged();
+  if (versionStylesheet) {
+    const token = currentNavToken;
+    void syncManagedStylesheets(document, window.location.href,
+      () => currentNavToken === token, versionStylesheet)
+      .catch(error => console.warn('[pjax] keeping current styles:', error));
+  }
+  window.addEventListener('pagehide', clearLoadingScreen);
   let initializingPage = '';
 
   async function navigate(rawUrl, options = {}, fromHistory = false) {
@@ -312,7 +392,7 @@ export async function initPjaxRouter({
 
     isNavigating = true;
     initializingPage = '';
-    setLoading(true);
+    setLoading(true, softRefresh);
 
     try {
       const nextDoc = await fetchNextDocument(nextUrl);
@@ -329,7 +409,8 @@ export async function initPjaxRouter({
       }
 
       rewriteFragmentUrls(nextMain, nextUrl.toString());
-      syncManagedStylesheets(nextDoc, nextUrl.toString());
+      await syncManagedStylesheets(nextDoc, nextUrl.toString(), isCurrent, versionStylesheet);
+      if (!isCurrent()) return;
       syncDocumentHead(nextDoc);
       syncBodyState(nextDoc.body);
 
@@ -349,6 +430,7 @@ export async function initPjaxRouter({
       );
 
       currentMain.replaceWith(nextMain);
+      clearLoadingScreen();
 
       if (scrollToTop) {
         if (preserveHash && nextUrl.hash) {

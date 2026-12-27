@@ -17,8 +17,8 @@ import { getCurrentUser, getNicknameValue, loginHref, saveRedirect } from './aut
 import { withAssetVersion } from './site-version.js';
 import { supabase } from './supabase-client.js';
 import { switchEmoticonPickerPack } from './emoticons.js';
-import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js?v=20261227-08';
-import { initChatSheet } from './chat-sheet.js?v=20261227-11';
+import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js?v=20261228-01';
+import { initChatSheet } from './chat-sheet.js?v=20261228-01';
 
 export async function initChat() {
   const root = document.getElementById('chatApp');
@@ -144,7 +144,7 @@ export async function initChat() {
     const matched = rooms.filter((r) => {
       if (filter === 'unread' && !Number(r.unread_count)) return false;
       if (filter === 'group' && r.kind !== 'group') return false;
-      const names = [roomName(r, user.id), ...r.members.map((m) => m.nickname)];
+      const names = [roomName(r, user.id), r.title, ...r.members.map((m) => m.nickname)];
       return names.some((name) => name?.toLocaleLowerCase().includes(term));
     });
     const markup = matched.map((room) => roomRow(room, user.id, active?.room.id)).join('');
@@ -460,7 +460,8 @@ export async function initChat() {
         };
         const changed =
           room.members.length !== previous.members.length || !room.members.every(sameProfile);
-        if (changed || previous.muted !== room.muted) header(room);
+        if (changed || previous.muted !== room.muted || roomName(previous, user.id) !== roomName(room, user.id))
+          header(room);
         if (discardExpired(active, room.as_of)) render(active, atBottom());
         const behind = room.last_message?.id !== active.messages.at(-1)?.id;
         if (!active.loaded || active.sent || (behind && !active.newer && atBottom())) {

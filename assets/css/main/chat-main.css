@@ -363,17 +363,32 @@ body[data-page="chat"] > .page {
 .chat .ct-add { margin: 0 0 8px; background: #f1f8e6; color: var(--leaf); }
 .chat .ct-leave, .ct-sheet [role=alert] { color: #b23d38; background: none; }
 .ct-sheet [role=alert]:not(:empty) { margin-top: 10px; font-size: 13px; }
-.chat .ct-member-safety {
-  margin-inline-start: auto;
-  border: 1px solid #f2c7c7;
-  background: var(--report-bg);
-  color: var(--report);
+.ct-room-title {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
 }
-.ct-member-safety svg { width: 19px; height: 19px; }
+.ct-room-title label { font-size: 14px; font-weight: 750; }
+.ct-room-title span { font-size: 12px; color: #687264; white-space: nowrap; }
+.chat .ct-room-title button {
+  height: 44px;
+  padding-inline: 18px;
+  border-radius: 15px;
+  background: var(--lime);
+  color: #294d0c;
+  font-weight: 750;
+}
+.ct-room-title [role=alert] { grid-column: 1 / -1; }
+.ct-room-title [role=alert]:empty { display: none; }
+.ct-room-title + .ct-hint { margin-top: 0; }
+.chat .ct-member-more { margin-inline-start: auto; background: #eff8df; color: var(--leaf); }
 .ct-sheet-heading { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ct-sheet-heading h2 { overflow-wrap: anywhere; }
 .ct-member-action-list { display: grid; gap: 8px; }
-.chat .ct-member-action-list button {
+.chat .ct-member-action-list :is(a, button) {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -390,7 +405,7 @@ body[data-page="chat"] > .page {
   background: var(--report-bg);
 }
 .ct-member-action-list [data-member-report] svg { color: inherit; }
-.chat :is(.ct-member-safety, [data-member-report]):focus-visible { outline-color: var(--report); }
+.chat [data-member-report]:focus-visible { outline-color: var(--report); }
 .ct-sheet-note { margin: 4px 0 16px; line-height: 1.6; word-break: keep-all; }
 .ct-sheet-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .chat .ct-sheet-actions button {
@@ -405,7 +420,7 @@ body[data-page="chat"] > .page {
 .chat .ct-sheet-actions [data-leave-yes] { background: var(--lime); color: #294d0c; }
 @media (hover: hover) {
   .ct-row:hover, .ct-person[data-person]:hover, .ct-icon:hover { background: #f4f8ee; }
-  .chat .ct-member-safety:hover { background: #ffe3e3; }
+  .chat .ct-member-more:hover, .chat [data-member-profile]:hover { background: #e0f4ba; }
   .ct-primary:hover, .ct-title .ct-icon[data-cmd=new]:hover { background: #b9e267; }
   .chat :is(.ct-contact-profile:hover h2, .ct-sender-name:hover) { text-decoration: underline; }
 }

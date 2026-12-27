@@ -274,20 +274,33 @@ test('chat file picker rejects empty, oversize and unsupported files; metadata n
   assert.equal(messages[2].attachment.name, '오늘.txt');
 });
 
+function roomTitleForm() {
+  const fields = { input: { blur() {} }, button: { disabled: true }, '[role=alert]': {} };
+  return { isConnected: true, querySelector: key => fields[key] };
+}
+
 test('chat room info leaves retention to the service and keeps participant controls', async () => {
   const close = {};
+  const titleForm = roomTitleForm();
+  const { defaultRoomName, roomName, contact, shell, memberRow } = runInNewContext(
+    withoutImports(await source('chat-view')) + '\n({defaultRoomName, roomName, contact, shell, memberRow})',
+    { publicProfileHref: (id) => '/profile.html?user=' + id },
+  );
   const dialog = {
     querySelector: (selector) => ({
       '[data-cmd="close"]': close,
       '#ctSheetTitle': { focus() {} },
+      '.ct-room-title': titleForm,
     })[selector],
     querySelectorAll: () => [],
     classList: { toggle() {} },
     addEventListener() {},
     removeAttribute() {},
     showModal() { this.open = true; },
+    close() { this.open = false; },
   };
   const init = runInNewContext(withoutImports(await source('chat-sheet')) + '\ninitChatSheet', {
+    defaultRoomName,
     icon: () => '',
     control: () => '<button data-cmd="close">닫기</button>',
     memberRow: (member) => '<li>' + member.nickname + '</li>',
@@ -312,13 +325,27 @@ test('chat room info leaves retention to the service and keeps participant contr
   sheet.info({ kind: 'self', members: [{ id: 'a', nickname: '새싹오이' }] });
   assert.doesNotMatch(dialog.innerHTML, /참여자 초대/);
 
-  const { shell, memberRow } = runInNewContext(
-    withoutImports(await source('chat-view')) + '\n({shell, memberRow})',
-    { publicProfileHref: (id) => '/profile.html?user=' + id },
-  );
+  const room = { id: 'g', kind: 'group', members: [], title: '함께', personal_title: '나의 <모임>' };
+  assert.equal(roomName(room, 'a'), '나의 <모임>');
+  assert.match(contact(room, 'a'), /나의 &lt;모임&gt;/);
+  const saved = [];
+  const editor = init(dialog, {
+    userId: 'a',
+    async request(name, args) { saved.push([name, args.p_room_id, args.p_title]); },
+    async refresh() { saved.push('refresh'); },
+  });
+  editor.info(room);
+  const title = titleForm.querySelector('input');
+  assert.equal(title.placeholder, '함께');
+  assert.equal(title.value, room.personal_title);
+  title.value = ' 바꾼 이름 ';
+  title.oninput();
+  await titleForm.onsubmit({ preventDefault() {} });
+  assert.deepEqual(saved, [['chat_set_title', 'g', '바꾼 이름'], 'refresh']);
+  assert.equal(dialog.open, false);
   assert.doesNotMatch(shell(), /ct-expiry|data-cmd="expiry"/);
   assert.doesNotMatch(shell(), /data-cmd="self"/);
-  assert.match(memberRow({ id: 'b', nickname: '오이소녀' }, false), /data-member="b"\s+aria-label="오이소녀 신고 및 차단"/);
+  assert.match(memberRow({ id: 'b', nickname: '오이소녀' }, false), /data-member="b"\s+aria-label="오이소녀 더보기"/);
   assert.doesNotMatch(memberRow({ id: 'a', nickname: '새싹오이' }, true), /data-member=/);
 });
 
@@ -336,6 +363,7 @@ test('new chat and invitations choose the correct room and participants', async 
     '.ct-chips': {},
     input: { value: '', closest: () => ({}), focus: () => assert.fail('Search should only focus on user input') },
     '.ct-subject': {},
+    '.ct-room-title': roomTitleForm(),
     '.ct-primary': {},
     '.ct-add': { addEventListener(event, handler) { this.activate = handler; } },
     '[role=alert]': {},
@@ -351,6 +379,7 @@ test('new chat and invitations choose the correct room and participants', async 
   };
   const init = runInNewContext(withoutImports(await source('chat-sheet')) + '\ninitChatSheet', {
     setTimeout, clearTimeout,
+    defaultRoomName: () => '기본 제목',
     search: () => '<input type="search">',
     control: () => '<button data-cmd="close">닫기</button>',
     memberRow: (person, self) => '<li>' + person.nickname + (self ? ' (나)' : '') + '</li>',

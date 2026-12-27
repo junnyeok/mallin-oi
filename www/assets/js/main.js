@@ -38,12 +38,13 @@ function initFeature(path, method, ...args) {
   return runSafe(method, async () => (await loadModule(path))[method](...args));
 }
 
-function applyVersionToStaticLinks(withAssetVersion) {
+function applyVersionToStaticLinks(withAssetVersion, includeStylesheets = true) {
   document
     .querySelectorAll(
       'link[rel="stylesheet"], link[rel="icon"], link[rel="apple-touch-icon"], link[rel="manifest"]',
     )
     .forEach((link) => {
+      if (!includeStylesheets && link.rel === 'stylesheet') return;
       const href = link.getAttribute('href');
       if (!href) return;
       const versioned = withAssetVersion(href);
@@ -224,7 +225,8 @@ async function initWebsiteFeatures(layoutReady, authStore) {
   const refreshAssets = new URLSearchParams(window.location.search).has('_updated');
   const versionReady = runSafe('site updates', async () => {
     const version = await loadModule('./modules/site-version.js');
-    if (refreshAssets) applyVersionToStaticLinks(version.withAssetVersion);
+    // The website router switches styles only after their updated copies load.
+    if (refreshAssets) applyVersionToStaticLinks(version.withAssetVersion, false);
     version.initSiteAutoUpdates();
     return version;
   });
@@ -238,15 +240,12 @@ async function initWebsiteFeatures(layoutReady, authStore) {
 
   const navigationReady = runSafe('page navigation', async () => {
     const { initPjaxRouter } = await loadModule('./modules/pjax-router.js');
+    const version = refreshAssets ? await versionReady : null;
     initPjaxRouter({
       mainSelector: 'main',
+      versionStylesheet: version?.withAssetVersion,
       onAfterSwap: async ({ main, isCurrent, softRefresh }) => {
         const isNavigationCurrent = () => main.isConnected && isCurrent();
-        if (refreshAssets) {
-          const version = await versionReady;
-          if (!isNavigationCurrent()) return;
-          if (version) applyVersionToStaticLinks(version.withAssetVersion);
-        }
         void initSocialAuthControls();
         const options = { isNavigationCurrent };
         const loginReady = initPublicPageControls(options);

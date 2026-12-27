@@ -21,6 +21,7 @@ const migrations = [
   '20261227110000_site_chat_push_previews',
   '20261227130000_site_chat_wait_for_first_message',
   '20261227140000_site_chat_inbox_order',
+  '20261227150000_site_chat_personal_title',
 ];
 const [sender, recipient, thirdMember, outsider] = Array.from({ length: 4 }, () => randomUUID());
 const senderName = '말린오이 🌿';
@@ -72,6 +73,39 @@ async function setup(t) {
   const send = (room, text) => call(sender, 'chat_send', room, text, randomUUID());
   return { db, connect, run, call, claim, send };
 }
+
+test('personal room titles are private, resettable and cleared on leave', async (t) => {
+  const { call, send, run } = await setup(t);
+  const group = await call(sender, 'chat_create', [recipient, thirdMember], '공통 제목');
+  const find = async (user, id) => (await call(user, 'chat_list')).find(room => room.id === id);
+  const rename = (user, id, value) => call(user, 'chat_set_title', id, value);
+  await assert.rejects(run(sender, 'anon', 'select public.chat_set_title($1,$2)', [group, '금지']), { code: '42501' });
+  await assert.rejects(rename(outsider, group, '금지'), { code: '42501' });
+  await assert.rejects(rename(recipient, group, '숨겨진 방'), { code: '42501' });
+  await rename(sender, group, '  나만의 제목  ');
+  assert.deepEqual(await call(recipient, 'chat_list'), []);
+  await send(group, '새 메시지');
+  assert.equal((await find(sender, group)).personal_title, '나만의 제목');
+  assert.equal((await find(recipient, group)).personal_title, null);
+  assert.equal((await find(recipient, group)).title, '공통 제목');
+  await assert.rejects(rename(sender, group, '장'.repeat(41)), { code: '22023' });
+  await assert.rejects(rename(sender, group, '줄\n바꿈'), { code: '22023' });
+  await rename(sender, group, ' ');
+  assert.equal((await find(sender, group)).personal_title, null);
+  assert.equal((await find(sender, group)).title, '공통 제목');
+  const direct = await call(sender, 'chat_create', [recipient], null);
+  await send(direct, '오이');
+  await rename(sender, direct, '내 이름');
+  await rename(recipient, direct, '다른 이름');
+  await call(sender, 'chat_leave', direct);
+  await assert.rejects(rename(sender, direct, '나간 방'), { code: '42501' });
+  await call(sender, 'chat_create', [recipient], null);
+  assert.equal((await find(sender, direct)).personal_title, null);
+  assert.equal((await find(recipient, direct)).personal_title, '다른 이름');
+  const self = await call(sender, 'chat_create_self');
+  await rename(sender, self, '메모장');
+  assert.equal((await find(sender, self)).personal_title, '메모장');
+});
 
 test('chat previews reach both bound platforms and stay out of stored push batches', async (t) => {
   const { db, connect, run, call, claim, send } = await setup(t);

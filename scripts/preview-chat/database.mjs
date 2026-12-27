@@ -16,6 +16,7 @@ const methods = new Map([
     ],
   ],
   ['chat_list', []],
+  ['chat_set_title', [['p_room_id', 'uuid'], ['p_title', 'text']]],
   [
     'chat_receipt_counts',
     [
@@ -353,6 +354,7 @@ export async function startChat() {
   // Seed the sample threads as existing conversations, then apply the current room rules.
   await db.exec(await readSql('supabase/migrations/20261227130000_site_chat_wait_for_first_message.sql'));
   await db.exec(await readSql('supabase/migrations/20261227140000_site_chat_inbox_order.sql'));
+  await db.exec(await readSql('supabase/migrations/20261227150000_site_chat_personal_title.sql'));
   // PGlite lacks pg_cron. Run on boot and catch up after sleep at 04:00 KST.
   let lastDay,
     lastGeneralDay,
