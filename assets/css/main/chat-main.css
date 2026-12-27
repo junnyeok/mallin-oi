@@ -371,8 +371,7 @@ body[data-page="chat"] > .page {
   gap: 8px;
   margin-bottom: 16px;
 }
-.ct-room-title label { font-size: 14px; font-weight: 750; }
-.ct-room-title span { font-size: 12px; color: #687264; white-space: nowrap; }
+.ct-room-title label { grid-column: 1 / -1; font-size: 14px; font-weight: 750; }
 .chat .ct-room-title button {
   height: 44px;
   padding-inline: 18px;

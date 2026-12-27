@@ -336,6 +336,7 @@ test('chat room info leaves retention to the service and keeps participant contr
   });
   editor.info(room);
   const title = titleForm.querySelector('input');
+  assert.doesNotMatch(dialog.innerHTML, /나에게만 보여|ctTitleNote/);
   assert.equal(title.placeholder, '함께');
   assert.equal(title.value, room.personal_title);
   title.value = ' 바꾼 이름 ';

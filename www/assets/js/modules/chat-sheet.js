@@ -348,8 +348,7 @@ export function initChatSheet(dialog, { userId, loadSelfProfile, request, refres
       '채팅방 정보',
       `<form class="ct-room-title">
         <label for="ctRoomTitle">채팅방 제목</label>
-        <span id="ctTitleNote">나에게만 보여</span>
-        <input id="ctRoomTitle" class="ct-subject" aria-describedby="ctTitleNote" enterkeyhint="done" maxlength="40" autocomplete="off">
+        <input id="ctRoomTitle" class="ct-subject" enterkeyhint="done" maxlength="40" autocomplete="off">
         <button type="submit" data-title-save disabled>저장</button>
         <p role="alert"></p>
       </form>

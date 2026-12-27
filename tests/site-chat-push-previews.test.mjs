@@ -93,6 +93,12 @@ test('personal room titles are private, resettable and cleared on leave', async 
   await rename(sender, group, ' ');
   assert.equal((await find(sender, group)).personal_title, null);
   assert.equal((await find(sender, group)).title, '공통 제목');
+  await rename(recipient, group, '초대받은 사람의 제목');
+  for (const participant of [sender, recipient, thirdMember]) {
+    const room = await find(participant, group);
+    assert.equal(room.title, '공통 제목');
+    assert.equal(room.personal_title, participant === recipient ? '초대받은 사람의 제목' : null);
+  }
   const direct = await call(sender, 'chat_create', [recipient], null);
   await send(direct, '오이');
   await rename(sender, direct, '내 이름');
