@@ -51,6 +51,9 @@
   user-select: none;
 }
 .ct-grip::after { content: ''; width: 34px; height: 4px; border-radius: 4px; background: #969d93; }
+/* The dialog focuses this full-width button on open. Highlight only the handle. */
+.chat .ct-grip:focus { outline: none; }
+.ct-grip:focus-visible::after { background: #535751; width: 42px; }
 .ct-gallery-head, .ct-gallery-footer, .ct-viewer-head {
   display: flex;
   flex: none;
