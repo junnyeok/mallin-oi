@@ -6,7 +6,7 @@ export function stripEmoticonCaretMarkers(value) {
   return value.replaceAll(caretMarker, '');
 }
 
-export function placeCaretAfterEmoticon(emoticon) {
+export function placeCaretAfterEmoticon(emoticon, { select = true } = {}) {
   const doc = emoticon.ownerDocument;
   // WebKit needs an editable text position after the non-editable image.
   const marker = doc.createTextNode(caretMarker);
@@ -14,9 +14,11 @@ export function placeCaretAfterEmoticon(emoticon) {
   const range = doc.createRange();
   range.setStart(marker, marker.length);
   range.collapse(true);
-  const selection = doc.getSelection();
-  selection?.removeAllRanges();
-  selection?.addRange(range);
+  if (select) {
+    const selection = doc.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
   return range;
 }
 

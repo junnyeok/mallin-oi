@@ -38,7 +38,6 @@ export async function showChatEmoticons(panel, userId) {
     const rows = pickerRows(data || [], order);
     if (rows.length) {
       panel.innerHTML = renderOwnedEmoticonPicker(rows);
-      panel.scrollTop = 0;
       return;
     }
     status.textContent = '아직 구매한 이모티콘이 없어. ';

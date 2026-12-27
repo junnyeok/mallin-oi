@@ -1,12 +1,13 @@
 import { formatBytes, seoulTime } from './chat-history.js';
 import { requireLogin } from './auth-store.js';
-import { getBlockedMemberIds, setCommunityMemberBlocked, showCommunityReport } from './community-safety.js?v=20261227-04';
-import { escape, icon, control, search, memberRow } from './chat-view.js?v=20261227-04';
+import { getBlockedMemberIds, setCommunityMemberBlocked, showCommunityReport } from './community-safety.js?v=20261227-05';
+import { escape, icon, control, search, memberRow } from './chat-view.js?v=20261227-05';
 
 export function initChatSheet(dialog, { userId, request, refresh, leave, blocked }) {
-  function open(title, content, back) {
-    const heading = `<h2 id="ctSheetTitle">${title}</h2>`;
+  function open(title, content, { back, choosePeople = false } = {}) {
+    const heading = `<h2 id="ctSheetTitle"${choosePeople ? ' tabindex="-1" autofocus' : ''}>${title}</h2>`;
     dialog.removeAttribute('aria-describedby');
+    dialog.classList.toggle('ct-choose-sheet', choosePeople);
     dialog.innerHTML = `<div class="ct-title">${back
       ? `<div class="ct-sheet-heading">${control('sheet-back', 'back', '뒤로')}${heading}</div>`
       : heading}
@@ -14,10 +15,14 @@ export function initChatSheet(dialog, { userId, request, refresh, leave, blocked
     dialog.querySelector('[data-cmd="close"]').onclick = () => dialog.close();
     if (back) dialog.querySelector('[data-cmd="sheet-back"]').onclick = back;
     if (!dialog.open) dialog.showModal();
+    if (choosePeople) dialog.querySelector('#ctSheetTitle').focus({ preventScroll: true });
   }
-  dialog.onclose = () => dialog.replaceChildren();
+  dialog.onclose = () => {
+    dialog.classList.remove('ct-choose-sheet');
+    dialog.replaceChildren();
+  };
   dialog.addEventListener('click', (e) => {
-    if (e.target !== dialog) return;
+    if (e.target !== dialog || dialog.getAttribute('aria-busy') === 'true') return;
     const rect = dialog.getBoundingClientRect();
     if (
       e.clientX < rect.left ||
@@ -26,6 +31,9 @@ export function initChatSheet(dialog, { userId, request, refresh, leave, blocked
       e.clientY > rect.bottom
     )
       dialog.close();
+  });
+  dialog.addEventListener('cancel', (event) => {
+    if (dialog.getAttribute('aria-busy') === 'true') event.preventDefault();
   });
 
   function choose(room = null) {
@@ -39,8 +47,9 @@ export function initChatSheet(dialog, { userId, request, refresh, leave, blocked
       <div class="ct-chips"></div>
       <input class="ct-subject" aria-label="단체 채팅방 이름" placeholder="단체 채팅방 이름 (선택)" maxlength="40" hidden>
       <p class="ct-hint">${room ? '새로 초대한 사람은 초대 후 메시지부터 볼 수 있어.' : '두 명 이상 선택하면 단체 채팅이 시작돼.'}</p>
-      <ul class="ct-people"></ul>
+      <ul class="ct-people" aria-label="회원 목록"></ul>
       <button class="ct-primary" disabled>${room ? '초대하기' : '채팅 시작'}</button>`,
+      { choosePeople: true },
     );
     const list = dialog.querySelector('ul');
     const chips = dialog.querySelector('.ct-chips');
@@ -123,17 +132,13 @@ export function initChatSheet(dialog, { userId, request, refresh, leave, blocked
         dialog.inert = false;
       }
     };
-    input.focus();
     void query();
   }
 
-  async function admin(snapshot) {
-    open('서버 저장 공간', '<div class="ct-storage"><p>사용량을 확인하고 있어.</p></div>');
+  function admin(data) {
+    open('서버 저장 공간', '<div class="ct-storage"></div>');
     const box = dialog.querySelector('.ct-storage');
     try {
-      const data = snapshot || (await request('chat_capacity_summary'));
-      if (!box.isConnected || !dialog.open) return;
-      if (!data) return dialog.close();
       const current = data.months[0];
       if (!current) {
         box.textContent = '아직 집계된 사용량이 없어.';
@@ -190,12 +195,12 @@ export function initChatSheet(dialog, { userId, request, refresh, leave, blocked
   function confirmBlock(member, back) {
     open(
       '회원 차단',
-      `<p id="ctBlockNotice" class="ct-block-note">회원을 차단하면 서로의 메시지가 보이지 않아. 그래도 차단할까?</p>
-      <div class="ct-block-actions">
+      `<p id="ctBlockNotice" class="ct-sheet-note">회원을 차단하면 서로의 메시지가 보이지 않아. 그래도 차단할까?</p>
+      <div class="ct-sheet-actions">
         <button type="button" data-block-no>아니요</button>
         <button type="button" data-block-yes>예</button>
       </div>`,
-      back,
+      { back },
     );
     dialog.setAttribute('aria-describedby', 'ctBlockNotice');
     const no = dialog.querySelector('[data-block-no]');
@@ -205,6 +210,44 @@ export function initChatSheet(dialog, { userId, request, refresh, leave, blocked
     no.focus();
   }
 
+  function confirmLeave(room, back) {
+    const notice = room.kind === 'self'
+      ? '나가면 이전 메시지와 첨부파일을 다시 볼 수 없어.'
+      : '나가면 내 채팅 목록에서 이 방이 사라지고 이전 메시지와 첨부파일을 다시 볼 수 없어. 다른 참여자의 대화와 첨부파일은 그대로 남아.';
+    open(
+      '채팅방 나가기',
+      `<p id="ctLeaveNotice" class="ct-sheet-note">${notice}</p>
+      <div class="ct-sheet-actions">
+        <button type="button" data-leave-no>취소</button>
+        <button type="button" data-leave-yes>나가기</button>
+      </div>`,
+      { back },
+    );
+    dialog.setAttribute('aria-describedby', 'ctLeaveNotice');
+    const cancel = dialog.querySelector('[data-leave-no]');
+    const confirm = dialog.querySelector('[data-leave-yes]');
+    const error = dialog.querySelector('[role=alert]');
+    const buttons = dialog.querySelectorAll('button');
+    cancel.onclick = back || (() => dialog.close());
+    cancel.focus({ preventScroll: true });
+    confirm.onclick = async () => {
+      dialog.setAttribute('aria-busy', 'true');
+      buttons.forEach((button) => { button.disabled = true; });
+      error.textContent = '';
+      try {
+        await request('chat_leave', { p_room_id: room.id });
+        dialog.close();
+        leave(room.id);
+      } catch {
+        error.textContent = '채팅방에서 나가지 못했어. 다시 시도해줘.';
+      } finally {
+        dialog.removeAttribute('aria-busy');
+        buttons.forEach((button) => { button.disabled = false; });
+        if (dialog.open && confirm.isConnected) confirm.focus({ preventScroll: true });
+      }
+    };
+  }
+
   function memberActions(room, member, isBlocked, focusBlock = false) {
     open(
       escape(member.nickname || '말린오이 회원'),
@@ -212,7 +255,7 @@ export function initChatSheet(dialog, { userId, request, refresh, leave, blocked
         ${isBlocked ? '' : `<button type="button" data-member-report>${icon('report')} 회원 신고</button>`}
         <button type="button" data-member-block>${icon('block')} ${isBlocked ? '차단 해제' : '회원 차단'}</button>
       </div>`,
-      () => info(room, member.id),
+      { back: () => info(room, member.id) },
     );
     const report = dialog.querySelector('[data-member-report]');
     const block = dialog.querySelector('[data-member-block]');
@@ -231,21 +274,10 @@ export function initChatSheet(dialog, { userId, request, refresh, leave, blocked
       `${isGroup ? `<p class="ct-hint">참여자 ${room.members.length}명</p>` : ''}
       ${isGroup && room.members.length < 30 ? `<button class="ct-add">${icon('invite')} 참여자 초대</button>` : ''}
       <ul class="ct-people">${room.members.map((p) => memberRow(p, p.id === userId)).join('')}</ul>
-      ${isGroup ? '<button class="ct-leave">채팅방 나가기</button>' : ''}`,
+      ${isGroup || room.kind === 'self' ? '<button class="ct-leave">채팅방 나가기</button>' : ''}`,
     );
     dialog.querySelector('.ct-add')?.addEventListener('click', () => choose(room));
-    dialog.querySelector('.ct-leave')?.addEventListener('click', async (e) => {
-      if (!confirm('채팅방을 나갈까? 다시 초대돼도 이전 대화는 볼 수 없어.')) return;
-      e.target.disabled = true;
-      try {
-        await request('chat_leave', { p_room_id: room.id });
-        dialog.close();
-        leave();
-      } catch {
-        e.target.disabled = false;
-        dialog.querySelector('[role=alert]').textContent = '채팅방 나가기에 실패했어. 다시 시도해줘.';
-      }
-    });
+    dialog.querySelector('.ct-leave')?.addEventListener('click', () => confirmLeave(room, () => info(room)));
     for (const trigger of dialog.querySelectorAll('[data-member]')) {
       const member = room.members.find((p) => p.id === trigger.dataset.member);
       if (!member) continue;
@@ -264,5 +296,5 @@ export function initChatSheet(dialog, { userId, request, refresh, leave, blocked
       if (member.id === focusMemberId) trigger.focus();
     }
   }
-  return { choose, info, admin };
+  return { choose, info, admin, confirmLeave };
 }

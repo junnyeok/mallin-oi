@@ -87,6 +87,7 @@ const methods = new Map([
     ],
   ],
   ['chat_unread', []],
+  ['chat_create_self', []],
   [
     'chat_create',
     [
@@ -299,6 +300,8 @@ export async function startChat() {
     '040000_site_chat_media',
     '060000_site_chat_read_receipts',
     '070000_site_chat_policy_only',
+    '080000_site_chat_inbox_leave',
+    '090000_site_chat_self',
   ]) {
     await db.exec(await readSql('supabase/migrations/20261227' + name + '.sql'));
   }

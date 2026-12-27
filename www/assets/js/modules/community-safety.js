@@ -213,7 +213,15 @@ export async function mountCommunitySettings(container, isAdmin) {
     }
   }
   panels.replaceChildren(details);
-  if (isAdmin) mountReportQueue(panels);
+  if (isAdmin) {
+    mountReportQueue(panels);
+    const storage = element('a', '서버 저장 공간');
+    storage.href = './chat.html?storage=1';
+    const row = element('div');
+    row.className = 'community-settings__row';
+    row.append(storage);
+    panels.append(row);
+  }
 }
 
 function settingsPanel(title) {

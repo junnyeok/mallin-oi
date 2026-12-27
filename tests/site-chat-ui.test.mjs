@@ -228,6 +228,7 @@ test('chat room info leaves retention to the service and keeps participant contr
   const dialog = {
     querySelector: (selector) => (selector === '[data-cmd="close"]' ? close : null),
     querySelectorAll: () => [],
+    classList: { toggle() {} },
     addEventListener() {},
     removeAttribute() {},
     showModal() { this.open = true; },
@@ -259,6 +260,46 @@ test('chat room info leaves retention to the service and keeps participant contr
   assert.doesNotMatch(shell(), /ct-expiry|data-cmd="expiry"/);
   assert.match(memberRow({ id: 'b', nickname: '오이소녀' }, false), /data-member="b"\s+aria-label="오이소녀 신고 및 차단"/);
   assert.doesNotMatch(memberRow({ id: 'a', nickname: '새싹오이' }, true), /data-member=/);
+});
+
+test('new chat shows people immediately and focuses its heading without opening the keyboard', async () => {
+  const focused = [];
+  const list = { isConnected: true, querySelectorAll: () => [] };
+  const elements = {
+    '[data-cmd="close"]': {},
+    '#ctSheetTitle': { focus: (options) => focused.push(options.preventScroll) },
+    ul: list,
+    '.ct-chips': {},
+    input: { value: '', focus: () => assert.fail('Search should only focus on user input') },
+    '.ct-subject': {},
+    '.ct-primary': {},
+    '[role=alert]': {},
+  };
+  const dialog = {
+    querySelector: (selector) => elements[selector],
+    classList: { toggle() {} },
+    addEventListener() {},
+    removeAttribute() {},
+    showModal() { this.open = true; },
+  };
+  const init = runInNewContext(withoutImports(await source('chat-sheet')) + '\ninitChatSheet', {
+    search: () => '<input type="search">',
+    control: () => '<button data-cmd="close">닫기</button>',
+    memberRow: (person) => '<li>' + person.nickname + '</li>',
+  });
+  const sheet = init(dialog, {
+    userId: 'a',
+    async request(name, args) {
+      assert.equal(name, 'chat_people');
+      assert.equal(args.p_query, '');
+      return [{ id: 'b', nickname: '오이소녀' }];
+    },
+  });
+  sheet.choose();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(dialog.innerHTML, /id="ctSheetTitle" tabindex="-1" autofocus/);
+  assert.deepEqual(focused, [true]);
+  assert.match(list.innerHTML, /오이소녀/);
 });
 
 test('chat retries the message without uploading an already prepared video twice', async () => {

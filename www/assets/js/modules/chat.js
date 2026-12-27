@@ -1,6 +1,6 @@
 import { mediaProgress } from './community-media.js';
-import { bindChatComposer, CHAT_MESSAGE_LIMIT } from './chat-composer.js';
-import { showChatEmoticons } from './chat-emoticons.js';
+import { bindChatComposer, CHAT_MESSAGE_LIMIT } from './chat-composer.js?v=20261227-05';
+import { showChatEmoticons } from './chat-emoticons.js?v=20261227-05';
 import {
   acceptedFiles,
   fileError,
@@ -10,12 +10,13 @@ import {
   sendFile,
 } from './chat-files.js';
 import { addPage, discardExpired, formatBytes } from './chat-history.js';
+import { bindChatRowSwipe } from './chat-row-swipe.js?v=20261227-05';
 import { getCurrentUser, loginHref, saveRedirect } from './auth-store.js';
 import { withAssetVersion } from './site-version.js';
 import { supabase } from './supabase-client.js';
 import { switchEmoticonPickerPack } from './emoticons.js';
-import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js?v=20261227-04';
-import { initChatSheet } from './chat-sheet.js?v=20261227-04';
+import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js?v=20261227-05';
+import { initChatSheet } from './chat-sheet.js?v=20261227-05';
 
 export async function initChat() {
   const root = document.getElementById('chatApp');
@@ -40,6 +41,8 @@ export async function initChat() {
     panel = $('.ct-picker'),
     dialog = $('dialog');
   const fileInput = $('#ctFile');
+  const list = $('#ctRooms');
+  const swipe = bindChatRowSwipe(list, { signal });
   fileInput.accept = acceptedFiles;
   const uploads = new Map();
   const drafts = new Map(),
@@ -120,14 +123,17 @@ export async function initChat() {
       const names = [roomName(r, user.id), ...r.members.map((m) => m.nickname)];
       return names.some((name) => name?.toLocaleLowerCase().includes(term));
     });
-    const list = $('#ctRooms');
     const markup = matched.map((room) => roomRow(room, user.id, active?.room.id)).join('');
     if (markup !== lastMarkup) {
-      const focusId = list.contains(document.activeElement) && document.activeElement.dataset.room;
+      const focus = document.activeElement;
+      const { room: focusId, leaveRoom: leaveId } = list.contains(focus) ? focus.dataset : {};
       list.innerHTML = markup;
       lastMarkup = markup;
+      swipe.restore();
       if (focusId)
         list.querySelector(`[data-room="${CSS.escape(focusId)}"]`)?.focus({ preventScroll: true });
+      if (leaveId)
+        list.querySelector(`[data-leave-room="${CSS.escape(leaveId)}"]`)?.focus({ preventScroll: true });
     }
     $('#ctEmpty').hidden = !!matched.length;
     $('#ctEmpty').textContent = term
@@ -197,7 +203,7 @@ export async function initChat() {
   function header(room) {
     $('.ct-contact').innerHTML = contact(room, user.id);
     $('.ct-top .ct-tools').innerHTML =
-      control('mute', room.muted ? 'muted' : 'bell', room.muted ? '알림 켜기' : '알림 끄기') +
+      (room.kind === 'self' ? '' : control('mute', room.muted ? 'muted' : 'bell', room.muted ? '알림 켜기' : '알림 끄기')) +
       control('info', 'more', '채팅방 정보');
   }
   function compose() {
@@ -219,6 +225,7 @@ export async function initChat() {
     if (!room || (active?.room.id === room.id && active.room.history_version === room.history_version))
       return;
     if (active?.file && active.room.id !== room.id) retries.delete(active.room.id);
+    swipe.close();
     $('.ct-incoming').hidden = true;
     root.classList.add('is-chatting');
     $('.ct-thread').hidden = false;
@@ -312,6 +319,7 @@ export async function initChat() {
   }
 
   async function syncReceipts(view) {
+    if (view.room.kind === 'self') return;
     const ids = view.messages
       .filter((message) => message.sender_id === user.id)
       .map((message) => message.id);
@@ -458,15 +466,31 @@ export async function initChat() {
       if (revision === version) syncing = false;
     }
   }
-  function leave() {
+  function leave(id) {
     if (!current()) return;
-    const id = active.room.id;
+    uploads.get(id)?.cancel.abort();
     drafts.delete(id);
     retries.delete(id);
     rooms = rooms.filter((r) => r.id !== id);
-    closeRoom();
+    if (active?.room.id === id) closeRoom();
+    else inbox();
+    notify('채팅방에서 나왔어.');
     void refresh();
   }
+
+  async function openSelfChat(button) {
+    const existing = rooms.find((room) => room.kind === 'self');
+    if (existing) return openRoom(existing);
+    button.disabled = true;
+    try {
+      await refresh(await request('chat_create_self'));
+    } catch {
+      notify('나와의 채팅을 열지 못했어. 다시 시도해줘.');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   const sheet = initChatSheet(dialog, {
     userId: user.id,
     request,
@@ -539,12 +563,13 @@ export async function initChat() {
 
   async function picker() {
     const bottom = atBottom();
-    panel.hidden = !panel.hidden;
-    if (panel.hidden) return;
-    input.blur();
     const view = active;
-    await showChatEmoticons(panel, user.id);
-    if (current() && active === view && !panel.hidden && !active?.newer && bottom) jump();
+    panel.hidden = !panel.hidden;
+    if (!panel.hidden) {
+      input.blur();
+      await showChatEmoticons(panel, user.id);
+    }
+    if (current() && active === view && !active?.newer && bottom) jump();
   }
   let attachingTo;
   fileInput.onchange = () => {
@@ -598,9 +623,14 @@ export async function initChat() {
     (event) => {
       const button = event.target.closest('button');
       if (!button || dialog.contains(button)) return;
-      const { cmd, room, filter: next, emoticonCode, packKey } = button.dataset;
+      const { cmd, room, leaveRoom, filter: next, emoticonCode, packKey } = button.dataset;
       if (cmd === 'incoming') return openRoom(rooms.find((r) => r.id === button.dataset.target));
       if (room) return openRoom(rooms.find((r) => r.id === room));
+      if (leaveRoom) {
+        const target = rooms.find((r) => r.id === leaveRoom);
+        if (target) sheet.confirmLeave(target);
+        return;
+      }
       if (next) {
         filter = next;
         root
@@ -610,7 +640,7 @@ export async function initChat() {
         return;
       }
       if (cmd === 'new') return sheet.choose();
-      if (cmd === 'storage') return sheet.admin();
+      if (cmd === 'self') return void openSelfChat(button);
       if (!active) return;
       if (button.dataset.download) return void download(button);
       if (cmd === 'attach') {
@@ -627,9 +657,15 @@ export async function initChat() {
         return;
       }
       if (emoticonCode && panel.contains(button)) {
-        if (composer.insertEmoticon(emoticonCode)) panel.hidden = true;
-      } else if (packKey) switchEmoticonPickerPack(panel, packKey);
-      else if (cmd === 'back') closeRoom();
+        const bottom = atBottom();
+        if (composer.insertEmoticon(emoticonCode)) {
+          panel.hidden = true;
+          if (bottom && !active.newer) jump();
+        }
+      } else if (packKey && panel.contains(button)) {
+        switchEmoticonPickerPack(panel, packKey);
+        panel.querySelector('.emoticon-picker__body').scrollTop = 0;
+      } else if (cmd === 'back') closeRoom();
       else if (cmd === 'earlier' || cmd === 'later') void load(active, cmd);
       else if (cmd === 'mute') void toggleMute(button);
       else if (cmd === 'info') sheet.info(active.room);
@@ -676,6 +712,7 @@ export async function initChat() {
     const bottom = atBottom();
     root.style.setProperty('--ct-height', height + 'px');
     root.style.setProperty('--ct-keyboard-top', top + 'px');
+    root.style.setProperty('--ct-viewport-bottom', (coveredHeight - top) + 'px');
     root.classList.toggle('is-keyboard-visible', keyboardVisible);
     if (height !== viewportHeight && active && !active.newer && bottom) jump();
     viewportHeight = height;
@@ -733,11 +770,12 @@ export async function initChat() {
   });
   viewport();
   void refresh();
-  void request('chat_capacity_summary')
-    .then((data) => {
-      if (!data || !current()) return;
-      $('#ctAdmin').hidden = false;
-      if (new URL(location.href).searchParams.get('storage') === '1' && !dialog.open) sheet.admin(data);
-    })
-    .catch(() => {});
+  // Capacity alerts give administrators a direct link to the report.
+  if (new URLSearchParams(location.search).get('storage') === '1') {
+    void request('chat_capacity_summary')
+      .then((data) => {
+        if (data && current() && !dialog.open) sheet.admin(data);
+      })
+      .catch(() => {});
+  }
 }

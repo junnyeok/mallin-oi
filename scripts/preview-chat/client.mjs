@@ -148,7 +148,7 @@ async function rpc(name, args) {
   if (name === 'report_community_content') return { error: { message: 'Local preview only' } };
   const samples = {
     get_site_stats: [{ member_count: people.length, today_visit_count: 4 }],
-    get_my_role: 'member',
+    get_my_role: [{ is_admin: account.id === people[0].id }],
     get_post_comment_counts: posts.map((p) => ({ post_id: p.id, comment_count: 2 })),
     get_career_monthly_best: posts.map((p, i) => ({
       ...p,

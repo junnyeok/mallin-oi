@@ -18,8 +18,6 @@ export function escape(value) {
 
 const shapes = {
   clip: '<path d="M19.5 11.5 11 20a6 6 0 0 1-8.5-8.5L12.2 2a4.15 4.15 0 0 1 5.9 5.9l-9.6 9.6a2.25 2.25 0 0 1-3.2-3.2L14 5.6" transform="translate(1 0.8) scale(.94)"/>',
-  storage:
-    '<ellipse cx="12" cy="5.8" rx="8.2" ry="3.2"/><path d="M3.8 5.8v12.4a8.2 3.2 0 0 0 16.4 0V5.8M3.8 12a8.2 3.2 0 0 0 16.4 0"/>',
   play: '<path d="m8 5 11 7-11 7Z" fill="currentColor"/>',
   download: '<path d="M12 3v12m-5-5 5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
   compose:
@@ -38,6 +36,7 @@ const shapes = {
   smile: '<circle cx="12" cy="12" r="9.25"/><path d="M8.5 14.5q3.5 4 7 0M9 9.5v.4m6-.4v.4"/>',
   invite: '<circle cx="9" cy="7" r="3.5"/><path d="M2 20v-1a7 6 0 0 1 14 0v1m3-13v6m-3-3h6"/>',
   down: '<path d="m5 9 7 7 7-7"/>',
+  leave: '<path d="M10 5H5v14h5m2-7h8m-4-4 4 4-4 4"/>',
 };
 export const icon = (name) =>
   `<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${shapes[name]}</svg>`;
@@ -57,9 +56,11 @@ function avatar(person) {
 }
 
 const others = (room, userId) => room.members.filter((p) => p.id !== userId);
+const selfChatName = '나와의 채팅';
 export const roomName = (room, userId) =>
-  room.title || others(room, userId).map(nickname).join(', ') || '단체 채팅';
+  room.kind === 'self' ? selfChatName : room.title || others(room, userId).map(nickname).join(', ') || '단체 채팅';
 function roomImage(room, userId) {
+  if (room.kind === 'self') return avatar(room.members.find((p) => p.id === userId));
   const people = others(room, userId);
   if (room.kind === 'direct') return avatar(people[0]);
   if (people.length < 2) people.push(room.members.find((p) => p.id === userId));
@@ -96,18 +97,22 @@ export function roomRow(room, userId, active) {
       : group && sender
         ? nickname(sender) + ': '
         : '';
-  const preview = latest ? latest.body.replace(/\[emo:[\w-]+\]/gi, '이모티콘') : '첫 메시지를 보내봐!';
+  const preview = latest
+    ? latest.body.replace(/\[emo:[\w-]+\]/gi, '이모티콘')
+    : room.kind === 'self' ? '나만 볼 수 있는 메모를 남겨봐.' : '첫 메시지를 보내봐!';
   const unread = Number(room.unread_count);
-  return `<li><button type="button" class="ct-row${unread ? ' has-unread' : ''}" aria-current="${room.id === active}" data-room="${escape(room.id)}">
+  const id = escape(room.id);
+  const name = escape(roomName(room, userId));
+  return `<li class="ct-row-entry"><button type="button" class="ct-row${unread ? ' has-unread' : ''}" aria-current="${room.id === active}" aria-keyshortcuts="ArrowLeft" data-room="${id}">
     ${roomImage(room, userId)}
     <span class="ct-summary">
-      <span class="ct-name"><strong>${escape(roomName(room, userId))}</strong>${group ? `<small>${room.members.length}</small>` : ''}${room.muted ? icon('muted') : ''}</span>
+      <span class="ct-name"><strong>${name}</strong>${group ? `<small>${room.members.length}</small>` : ''}${room.muted ? icon('muted') : ''}</span>
       <span class="ct-preview">${escape(prefix + preview)}</span>
     </span>
     <span class="ct-aside"><time>${stamp(latest?.created_at || room.created_at)}</time>
       ${unread ? `<span class="ct-count" aria-label="안 읽은 메시지 ${unread}개">${unread > 99 ? '99+' : unread}</span>` : ''}
     </span>
-  </button></li>`;
+  </button><button type="button" class="ct-row-leave" data-leave-room="${id}" aria-label="${name} 채팅방 나가기" inert>${icon('leave')}<span>나가기</span></button></li>`;
 }
 
 export function search(id, label) {
@@ -118,7 +123,7 @@ export function shell() {
   return `<section class="ct-inbox" aria-label="채팅 목록">
     <div class="ct-inbox-top">
       <div class="ct-title"><h1><img src="./assets/images/notification-icons/chat.svg" alt="">채팅</h1>
-        <div class="ct-tools"><span id="ctAdmin" hidden>${control('storage', 'storage', '서버 저장 공간')}</span>${control('new', 'compose', '새 채팅')}</div></div>
+        <div class="ct-tools"><button type="button" class="ct-self-chat" data-cmd="self">${selfChatName}</button>${control('new', 'compose', '새 채팅')}</div></div>
       ${search('ctQuery', '채팅방, 이름 검색')}
       <div class="ct-filters" role="group" aria-label="채팅 필터">
         <button data-filter="all" aria-pressed="true">전체</button>
@@ -164,8 +169,9 @@ export function shell() {
 }
 
 export function contact(room, userId) {
+  const subtitle = room.kind === 'group' ? `단체 채팅 · ${room.members.length}명` : room.kind === 'self' ? '나만 보기' : '1:1 채팅';
   return `${roomImage(room, userId)}<div><h2>${escape(roomName(room, userId))}</h2>
-    <span>${room.kind === 'group' ? `단체 채팅 · ${room.members.length}명` : '1:1 채팅'}</span></div>`;
+    <span>${subtitle}</span></div>`;
 }
 
 export function memberRow(person, self, select = false) {
@@ -213,6 +219,7 @@ export function timeline(messages, room, userId, boundary) {
       const prev = messages[i - 1],
         next = messages[i + 1];
       const own = message.sender_id === userId;
+      const receipt = own && room.kind !== 'self';
       const sticker = !message.has_attachment && /^\[emo:[a-z0-9-]+\]$/i.test(message.body);
       const sender = members.get(message.sender_id);
       const date = dayFormat.format(new Date(message.created_at));
@@ -228,8 +235,8 @@ export function timeline(messages, room, userId, boundary) {
           ${!own && !joined && room.kind === 'group' ? `<strong>${sender ? escape(nickname(sender)) : '이전 참여자'}</strong>` : ''}
           <div class="ct-bubble${sticker ? ' is-sticker' : ''}">${messageBody(message)}</div>
         </div>
-        ${own || end ? `<div class="ct-message-meta">
-          ${own ? `<span class="ct-receipt" data-receipt-for="${escape(message.id)}" hidden></span>` : ''}
+        ${receipt || end ? `<div class="ct-message-meta">
+          ${receipt ? `<span class="ct-receipt" data-receipt-for="${escape(message.id)}" hidden></span>` : ''}
           ${end ? `<time>${clock.format(new Date(message.created_at))}</time>` : ''}
         </div>` : ''}
       </div>`;

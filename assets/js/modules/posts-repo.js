@@ -1,5 +1,5 @@
 import { supabase } from './supabase-client.js';
-import { getBlockedMemberIds } from './community-safety.js?v=20261227-04';
+import { getBlockedMemberIds } from './community-safety.js?v=20261227-05';
 
 export const ALLOWED_CATEGORIES = new Set(['general', 'study', 'work', 'event', 'career']);
 

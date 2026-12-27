@@ -3,7 +3,7 @@ import {
   bindInlineEmoticonDeletion,
   placeCaretAfterEmoticon,
   stripEmoticonCaretMarkers,
-} from './editor-emoticon.js';
+} from './editor-emoticon.js?v=20261227-05';
 
 export const CHAT_MESSAGE_LIMIT = 2000;
 const messageToken = (code) => `[emo:${code}]`;
@@ -38,6 +38,7 @@ function readContent(root) {
 export function bindChatComposer(editor, { signal, onChange, onSend, onLimit }) {
   const doc = editor.ownerDocument;
   let savedRange;
+  let restoreEmoticonCaret = false;
   let composing = false;
   const getText = () => readContent(editor);
   function selectedRange() {
@@ -49,6 +50,7 @@ export function bindChatComposer(editor, { signal, onChange, onSend, onLimit }) 
 
   function setText(text) {
     savedRange = null;
+    restoreEmoticonCaret = false;
     const draft = doc.createDocumentFragment();
     let offset = 0;
     for (const match of text.matchAll(/\[emo:([a-z0-9-]+)\]/gi)) {
@@ -78,23 +80,33 @@ export function bindChatComposer(editor, { signal, onChange, onSend, onLimit }) 
   function insertEmoticon(code) {
     const image = createInlineEmoticonByCode(code);
     if (!image) return false;
-    const range = (selectedRange() || savedRange)?.cloneRange() ?? doc.createRange();
+    const editing = doc.activeElement === editor;
+    const range = ((editing && selectedRange()) || savedRange)?.cloneRange() ?? doc.createRange();
     if (!editor.contains(range.commonAncestorContainer)) {
       range.selectNodeContents(editor);
       range.collapse(false);
     }
     if (!fits(range, messageToken(code))) return false;
-    editor.focus();
     range.deleteContents();
     range.insertNode(image);
-    savedRange = placeCaretAfterEmoticon(image).cloneRange();
+    // Setting the live selection can focus the editor in WebKit.
+    savedRange = placeCaretAfterEmoticon(image, { select: editing }).cloneRange();
+    restoreEmoticonCaret = !editing;
     update();
     return true;
   }
 
+  editor.addEventListener('focus', () => {
+    if (!restoreEmoticonCaret) return;
+    restoreEmoticonCaret = false;
+    const selection = doc.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(savedRange);
+  }, { signal });
   doc.addEventListener(
     'selectionchange',
     () => {
+      if (doc.activeElement !== editor) return;
       const range = selectedRange();
       if (range) savedRange = range.cloneRange();
     },

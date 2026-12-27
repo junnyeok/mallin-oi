@@ -32,6 +32,13 @@ const schema = await Promise.all([
   ].map((name) => sql(`../supabase/migrations/20261227${name}.sql`)),
 ]);
 const media = await sql('../supabase/migrations/20261227040000_site_chat_media.sql');
+const leaveSchema = Promise.all(
+  [
+    '20261227060000_site_chat_read_receipts',
+    '20261227070000_site_chat_policy_only',
+    '20261227080000_site_chat_inbox_leave',
+  ].map((name) => sql(`../supabase/migrations/${name}.sql`)),
+);
 const [alice, bob, clara, dan] = Array.from({ length: 4 }, () => randomUUID());
 const MiB = 2 ** 20,
   GiB = 1024 * MiB;
@@ -242,6 +249,161 @@ test('room admission, blocking, clearing, leaving and early deletion remain effe
   await send(another);
   await db.query('delete from auth.users where id=$1', [alice]);
   assert.deepEqual(await pending(), [another]);
+});
+
+test('leaving a direct chat hides only the caller’s history and files before new delivery or reopening', async (t) => {
+  const { db, as, run, register, send, access, pending } = await setup(t);
+  for (const migration of await leaveSchema) await db.exec(migration);
+  const room = await as(alice, 'chat_create', [bob]);
+  const findRoom = async (user) => (await as(user, 'chat_list')).find((entry) => entry.id === room);
+  const history = async (user) => (await as(user, 'chat_messages', room)).map((row) => row.id);
+  const files = (user, ...ids) => as(user, 'chat_attachments', room, ids);
+  const photoPath = object('chat', 'jpg');
+  assert(await register(photoPath, room, 5, 'image/jpeg'));
+  const photo = await send(photoPath, randomUUID(), alice, '이전.jpg', room);
+  const legacyKey = randomUUID();
+  const legacy = await as(bob, 'chat_send', room, '기존 첨부파일', legacyKey);
+  await db.query(
+    `with message as (
+       update private.chat_messages set has_attachment=true where id=$1 returning id, created_at
+     )
+     insert into private.chat_attachments(message_id, name, mime_type, payload, expires_at)
+     select id, '이전.txt', 'text/plain', decode('YWJj','base64'), created_at + interval '720 hours'
+     from message`,
+    [legacy],
+  );
+  assert.deepEqual(await history(alice), [photo, legacy]);
+  assert.equal((await as(alice, 'chat_download', room, legacy)).base64, 'YWJj');
+  assert.deepEqual(await as(bob, 'chat_receipt_counts', room, [legacy]), { [legacy]: 1 });
+  await assert.rejects(as(clara, 'chat_leave', room), denied);
+  await assert.rejects(run(alice, 'anon', 'select public.chat_leave($1)', [room]), denied);
+
+  await as(alice, 'chat_leave', room);
+  assert.equal(await findRoom(alice), undefined);
+  assert.equal((await findRoom(bob)).last_message.id, legacy);
+  assert.equal(await as(alice, 'chat_unread'), 0);
+  assert.deepEqual(await history(bob), [photo, legacy]);
+  assert.deepEqual(await as(bob, 'chat_receipt_counts', room, [legacy]), { [legacy]: 0 });
+  await assert.rejects(history(alice), denied);
+  await assert.rejects(files(alice, photo, legacy), denied);
+  await assert.rejects(access(alice, photo, room), denied);
+  await assert.rejects(as(alice, 'chat_download', room, legacy), denied);
+  await assert.rejects(as(alice, 'chat_send', room, '이전 탭에서 보낸 메시지', randomUUID()), denied);
+  await assert.rejects(as(alice, 'chat_read', room, legacy), denied);
+  const alerts = (await db.query('select recipient_user_id from public.user_notifications')).rows;
+  assert.deepEqual(alerts, [{ recipient_user_id: bob }]);
+  assert.equal((await access(bob, photo, room)).path, photoPath);
+  assert.deepEqual((await files(bob, photo, legacy)).map((file) => file.name), ['이전.jpg', '이전.txt']);
+  assert.equal((await as(bob, 'chat_download', room, legacy)).base64, 'YWJj');
+  assert.deepEqual(await pending(), []);
+
+  assert.equal(await as(bob, 'chat_send', room, '기존 첨부파일', legacyKey), legacy);
+  assert.equal(await as(bob, 'chat_create', [alice]), room);
+  assert.equal(await findRoom(alice), undefined);
+  const newPath = object('chat', 'jpg', bob);
+  assert(await register(newPath, room, 5, 'image/jpeg', bob));
+  const next = await send(newPath, randomUUID(), bob, '새 사진.jpg', room);
+  assert.equal((await findRoom(alice)).unread_count, 1);
+  assert.deepEqual(await history(alice), [next]);
+  assert.equal((await access(alice, next, room)).path, newPath);
+  assert.deepEqual((await files(alice, photo, legacy, next)).map((file) => file.message_id), [next]);
+  assert.equal(await access(alice, photo, room), null);
+  await assert.rejects(as(alice, 'chat_download', room, legacy), denied);
+
+  await as(alice, 'chat_leave', room);
+  assert.equal(await as(alice, 'chat_create', [bob]), room);
+  assert.equal((await findRoom(alice)).last_message, null);
+  assert.deepEqual(await history(alice), []);
+  assert.deepEqual(await files(alice, photo, legacy, next), []);
+  assert.equal(await access(alice, next, room), null);
+  assert.deepEqual(await history(bob), [photo, legacy, next]);
+  assert.equal((await access(bob, photo, room)).path, photoPath);
+  assert.equal((await access(bob, next, room)).path, newPath);
+  assert.equal((await as(bob, 'chat_download', room, legacy)).base64, 'YWJj');
+  assert.deepEqual(await pending(), []);
+});
+
+test('leaving a group removes membership and a new invitation does not restore old photos', async (t) => {
+  const { db, as, room, register, send, access } = await setup(t);
+  for (const migration of await leaveSchema) await db.exec(migration);
+  const path = object('chat', 'jpg');
+  assert(await register(path, room, 5, 'image/jpeg'));
+  const photo = await send(path, randomUUID(), alice, '이전.jpg', room);
+  await as(bob, 'chat_leave', room);
+  assert.deepEqual(await as(bob, 'chat_list'), []);
+  await assert.rejects(as(bob, 'chat_messages', room), denied);
+  await assert.rejects(access(bob, photo), denied);
+  assert.equal((await access(clara, photo)).path, path);
+
+  await as(alice, 'chat_invite', room, [bob]);
+  assert.deepEqual(await as(bob, 'chat_messages', room), []);
+  assert.deepEqual(await as(bob, 'chat_attachments', room, [photo]), []);
+  assert.equal(await access(bob, photo), null);
+  const next = await as(clara, 'chat_send', room, '다시 안녕', randomUUID());
+  assert.deepEqual((await as(bob, 'chat_messages', room)).map((row) => row.id), [next]);
+  assert.equal((await access(alice, photo)).path, path);
+});
+
+test('self-chat is private to one account, supports notes and photos, and reopens without old history', async (t) => {
+  const { db, as, run, register, send, access, pending } = await setup(t);
+  for (const migration of await leaveSchema) await db.exec(migration);
+  await db.exec(await sql('../supabase/migrations/20261227090000_site_chat_self.sql'));
+
+  await assert.rejects(run(alice, 'anon', 'select public.chat_create_self() as result'), denied);
+  await assert.rejects(as(null, 'chat_create_self'), denied);
+  await db.exec("set test.mfa='false'");
+  await assert.rejects(as(alice, 'chat_create_self'), /MFA_REQUIRED/);
+  await db.exec("set test.mfa='true'");
+
+  const room = await as(alice, 'chat_create_self');
+  assert.equal(await as(alice, 'chat_create_self'), room);
+  const bobRoom = await as(bob, 'chat_create_self');
+  assert.notEqual(room, bobRoom);
+  const rooms = async (user) => (await as(user, 'chat_list')).filter((item) => item.kind === 'self');
+  assert.deepEqual((await rooms(alice)).map((item) => item.id), [room]);
+  assert.deepEqual((await rooms(bob)).map((item) => item.id), [bobRoom]);
+  const [own] = await rooms(alice);
+  assert.deepEqual(own.members.map((member) => member.id), [alice]);
+  assert.equal(own.last_message, null);
+  await assert.rejects(as(alice, 'chat_invite', room, [bob]), { code: '22023' });
+  await assert.rejects(as(alice, 'chat_create', [alice]), { code: '22023' });
+
+  await db.query("insert into public.user_store_items values ($1,'emo-cheer-01',150)", [alice]);
+  await db.query("insert into public.user_emoticons values ($1,'emo-cheer-01','cheer-1',true)", [alice]);
+  const noteKey = randomUUID();
+  const note = await as(alice, 'chat_send', room, '준비물 [emo:cheer-1]', noteKey);
+  const photoPath = object('chat', 'jpg');
+  assert.equal(await as(alice, 'community_media_reserve', 'chat', room, 5), true);
+  assert(await register(photoPath, room, 5, 'image/jpeg'));
+  const photo = await send(photoPath, randomUUID(), alice, '기록.jpg', room);
+  const history = async () => (await as(alice, 'chat_messages', room)).map((item) => item.id);
+  assert.deepEqual(await history(), [note, photo]);
+  assert.equal((await as(alice, 'chat_attachments', room, [photo]))[0].name, '기록.jpg');
+  assert.equal((await access(alice, photo, room)).path, photoPath);
+  assert.deepEqual(await as(alice, 'chat_receipt_counts', room, [note, photo]), { [note]: 0, [photo]: 0 });
+  assert.equal((await rooms(alice))[0].unread_count, 0);
+  assert.equal(await as(alice, 'chat_unread'), 0);
+  assert.deepEqual((await db.query('select * from public.user_notifications')).rows, []);
+  await assert.rejects(as(bob, 'chat_messages', room), denied);
+  await assert.rejects(as(bob, 'chat_attachments', room, [photo]), denied);
+  await assert.rejects(access(bob, photo, room), denied);
+  await assert.rejects(as(bob, 'chat_send', room, '외부 입력', randomUUID()), denied);
+  await assert.rejects(as(bob, 'chat_leave', room), denied);
+
+  await as(alice, 'chat_leave', room);
+  assert.deepEqual(await rooms(alice), []);
+  await assert.rejects(history(), denied);
+  await assert.rejects(access(alice, photo, room), denied);
+  assert.equal(await as(alice, 'chat_create_self'), room);
+  assert.deepEqual(await history(), []);
+  assert.deepEqual(await as(alice, 'chat_attachments', room, [photo]), []);
+  assert.equal(await access(alice, photo, room), null);
+  assert.equal(await as(alice, 'chat_send', room, '준비물 [emo:cheer-1]', noteKey), note);
+  assert.deepEqual(await history(), []);
+  assert.deepEqual(await pending(), [photoPath]);
+  const next = await as(alice, 'chat_send', room, '새 메모', randomUUID());
+  assert.deepEqual(await history(), [next]);
+  assert.deepEqual((await db.query('select * from public.user_notifications')).rows, []);
 });
 
 test('expired files disappear before collection and stay unavailable during leased cleanup and retry', async (t) => {

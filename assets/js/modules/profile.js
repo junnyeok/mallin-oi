@@ -8,7 +8,7 @@ import {
 import { loadItemOrder, getItemOrder, sortByItemOrder, appendItemOrderButton } from './inventory-order.js';
 import { initEmoticonInventoryReturn } from './emoticon-inventory-return.js';
 import { supabase } from './supabase-client.js';
-import { mountCommunityActions } from './community-safety.js?v=20261227-04';
+import { mountCommunityActions } from './community-safety.js?v=20261227-05';
 import { loadPostsByAuthorId, formatMMDD } from './posts-repo.js';
 import { getCurrentUser, loginHref, getUserEmail, saveRedirect } from './auth-store.js';
 import {
