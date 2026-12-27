@@ -35,7 +35,7 @@ function readContent(root) {
   return text;
 }
 
-export function bindChatComposer(editor, { signal, onChange, onSend, onLimit }) {
+export function bindChatComposer(editor, { signal, onChange, onLimit }) {
   const doc = editor.ownerDocument;
   let savedRange;
   let restoreEmoticonCaret = false;
@@ -128,26 +128,13 @@ export function bindChatComposer(editor, { signal, onChange, onSend, onLimit }) 
   );
   editor.addEventListener('input', update, { signal });
   editor.addEventListener(
-    'keydown',
-    (event) => {
-      if (event.key !== 'Enter' || composing || event.isComposing || event.keyCode === 229) return;
-      event.preventDefault();
-      if (!event.shiftKey) return onSend();
-      if (fits(selectedRange(), '\n')) doc.execCommand('insertText', false, '\n');
-    },
-    { signal },
-  );
-  editor.addEventListener(
     'beforeinput',
     (event) => {
       if (!event.cancelable || composing || event.isComposing) return;
-      if (event.inputType === 'insertParagraph') {
-        event.preventDefault();
-        onSend();
-        return;
-      }
-      if (event.inputType !== 'insertText' || !event.data) return;
-      if (!fits(selectedRange(), event.data)) event.preventDefault();
+      const lineBreak = event.inputType === 'insertParagraph' || event.inputType === 'insertLineBreak';
+      if (!lineBreak && event.inputType !== 'insertText') return;
+      const inserted = lineBreak ? '\n' : event.data;
+      if (inserted && !fits(selectedRange(), inserted)) event.preventDefault();
     },
     { signal },
   );

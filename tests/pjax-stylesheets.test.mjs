@@ -5,6 +5,29 @@ import { runInNewContext } from 'node:vm';
 
 const router = await readFile(new URL('../assets/js/modules/pjax-router.js', import.meta.url), 'utf8');
 
+test('navigation applies the destination theme color and restores it when leaving chat', () => {
+  let theme = { content: '#111111', remove() { theme = null; } };
+  const document = {
+    title: '홈',
+    head: { querySelector: () => theme, append: (meta) => { theme = meta; } },
+  };
+  const sync = runInNewContext(router.replaceAll('export ', '') + '\nsyncDocumentHead', { document });
+  const open = (title, content) => sync({
+    title,
+    head: { querySelector: () => content ? { content, cloneNode: () => ({ content }) } : null },
+  });
+
+  open('채팅', '#ffffff');
+  assert.equal(theme.content, '#ffffff');
+  open('홈', '#111111');
+  assert.equal(theme.content, '#111111');
+  open('테마 미지정');
+  assert.equal(theme, null);
+  open('채팅', '#ffffff');
+  assert.equal(theme.content, '#ffffff');
+  assert.equal(document.title, '채팅');
+});
+
 test('navigation replaces versioned styles in the head even when the boot script is in the body', () => {
   const location = new URL('https://mallin-oi.com/profile.html?_updated=test');
   const headLinks = [];

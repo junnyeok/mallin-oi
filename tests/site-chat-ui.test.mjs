@@ -27,6 +27,32 @@ test('composer serializes stickers and line breaks without sending browser caret
   assert.equal(read(group('DIV', text('첫 줄'), group('DIV', text('다음 줄')))), '첫 줄\n다음 줄');
 });
 
+test('chat composer lets Enter insert a newline and counts it toward the draft limit', async () => {
+  const script = (await source('chat-composer')).replace(/^import [^;]+;/gm, '');
+  const bind = runInNewContext(withoutImports(script) + '\nbindChatComposer', {
+    Node: { TEXT_NODE: 3 },
+    stripEmoticonCaretMarkers: (text) => text,
+    bindInlineEmoticonDeletion() {},
+  });
+  const doc = Object.assign(new EventTarget(), { getSelection: () => null });
+  const text = { nodeType: 3, data: '가' };
+  const editor = Object.assign(new EventTarget(), {
+    ownerDocument: doc, childNodes: [text], lastChild: text,
+  });
+  let limitReached = 0;
+  bind(editor, { onLimit: () => { limitReached++; } });
+  const enter = Object.assign(new Event('keydown', { cancelable: true }), { key: 'Enter' });
+  assert.equal(editor.dispatchEvent(enter), true);
+  for (const inputType of ['insertParagraph', 'insertLineBreak']) {
+    const press = () => Object.assign(new Event('beforeinput', { cancelable: true }), { inputType });
+    text.data = '가'.repeat(1999);
+    assert.equal(editor.dispatchEvent(press()), true);
+    text.data += '나';
+    assert.equal(editor.dispatchEvent(press()), false);
+  }
+  assert.equal(limitReached, 2);
+});
+
 test('chat badge ignores a late response after sign-out or a more recent read', async () => {
   const window = new EventTarget();
   const document = new EventTarget();

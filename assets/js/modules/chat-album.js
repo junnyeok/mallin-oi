@@ -1,6 +1,6 @@
 import { legacyFile, downloadFile } from './chat-files.js?v=20261227-07';
 import { readMedia } from './community-media.js';
-import { icon } from './chat-view.js?v=20261227-07';
+import { icon } from './chat-view.js?v=20261227-08';
 import { seoulTime } from './chat-history.js';
 
 const video = (file) => file.type.startsWith('video/');
@@ -166,8 +166,8 @@ export function initChatAlbums(root, feed, request) {
     modal.message = message;
     modal.className = 'ct-viewer';
     modal.setAttribute('aria-label', '첨부 사진과 동영상');
-    modal.innerHTML = `<div class="ct-viewer-head">
-        <button class="ct-icon" aria-label="닫기">${icon('close')}</button>
+    modal.innerHTML = `<div class="ct-viewer-head" tabindex="-1" autofocus>
+        <button class="ct-icon ct-viewer-close" aria-label="닫기">${icon('close')}</button>
         <strong aria-live="polite"></strong>
         <button class="ct-icon" aria-label="현재 항목 다운로드">${icon('download')}</button>
       </div>

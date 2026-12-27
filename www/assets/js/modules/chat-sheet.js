@@ -1,7 +1,7 @@
 import { formatBytes, seoulTime } from './chat-history.js';
 import { requireLogin } from './auth-store.js';
 import { getBlockedMemberIds, setCommunityMemberBlocked, showCommunityReport } from './community-safety.js?v=20261227-05';
-import { escape, icon, control, search, memberRow } from './chat-view.js?v=20261227-07';
+import { escape, icon, control, search, memberRow } from './chat-view.js?v=20261227-08';
 
 export function initChatSheet(dialog, { userId, loadSelfProfile, request, refresh, leave, blocked }) {
   function open(title, content, { back, choosePeople = false, inviting = false, focusHeading = choosePeople } = {}) {

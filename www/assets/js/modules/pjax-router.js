@@ -93,8 +93,14 @@ async function fetchNextDocument(url) {
   return parseHtml(html);
 }
 
-function syncDocumentTitle(nextDoc) {
+function syncDocumentHead(nextDoc) {
   document.title = nextDoc.title || document.title;
+  const selector = 'meta[name="theme-color"]';
+  const currentTheme = document.head.querySelector(selector);
+  const nextTheme = nextDoc.head.querySelector(selector);
+  if (nextTheme && currentTheme) currentTheme.content = nextTheme.content;
+  else if (nextTheme) document.head.append(nextTheme.cloneNode(true));
+  else currentTheme?.remove();
 }
 
 function syncBodyState(nextBody) {
@@ -324,7 +330,7 @@ export async function initPjaxRouter({
 
       rewriteFragmentUrls(nextMain, nextUrl.toString());
       syncManagedStylesheets(nextDoc, nextUrl.toString());
-      syncDocumentTitle(nextDoc);
+      syncDocumentHead(nextDoc);
       syncBodyState(nextDoc.body);
 
       if (replace) {

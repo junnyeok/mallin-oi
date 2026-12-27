@@ -1,4 +1,4 @@
-import { icon, control } from './chat-view.js?v=20261227-07';
+import { icon, control } from './chat-view.js?v=20261227-08';
 import { CHAT_ALBUM_LIMIT, fileError, typeOf } from './chat-files.js?v=20261227-07';
 
 const categories = [

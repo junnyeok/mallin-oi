@@ -1,5 +1,7 @@
 /* Keep the shared header mounted for navigation, authentication and audio. */
-body[data-page="chat"] { overflow: hidden; background: #f7f9f6; }
+body[data-page="chat"] { overflow: hidden; }
+/* The app reads the header color for the status bar even when the header is hidden. */
+body[data-page="chat"], body[data-page="chat"] .site-header { background-color: #fff; }
 body[data-page="chat"] :is([data-include], .site-header, .site-footer, .cursor-buddy, .site-bottom-nav-spacer, .scroll-fab) { display: none; }
 body[data-page="chat"] > .page {
   height: calc(100vh - var(--site-bottom-nav-height));
@@ -410,6 +412,11 @@ body[data-page="chat"] > .page {
     position: fixed;
     inset: 0;
     overscroll-behavior: none;
+  }
+  body[data-page="chat"]:not(:has(.chat.is-chatting)) {
+    /* The locked inbox viewport already excludes the native WebView's bottom inset. */
+    --site-bottom-nav-safe-area: env(safe-area-inset-bottom, 0px);
+    --site-bottom-nav-height: calc(var(--site-bottom-nav-base-height) + var(--site-bottom-nav-safe-area));
   }
   body[data-page="chat"]:has(.chat.is-chatting) {
     position: static;

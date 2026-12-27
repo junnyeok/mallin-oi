@@ -279,6 +279,8 @@
 }
 .ct-viewer::backdrop { background: #10120f; }
 .ct-viewer-head { padding-block: 9px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.ct-viewer-head:focus { outline: none; }
+.chat .ct-viewer-close:focus-visible { outline: 1px solid #fff; }
 .ct-slides {
   display: flex;
   overflow-x: auto;

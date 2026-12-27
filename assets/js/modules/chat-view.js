@@ -171,7 +171,7 @@ export function shell() {
         <input type="file" id="ctPhotos" multiple accept="image/*,video/*" hidden>
         ${control('attach', 'clip', '파일 첨부 (영상 10분·사진 20MB·파일 50MB)')}
         ${control('smile', 'smile', '이모티콘')}
-        <div id="ctInput" class="ct-input" contenteditable="true" role="textbox" aria-label="메시지" aria-multiline="true" aria-placeholder="메시지 입력" enterkeyhint="send" data-empty></div>
+        <div id="ctInput" class="ct-input" contenteditable="true" role="textbox" aria-label="메시지" aria-multiline="true" aria-placeholder="메시지 입력" enterkeyhint="enter" data-empty></div>
         <button type="submit" aria-label="보내기" disabled>${icon('send')}</button>
       </form>
     </div>
