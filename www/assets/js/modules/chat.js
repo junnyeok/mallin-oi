@@ -11,10 +11,11 @@ import {
 } from './chat-files.js';
 import { addPage, discardExpired, formatBytes } from './chat-history.js';
 import { getCurrentUser, loginHref, saveRedirect } from './auth-store.js';
+import { withAssetVersion } from './site-version.js';
 import { supabase } from './supabase-client.js';
 import { switchEmoticonPickerPack } from './emoticons.js';
-import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js';
-import { initChatSheet } from './chat-sheet.js';
+import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js?v=20261227-04';
+import { initChatSheet } from './chat-sheet.js?v=20261227-04';
 
 export async function initChat() {
   const root = document.getElementById('chatApp');
@@ -287,9 +288,26 @@ export async function initChat() {
       const count = view.receipts?.[receipt.dataset.receiptFor] || 0;
       const label = count ? String(count) : '';
       if (receipt.textContent === label) continue;
-      receipt.textContent = label;
       receipt.hidden = !count;
       receipt.title = count ? `아직 읽지 않은 사람 ${count}명` : '';
+      receipt.replaceChildren();
+      if (!count) continue;
+
+      const accessibleCount = document.createElement('span');
+      accessibleCount.className = 'sr-only';
+      accessibleCount.textContent = label;
+      receipt.append(accessibleCount);
+      for (const digit of label) {
+        const image = document.createElement('img');
+        image.alt = '';
+        image.width = 11;
+        image.height = 15;
+        image.addEventListener('error', () => {
+          if (image.parentElement === receipt) receipt.textContent = label;
+        }, { once: true });
+        image.src = withAssetVersion(`./assets/images/chat-receipts/${digit}.webp`);
+        receipt.append(image);
+      }
     }
   }
 
@@ -649,14 +667,16 @@ export async function initChat() {
     const coveredHeight = layoutHeight - height;
     const editing = root.contains(document.activeElement) &&
       document.activeElement.matches('input, textarea, [contenteditable="true"]');
+    const keyboardVisible = editing && coveredHeight > 120;
     // WebKit can pan to reveal a focused field above the keyboard. Ignore
     // viewport offsets from ordinary scrolling and overscroll.
-    const top = editing && coveredHeight > 120
+    const top = keyboardVisible
       ? Math.max(0, Math.min(coveredHeight, viewport.offsetTop))
       : 0;
     const bottom = atBottom();
     root.style.setProperty('--ct-height', height + 'px');
     root.style.setProperty('--ct-keyboard-top', top + 'px');
+    root.classList.toggle('is-keyboard-visible', keyboardVisible);
     if (height !== viewportHeight && active && !active.newer && bottom) jump();
     viewportHeight = height;
   }

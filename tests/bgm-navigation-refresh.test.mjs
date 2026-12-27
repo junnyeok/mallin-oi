@@ -52,12 +52,11 @@ function refreshHarness({ latest = async () => 'current', page = 'profile-histor
   return { refresh: context.refreshCurrentPage, canStartPull: context.canStartPull, navigations, assignments, dispatchedEvents, attributes, textNode, classes, location };
 }
 
-test('빈 채팅 대화 영역에서 당겨도 페이지 새로고침을 시작하지 않는다', () => {
-  const { canStartPull } = refreshHarness({ page: 'chat' });
+test('채팅 목록과 대화방에서는 페이지 당겨서 새로고침을 시작하지 않는다', () => {
   const touches = [{ clientX: 10, clientY: 20 }];
-  const target = { closest: (selector) => selector.split(', ').includes('.ct-thread') };
-  assert.equal(canStartPull({ touches, target }), false);
-  assert.equal(canStartPull({ touches, target: { closest: () => null } }), true);
+  const target = { closest: () => null };
+  assert.equal(refreshHarness({ page: 'chat' }).canStartPull({ touches, target }), false);
+  assert.equal(refreshHarness({ page: 'home' }).canStartPull({ touches, target }), true);
 });
 
 test('피클 팝업의 내역 링크가 팝업을 닫고 PJAX로 전파된다', () => {

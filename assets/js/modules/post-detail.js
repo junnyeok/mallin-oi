@@ -1,6 +1,6 @@
 import { readMedia } from './community-media.js';
 import { loadPostById } from './posts-repo.js';
-import { mountCommunityActions } from './community-safety.js';
+import { mountCommunityActions } from './community-safety.js?v=20261227-04';
 import { getDisplayViews, incrementPostView } from './post-views.js';
 import { supabase } from './supabase-client.js';
 import { getAuthStatus, getCurrentUser, publicProfileHref, requireLogin } from './auth-store.js';

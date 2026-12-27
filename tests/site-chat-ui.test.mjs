@@ -229,6 +229,7 @@ test('chat room info leaves retention to the service and keeps participant contr
     querySelector: (selector) => (selector === '[data-cmd="close"]' ? close : null),
     querySelectorAll: () => [],
     addEventListener() {},
+    removeAttribute() {},
     showModal() { this.open = true; },
   };
   const init = runInNewContext(withoutImports(await source('chat-sheet')) + '\ninitChatSheet', {
@@ -248,8 +249,16 @@ test('chat room info leaves retention to the service and keeps participant contr
   assert.equal(sheet.manage, undefined);
   assert.equal(typeof sheet.admin, 'function');
 
-  const shell = runInNewContext(withoutImports(await source('chat-view')) + '\nshell');
+  sheet.info({ kind: 'direct', members: [{ id: 'a', nickname: '새싹오이' }, { id: 'b', nickname: '오이소녀' }] });
+  assert.doesNotMatch(dialog.innerHTML, /두 사람만 볼 수|회원을 차단하면/);
+
+  const { shell, memberRow } = runInNewContext(
+    withoutImports(await source('chat-view')) + '\n({shell, memberRow})',
+    { publicProfileHref: (id) => '/profile.html?user=' + id },
+  );
   assert.doesNotMatch(shell(), /ct-expiry|data-cmd="expiry"/);
+  assert.match(memberRow({ id: 'b', nickname: '오이소녀' }, false), /data-member="b"\s+aria-label="오이소녀 신고 및 차단"/);
+  assert.doesNotMatch(memberRow({ id: 'a', nickname: '새싹오이' }, true), /data-member=/);
 });
 
 test('chat retries the message without uploading an already prepared video twice', async () => {

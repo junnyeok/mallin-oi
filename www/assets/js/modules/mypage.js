@@ -3,7 +3,7 @@ import { isCalendarAppMode } from './app-calendar-mode.js';
 import { mfaEnabled, sessionAllowsAccess, sessionClaims } from './mfa-session.js';
 import { mountMfa, mountMfaSettings } from './mfa.js';
 import { checkPasswordWithoutReplacingSession, supabase } from './supabase-client.js';
-import { mountCommunitySettings } from './community-safety.js';
+import { mountCommunitySettings } from './community-safety.js?v=20261227-04';
 import { isMypageVerified, saveRedirect, signOutUser, getUserEmail } from './auth-store.js';
 import { loadPostsByAuthorId } from './posts-repo.js';
 

@@ -1,12 +1,18 @@
 import { formatBytes, seoulTime } from './chat-history.js';
-import { mountCommunityActions } from './community-safety.js';
-import { escape, icon, control, search, memberRow } from './chat-view.js';
+import { requireLogin } from './auth-store.js';
+import { getBlockedMemberIds, setCommunityMemberBlocked, showCommunityReport } from './community-safety.js?v=20261227-04';
+import { escape, icon, control, search, memberRow } from './chat-view.js?v=20261227-04';
 
 export function initChatSheet(dialog, { userId, request, refresh, leave, blocked }) {
-  function open(title, content) {
-    dialog.innerHTML = `<div class="ct-title"><h2 id="ctSheetTitle">${title}</h2>
+  function open(title, content, back) {
+    const heading = `<h2 id="ctSheetTitle">${title}</h2>`;
+    dialog.removeAttribute('aria-describedby');
+    dialog.innerHTML = `<div class="ct-title">${back
+      ? `<div class="ct-sheet-heading">${control('sheet-back', 'back', '뒤로')}${heading}</div>`
+      : heading}
       ${control('close', 'close', '닫기')}</div>${content}<p role="alert"></p>`;
     dialog.querySelector('[data-cmd="close"]').onclick = () => dialog.close();
+    if (back) dialog.querySelector('[data-cmd="sheet-back"]').onclick = back;
     if (!dialog.open) dialog.showModal();
   }
   dialog.onclose = () => dialog.replaceChildren();
@@ -164,14 +170,67 @@ export function initChatSheet(dialog, { userId, request, refresh, leave, blocked
     }
   }
 
-  function info(room) {
+  async function applyMemberBlock(button, memberId, nextBlocked) {
+    const error = dialog.querySelector('[role=alert]');
+    button.disabled = true;
+    error.textContent = '';
+    try {
+      if (!(await requireLogin()) || !button.isConnected) return;
+      await setCommunityMemberBlocked(memberId, nextBlocked);
+    } catch {
+      error.textContent = '차단 상태를 변경하지 못했어. 다시 시도해줘.';
+      return;
+    } finally {
+      button.disabled = false;
+    }
+    if (button.isConnected) dialog.close();
+    blocked();
+  }
+
+  function confirmBlock(member, back) {
+    open(
+      '회원 차단',
+      `<p id="ctBlockNotice" class="ct-block-note">회원을 차단하면 서로의 메시지가 보이지 않아. 그래도 차단할까?</p>
+      <div class="ct-block-actions">
+        <button type="button" data-block-no>아니요</button>
+        <button type="button" data-block-yes>예</button>
+      </div>`,
+      back,
+    );
+    dialog.setAttribute('aria-describedby', 'ctBlockNotice');
+    const no = dialog.querySelector('[data-block-no]');
+    const yes = dialog.querySelector('[data-block-yes]');
+    no.onclick = back;
+    yes.onclick = () => void applyMemberBlock(yes, member.id, true);
+    no.focus();
+  }
+
+  function memberActions(room, member, isBlocked, focusBlock = false) {
+    open(
+      escape(member.nickname || '말린오이 회원'),
+      `<div class="ct-member-action-list">
+        ${isBlocked ? '' : `<button type="button" data-member-report>${icon('report')} 회원 신고</button>`}
+        <button type="button" data-member-block>${icon('block')} ${isBlocked ? '차단 해제' : '회원 차단'}</button>
+      </div>`,
+      () => info(room, member.id),
+    );
+    const report = dialog.querySelector('[data-member-report]');
+    const block = dialog.querySelector('[data-member-block]');
+    if (report) report.onclick = () => void showCommunityReport({ kind: 'member', id: member.id });
+    block.onclick = () => {
+      if (isBlocked) void applyMemberBlock(block, member.id, false);
+      else confirmBlock(member, () => memberActions(room, member, isBlocked, true));
+    };
+    (focusBlock ? block : (report || block)).focus();
+  }
+
+  function info(room, focusMemberId) {
     const isGroup = room.kind === 'group';
     open(
       '채팅방 정보',
-      `<p class="ct-hint">${isGroup ? '참여자 ' + room.members.length + '명' : '두 사람만 볼 수 있는 1:1 대화야.'}</p>
+      `${isGroup ? `<p class="ct-hint">참여자 ${room.members.length}명</p>` : ''}
       ${isGroup && room.members.length < 30 ? `<button class="ct-add">${icon('invite')} 참여자 초대</button>` : ''}
       <ul class="ct-people">${room.members.map((p) => memberRow(p, p.id === userId)).join('')}</ul>
-      <p class="ct-hint">회원을 차단하면 서로의 메시지가 보이지 않아.</p>
       ${isGroup ? '<button class="ct-leave">채팅방 나가기</button>' : ''}`,
     );
     dialog.querySelector('.ct-add')?.addEventListener('click', () => choose(room));
@@ -187,18 +246,22 @@ export function initChatSheet(dialog, { userId, request, refresh, leave, blocked
         dialog.querySelector('[role=alert]').textContent = '채팅방 나가기에 실패했어. 다시 시도해줘.';
       }
     });
-    for (const target of dialog.querySelectorAll('[data-member]')) {
-      const id = target.dataset.member;
-      if (id !== userId)
-        void mountCommunityActions(target, {
-          authorId: id,
-          kind: 'member',
-          id,
-          onBlock: () => {
-            dialog.close();
-            blocked();
-          },
-        });
+    for (const trigger of dialog.querySelectorAll('[data-member]')) {
+      const member = room.members.find((p) => p.id === trigger.dataset.member);
+      if (!member) continue;
+      trigger.onclick = async () => {
+        trigger.disabled = true;
+        try {
+          const ids = await getBlockedMemberIds();
+          if (trigger.isConnected && dialog.open) memberActions(room, member, ids.has(member.id));
+        } catch {
+          if (trigger.isConnected)
+            dialog.querySelector('[role=alert]').textContent = '회원 메뉴를 열지 못했어. 다시 시도해줘.';
+        } finally {
+          trigger.disabled = false;
+        }
+      };
+      if (member.id === focusMemberId) trigger.focus();
     }
   }
   return { choose, info, admin };

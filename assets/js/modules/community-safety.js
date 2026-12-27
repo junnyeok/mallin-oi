@@ -42,6 +42,14 @@ export async function withoutBlockedMembers(rows, authorId = (row) => row.author
   return rows.filter((row) => !blocked.has(authorId(row)));
 }
 
+export async function setCommunityMemberBlocked(memberId, blocked) {
+  const { error } = blocked
+    ? await supabase.from('community_member_blocks').insert({ blocked_id: memberId })
+    : await supabase.from('community_member_blocks').delete().eq('blocked_id', memberId);
+  if (error && error.code !== '23505') throw error;
+  blockCache = null;
+}
+
 function element(tag, text = '') {
   const node = document.createElement(tag);
   node.textContent = text;
@@ -154,15 +162,13 @@ export async function mountCommunityActions(container, { authorId, kind, id, sec
       if (!(await requireLogin())) return;
       if (!isBlocked && !confirm('이 회원의 글과 댓글을 숨길까요?')) return;
       change.disabled = true;
-      const { error } = isBlocked
-        ? await supabase.from('community_member_blocks').delete().eq('blocked_id', authorId)
-        : await supabase.from('community_member_blocks').insert({ blocked_id: authorId });
-      if (error && error.code !== '23505') {
+      try {
+        await setCommunityMemberBlocked(authorId, !isBlocked);
+      } catch {
         alert('차단 상태를 변경하지 못했어요.');
         change.disabled = false;
         return;
       }
-      blockCache = null;
       onBlock?.(isBlocked);
     });
     actions.push(change);

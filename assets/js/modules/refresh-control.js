@@ -186,7 +186,6 @@ function isTouchTargetExcluded(target) {
       '.notification-panel',
       '.bgm-panel',
       '.pickle-panel',
-      '.ct-thread',
       '.study-category-manager__modal',
       '.work-category-manager__modal',
       '.work-repeat__modal',
@@ -239,6 +238,7 @@ function isOverlayOpen() {
 
 function canStartPull(event) {
   if (refreshing || event.touches.length !== 1) return false;
+  if (document.body?.dataset.page === 'chat') return false;
   if (getScrollTop() > 0) return false;
   if (isOverlayOpen()) return false;
   if (isTouchTargetExcluded(event.target)) return false;

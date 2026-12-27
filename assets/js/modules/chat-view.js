@@ -30,6 +30,8 @@ const shapes = {
   check: '<path d="m5 12 5 5L20 7"/>',
   send: '<path d="M12 20V4m-7 7 7-7 7 7" stroke-width="2.5"/>',
   more: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  report: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4M2 9a10 10 0 0 1 2-6m18 6a10 10 0 0 0-2-6"/>',
+  block: '<circle cx="12" cy="12" r="8"/><path d="m6.35 6.35 11.3 11.3"/>',
   bell: '<path d="M10 20a2.2 2.2 0 0 0 4 0M4 17h16c-3-3-2-7-3-10a5.4 5.4 0 0 0-10 0c-1 3 0 7-3 10Z"/>',
   muted:
     '<path d="m3 3 18 18M10 20a2.2 2.2 0 0 0 4 0M6 8c0 4-1 7-2 9h13M9 4a5.4 5.4 0 0 1 8 3c.6 2 .5 4 1 6"/>',
@@ -171,7 +173,10 @@ export function memberRow(person, self, select = false) {
   const id = escape(person.id);
   return select
     ? `<li><button class="ct-person" data-person="${id}" aria-pressed="false">${label}<span>${icon('check')}</span></button></li>`
-    : `<li class="ct-person"><a href="${escape(publicProfileHref(person.id))}">${label}</a><span data-member="${id}"></span></li>`;
+    : `<li class="ct-person"><a href="${escape(publicProfileHref(person.id))}">${label}</a>
+      ${self ? '' : `<button class="ct-icon ct-member-safety" type="button" data-member="${id}"
+        aria-label="${escape(nickname(person))} 신고 및 차단" title="신고 및 차단">${icon('report')}</button>`}
+    </li>`;
 }
 
 function sameRun(a, b) {

@@ -1,6 +1,6 @@
 import { initEmoticonSettingsNavigation } from './emoticon-inventory-return.js';
 import { supabase } from './supabase-client.js';
-import { getBlockedMemberIds, mountCommunityActions } from './community-safety.js';
+import { getBlockedMemberIds, mountCommunityActions } from './community-safety.js?v=20261227-04';
 import {
   getAuthStatus,
   getCurrentUser,
