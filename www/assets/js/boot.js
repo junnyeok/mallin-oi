@@ -1,5 +1,7 @@
 // assets/js/boot.js
 
+import { showSiteLoadingScreen, waitForSiteImages } from './modules/site-loading.js?v=20261228-02';
+
 const FALLBACK_SITE_VERSION = 'dev';
 
 function isInAccountFolder() {
@@ -48,6 +50,13 @@ async function loadSiteVersion() {
 }
 
 (async () => {
+  const main = document.querySelector('main');
+  const page = document.body?.dataset.page || '';
+  const ownCover = main?.querySelector('.site-loading-screen');
+  const cover = main && !ownCover && !document.documentElement.dataset.homeLaunch &&
+    !/^(?:calendar-|app-calendar)/.test(page)
+    ? showSiteLoadingScreen(window.location.href)
+    : null;
   try {
     // The session module is needed on every page. Fetch it during the version lookup.
     if (!new URLSearchParams(window.location.search).has('_updated')) {
@@ -63,7 +72,10 @@ async function loadSiteVersion() {
     const mainUrl = new URL(getMainJsPath(), window.location.href);
     mainUrl.searchParams.set('v', siteVersion);
 
-    await import(mainUrl.href);
+    const { siteReady } = await import(mainUrl.href);
+    await siteReady;
+    if (cover) await waitForSiteImages(main);
+    cover?.remove();
   } catch (error) {
     console.error('[boot] main load failed:', error);
   }

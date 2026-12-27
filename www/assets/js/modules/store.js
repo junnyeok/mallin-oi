@@ -1026,8 +1026,7 @@ function bindStoreAccount(root, { render, loadDetails = () => ({}) }) {
     subscription?.unsubscribe();
   };
   window.addEventListener(BEFORE_PJAX_SWAP_EVENT, storeAccountCleanup, { signal });
-  void refresh();
-  return { refresh };
+  return { refresh, ready: refresh() };
 }
 
 function bindStoreFilter(renderByCategory) {
@@ -1356,6 +1355,7 @@ async function initStorePage() {
   balanceHintEl.addEventListener('click', (event) => {
     if (event.target.closest('[data-store-balance-retry]')) void balance.refresh();
   });
+  await balance.ready;
 }
 
 function renderStoreItemPreview(item, options = {}) {
@@ -1689,6 +1689,7 @@ async function initStoreItemPage() {
       if (root.isConnected) void binding.refresh();
     }
   });
+  await binding.ready;
 }
 
 export async function initStore() {

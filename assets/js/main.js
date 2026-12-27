@@ -102,6 +102,15 @@ function renderProfileLoadFailure() {
   status.hidden = false;
 }
 
+function renderInventoryLoadFailure() {
+  const status = document.getElementById('inventoryLoadStatus');
+  if (!status) return;
+  status.textContent = '인벤토리를 불러오지 못했어. 잠시 후 새로고침해줘.';
+  status.hidden = false;
+  const card = document.querySelector('.inventory-card');
+  if (card) card.hidden = true;
+}
+
 function initSocialAuthControls() {
   if (['login', 'signup', 'prev-mypage', 'mypage'].includes(getPageName())) {
     return initFeature('./modules/social-auth.js', 'initSocialAuthUI');
@@ -129,10 +138,11 @@ async function initPageModules({ homeStoreStarted = false, isNavigationCurrent =
           renderHomeFallback('#latestList', '최신 업로드를 불러오지 못했어.');
         })
         : undefined;
-      if (!homeStoreStarted && document.getElementById('storeFeaturedGrid')) {
-        void initHomeStore(root);
-      }
-      return posts;
+      const store = !homeStoreStarted && document.getElementById('storeFeaturedGrid')
+        ? initHomeStore(root)
+        : undefined;
+      await Promise.all([posts, store]);
+      break;
     }
     case 'post': {
       // The comments listener must be ready when the post publishes its access state.
@@ -144,7 +154,9 @@ async function initPageModules({ homeStoreStarted = false, isNavigationCurrent =
       }, () => {
         if (!isCurrentPage()) return;
         const title = document.getElementById('postTitle');
-        if (title) title.textContent = '로딩 실패';
+        if (title) title.textContent = '게시물을 불러오지 못했어. 잠시 후 새로고침해줘.';
+        const status = document.getElementById('postLoadStatus');
+        if (status) status.hidden = true;
       });
       if (!isCurrentPage()) return;
       void init('./modules/post-detail-list.js', 'initPostDetailList');
@@ -190,7 +202,7 @@ async function initPageModules({ homeStoreStarted = false, isNavigationCurrent =
       return init(
         './modules/profile.js',
         'initProfile',
-        page === 'profile' ? renderProfileLoadFailure : undefined,
+        page === 'profile' ? renderProfileLoadFailure : page === 'inventory' ? renderInventoryLoadFailure : undefined,
         { isNavigationCurrent },
       );
     case 'profile-history':
@@ -380,12 +392,12 @@ async function initApp() {
     });
   }
 
-  await pageReady;
+  await Promise.all([pageReady, layoutReady]);
 }
 
-const start = () => { void runSafe('startup', initApp); };
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', start, { once: true });
-} else {
-  start();
-}
+const start = () => runSafe('startup', initApp);
+export const siteReady = document.readyState === 'loading'
+  ? new Promise((resolve) => {
+    document.addEventListener('DOMContentLoaded', () => resolve(start()), { once: true });
+  })
+  : start();

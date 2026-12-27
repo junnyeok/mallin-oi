@@ -42,7 +42,8 @@ test('post-verification destinations stay on site and discard callback credentia
 });
 
 const startupSource = (await readFile(new URL('../assets/js/main.js', import.meta.url), 'utf8'))
-  .replace(/\bimport\(/g, 'mockModule(');
+  .replace(/\bimport\(/g, 'mockModule(')
+  .replace(/^export /gm, '');
 
 function startupFixture(page, routePendingSecondFactor, loginForm = null, { appLaunch = false } = {}) {
   const calls = [];

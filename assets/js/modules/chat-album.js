@@ -6,11 +6,28 @@ import { seoulTime } from './chat-history.js';
 const video = (file) => file.type.startsWith('video/');
 const sequence = (file) => file.items || [file];
 
+function waitForVideoFrame(media, signal) {
+  if (media.readyState >= 2 || media.error || signal.aborted) return;
+  return new Promise((resolve) => {
+    function finish() {
+      media.removeEventListener('loadeddata', finish);
+      media.removeEventListener('error', finish);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    }
+    media.addEventListener('loadeddata', finish);
+    media.addEventListener('error', finish);
+    signal.addEventListener('abort', finish);
+  });
+}
+
 // Keep signed URLs in the open conversation only. A feed refresh should neither
 // flash empty photos nor re-request every full-size file in the history.
 export function initChatAlbums(root, feed, request) {
   const cache = new Map();
+  const cardRequests = new WeakMap();
   let openViewer, observer, owner;
+  let ownerController;
   const valid = (view, message) =>
     view === owner &&
     message.attachment &&
@@ -27,6 +44,7 @@ export function initChatAlbums(root, feed, request) {
   }
   function clear() {
     owner = null;
+    ownerController?.abort();
     observer?.disconnect();
     openViewer?.close();
     for (const key of cache.keys()) forget(key);
@@ -78,6 +96,7 @@ export function initChatAlbums(root, feed, request) {
     if (!box?.isConnected || !valid(view, message) || box.dataset.loaded) return;
     const item = sequence(message.attachment)[index];
     box.dataset.loaded = 'true';
+    const signal = ownerController.signal;
     const movie = video(item);
     if (movie && mode === 'thumb') return;
     function failed() {
@@ -101,22 +120,59 @@ export function initChatAlbums(root, feed, request) {
         media.referrerPolicy = 'no-referrer';
         media.draggable = false;
       }
-      if (mode === 'card' && !index) {
-        if (movie) media.onloadedmetadata = () => fitCard(box, media.videoWidth, media.videoHeight);
-        else media.onload = () => fitCard(box, media.naturalWidth, media.naturalHeight);
-      }
+      if (mode === 'card' && !index && movie)
+        media.onloadedmetadata = () => fitCard(box, media.videoWidth, media.videoHeight);
       media.onerror = failed;
       media.src = url + (movie && mode === 'card' ? '#t=0.01' : '');
       box.prepend(media);
       if (movie && mode === 'viewer' && !message.attachment.items) void media.play().catch(() => {});
+      if (mode === 'card') {
+        if (movie) await waitForVideoFrame(media, signal);
+        else {
+          await media.decode();
+          if (!index) fitCard(box, media.naturalWidth, media.naturalHeight);
+        }
+      }
     } catch {
-      failed();
+      if (!box.classList.contains('is-unavailable')) failed();
     }
   }
 
+  function loadCards(view, button) {
+    const message = view.messages.find((m) => m.id === Number(button.dataset.album));
+    if (!message?.attachment || !button.isConnected) return [];
+    return Array.from(button.querySelectorAll('[data-item]'), (card) => {
+      if (!cardRequests.has(card)) {
+        cardRequests.set(card, fill(view, message, Number(card.dataset.item), card, 'card'));
+      }
+      return cardRequests.get(card);
+    });
+  }
+
+  function prepareMedia(view, inspected) {
+    const { top, bottom } = feed.getBoundingClientRect();
+    const requests = [];
+    for (const node of feed.querySelectorAll('[data-album], img.ct-sticker')) {
+      if (inspected.has(node)) continue;
+      const bounds = node.getBoundingClientRect();
+      if (bounds.bottom <= top || bounds.top >= bottom) continue;
+      inspected.add(node);
+      if (node.matches('[data-album]')) {
+        requests.push(...loadCards(view, node));
+      } else {
+        node.loading = 'eager';
+        requests.push(node.decode());
+      }
+    }
+    return requests;
+  }
+
   function render(view, container, html) {
-    if (view !== owner) clear();
-    owner = view;
+    if (view !== owner) {
+      clear();
+      owner = view;
+      ownerController = new AbortController();
+    }
     if (openViewer && !valid(view, openViewer.message)) openViewer.close();
     for (const [key, entry] of cache) if (!valid(view, entry.message)) forget(key);
     observer?.disconnect();
@@ -127,20 +183,13 @@ export function initChatAlbums(root, feed, request) {
       if (!button.querySelector('.is-unavailable')) prior.set(button.dataset.album, button);
     }
     container.innerHTML = html;
-    const load = (button) => {
-      const message = view.messages.find((m) => m.id === Number(button.dataset.album));
-      if (!message?.attachment || !button.isConnected) return;
-      for (const card of button.querySelectorAll('[data-item]')) {
-        void fill(view, message, Number(card.dataset.item), card, 'card');
-      }
-    };
     if (window.IntersectionObserver) {
       observer = new IntersectionObserver(
         (changes) => {
           for (const { target, isIntersecting } of changes) {
             if (!isIntersecting) continue;
             observer.unobserve(target);
-            load(target);
+            loadCards(view, target);
           }
         },
         { root: feed, rootMargin: '240px 0px' },
@@ -153,7 +202,7 @@ export function initChatAlbums(root, feed, request) {
         button = existing;
       }
       if (observer) observer.observe(button);
-      else load(button);
+      else loadCards(view, button);
     });
   }
 
@@ -270,5 +319,5 @@ export function initChatAlbums(root, feed, request) {
     }
   }
 
-  return { render, show, clear };
+  return { render, show, clear, prepareMedia };
 }

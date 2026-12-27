@@ -38,7 +38,7 @@ async function fixture({ isAdmin = false, confirmDeletion = true, error = null }
       }),
     }),
   };
-  const bindOwnerActions = runInNewContext(`${routerSource.replace(/^export /gm, '')}
+  const bindOwnerActions = runInNewContext(`${routerSource.replace(/^import .*\n/gm, '').replace(/^export /gm, '')}
     ${listRedirectSource}
     ${ownerActionsSource}
     bindOwnerActions;`, {

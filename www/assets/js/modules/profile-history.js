@@ -731,7 +731,7 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
     $('historyPostRewardStatus').textContent = today ? `오늘 ${today.postCount} / 3회` : '확인할 수 없어';
   }
 
-  void loadPickleWallet(supabase, currentUser.id).then(renderWallet).catch((error) => {
+  const walletReady = loadPickleWallet(supabase, currentUser.id).then(renderWallet).catch((error) => {
     console.warn('[profile-history] pickle wallet unavailable:', error);
     renderWallet();
   });
@@ -805,7 +805,7 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
   }
 
   try {
-    await reloadHistory();
+    await Promise.all([walletReady, reloadHistory()]);
     if (!isCurrent()) return;
     renderAll();
   } catch (error) {

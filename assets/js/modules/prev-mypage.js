@@ -86,6 +86,5 @@ async function initMypageGuard() {
 }
 
 export function initPrevMypage() {
-  initPrevMypageForm();
-  initMypageGuard();
+  return Promise.all([initPrevMypageForm(), initMypageGuard()]);
 }

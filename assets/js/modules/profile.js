@@ -29,7 +29,8 @@ const DEFAULT_SKIN_CODE = 'char-cucumber-basic';
 const DEFAULT_SKIN_NAME = '기본오이';
 const DEFAULT_BGM_TRACK_ID = 'mallin-oi-welcome';
 const PROFILE_FEATURED_BGM_SOURCE = 'profile-featured-bgm';
-const PROFILE_MEDIA_WAIT_MS = 900;
+const PROFILE_MEDIA_WAIT_MS = 10_000;
+const INVENTORY_MEDIA_WAIT_MS = 10_000;
 const PROFILE_REQUEST_TIMEOUT_MS = 10_000;
 
 const MODULE_VERSION = encodeURIComponent(
@@ -1495,7 +1496,6 @@ const INVENTORY_VISIBLE_LIMITS = {
 
 let inventoryResizeTimer = null;
 let inventoryLimitResizeBound = false;
-let inventoryInitialHashScrolled = false;
 
 function sortEquippedItemFirst(items = [], isEquippedFn) {
   return [...items]
@@ -1654,25 +1654,6 @@ function getInventoryHashTargetElement() {
     document.getElementById(rawHash) ||
     document.getElementById(INVENTORY_HASH_TARGET_MAP[rawHash] || '')
   );
-}
-
-function scrollInventoryHashTargetOnce() {
-  if (inventoryInitialHashScrolled) return;
-  if (String(document.body?.dataset?.page || '') !== 'inventory') return;
-
-  const targetEl = getInventoryHashTargetElement();
-  if (!targetEl) return;
-
-  inventoryInitialHashScrolled = true;
-
-  window.requestAnimationFrame(() => {
-    window.requestAnimationFrame(() => {
-      targetEl.scrollIntoView({
-        block: 'start',
-        behavior: 'auto',
-      });
-    });
-  });
 }
 
 function getNormalizedEquippedImageUrl({
@@ -2694,7 +2675,9 @@ function renderBgmSection({
     }
   };
 
-  loadItemOrder(bgmPreferenceUserId, 'bgm').then(renderList);
+  const orderReady = loadItemOrder(bgmPreferenceUserId, 'bgm').then(() => {
+    if (listEl.isConnected) renderList();
+  });
   window.__mallinBgmOrderAbort?.abort();
   const orderEvents = new AbortController();
   window.__mallinBgmOrderAbort = orderEvents;
@@ -2702,6 +2685,7 @@ function renderBgmSection({
     if (event.detail?.userId === bgmPreferenceUserId && event.detail?.type === 'bgm') renderList();
   }, {signal: orderEvents.signal});
   renderList();
+  return orderReady;
 }
 
 function renderEmoticonPackCard(pack) {
@@ -2821,25 +2805,11 @@ function shouldAutoScrollToBgmInventory() {
   );
 }
 
-function scrollToBgmInventorySection() {
-  const target =
-    document.getElementById('bgm-inventory') ||
-    document.getElementById('profileBgmWrap');
-
-  if (!target) return;
-
-  const scroll = () => {
-    target.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
-    });
-  };
-
-  requestAnimationFrame(() => {
-    window.setTimeout(scroll, 80);
-  });
-
-  window.setTimeout(scroll, 350);
+function scrollToInventorySection() {
+  const target = shouldAutoScrollToBgmInventory()
+    ? document.getElementById('bgm-inventory')
+    : getInventoryHashTargetElement();
+  target?.scrollIntoView({ block: 'start', behavior: 'auto' });
 }
 
 function renderCharacterSection({
@@ -3482,6 +3452,36 @@ function preloadProfileArt(profileRow) {
   });
 }
 
+async function revealInventoryAfterImages(main, profileRow, isCurrentPage) {
+  const card = main.querySelector('.inventory-card');
+  const status = main.querySelector('#inventoryLoadStatus');
+  if (!card) return;
+
+  // Cards under “More” can keep loading separately from the initial inventory.
+  const artwork = [...card.querySelectorAll('img[src]:not([src=""])')]
+    .filter((image) => !image.closest('[hidden], .inventory-item-hidden'))
+    .map((image) => {
+      image.loading = 'eager';
+      return decodeProfileImage(image);
+    });
+  let deadline;
+  try {
+    await Promise.race([
+      Promise.all([...artwork, ...preloadProfileArt(profileRow)]),
+      new Promise((resolve) => {
+        deadline = window.setTimeout(resolve, INVENTORY_MEDIA_WAIT_MS);
+      }),
+    ]);
+  } finally {
+    window.clearTimeout(deadline);
+  }
+
+  if (!isCurrentPage()) return;
+  scrollToInventorySection();
+  card.inert = false;
+  if (status) status.hidden = true;
+}
+
 async function renderProfilePage(main, profileRow, {
   targetUserId,
   isOwnProfile,
@@ -3612,6 +3612,8 @@ export async function initProfile({ isNavigationCurrent = () => true } = {}) {
           : '존재하지 않거나 볼 수 없는 이용자 프로필이야.';
       }
       void destroyProfileFeaturedBgm({ hide: true, resumePersonal: true });
+    } else if (isInventoryPage) {
+      throw new Error('No profile available for inventory');
     } else {
       renderProfileNotFound();
     }
@@ -3697,24 +3699,22 @@ export async function initProfile({ isNavigationCurrent = () => true } = {}) {
     ownedStoreItemIds,
   });
 
-  renderBgmSection({
+  const bgmReady = renderBgmSection({
     isOwnProfile,
     ownedStoreItemIds,
     currentUser,
     profileRow,
   });
 
-  await renderEmoticonInventorySection({
-    isOwnProfile,
-    currentUser,
-  });
+  await Promise.all([
+    bgmReady,
+    renderEmoticonInventorySection({ isOwnProfile, currentUser }),
+  ]);
+  if (!isCurrentPage()) return;
 
   refreshInventoryLimits();
-  scrollInventoryHashTargetOnce();
-
-  if (isInventoryPage && shouldAutoScrollToBgmInventory()) {
-    scrollToBgmInventorySection();
-  }
+  if (isInventoryPage) await revealInventoryAfterImages(main, profileRow, isCurrentPage);
+  if (!isCurrentPage()) return;
 
   if (isOwnProfile && nicknameInput) {
     nicknameInput.value = currentNickname;

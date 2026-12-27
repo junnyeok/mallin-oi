@@ -1,5 +1,7 @@
 // assets/js/modules/pjax-router.js
 
+import { showSiteLoadingScreen, waitForSiteImages } from './site-loading.js?v=20261228-02';
+
 const DEFAULT_MAIN_SELECTOR = 'main';
 const LOADING_CLASS = 'is-pjax-loading';
 // These initializers can redirect after a request even when their old page is gone.
@@ -277,39 +279,14 @@ function clearLoadingScreen() {
   loadingScreen = null;
 }
 
-function showLoadingScreen() {
-  const screen = document.createElement('div');
-  screen.setAttribute('role', 'status');
-  screen.setAttribute('aria-live', 'polite');
-  // This cover must also work while common styles are being replaced.
-  screen.style.cssText = `
-    position:fixed;inset:0;z-index:2147483647;display:flex;justify-content:center;
-    align-items:center;gap:6px;background:#f8fce9;color:#476527;
-    font:750 17px/1.5 system-ui,sans-serif;letter-spacing:-.035em;touch-action:none;
-  `;
-  const mascot = document.createElement('img');
-  mascot.alt = '';
-  mascot.src = '/images/android-chrome-192x192.png';
-  mascot.width = 52;
-  mascot.height = 52;
-  mascot.style.objectFit = 'contain';
-  screen.append('불러오는 중이야', mascot);
-  document.body.append(screen);
-  loadingScreen = screen;
-  // Never trap someone behind a cover if the server stops responding.
-  loadingTimer = window.setTimeout(clearLoadingScreen, 8000);
-  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    mascot.animate?.([{ transform: 'translateY(0)' }, { transform: 'translateY(-6px)' }],
-      { duration: 580, direction: 'alternate', iterations: Infinity, easing: 'ease-in-out' });
-  }
-}
-
-function setLoading(isLoading, softRefresh = false) {
+function setLoading(isLoading, softRefresh = false, href = window.location.href) {
   document.documentElement.classList.toggle(LOADING_CLASS, isLoading);
   document.body?.classList.toggle(LOADING_CLASS, isLoading);
   clearLoadingScreen();
   if (isLoading && !softRefresh) {
-    loadingTimer = window.setTimeout(showLoadingScreen, 160);
+    loadingTimer = window.setTimeout(() => {
+      loadingScreen = showSiteLoadingScreen(href);
+    }, 160);
   }
 }
 
@@ -392,7 +369,7 @@ export async function initPjaxRouter({
 
     isNavigating = true;
     initializingPage = '';
-    setLoading(true, softRefresh);
+    setLoading(true, softRefresh, nextUrl.href);
 
     try {
       const nextDoc = await fetchNextDocument(nextUrl);
@@ -429,8 +406,14 @@ export async function initPjaxRouter({
         }),
       );
 
+      // These pages have their own cover, already present in the new markup.
+      const hasPageCover = Boolean(nextMain.querySelector('.site-loading-screen:not([hidden])'));
+      if (hasPageCover) clearLoadingScreen();
+      else if (!softRefresh && !loadingScreen) {
+        window.clearTimeout(loadingTimer);
+        loadingScreen = showSiteLoadingScreen(nextUrl.href);
+      }
       currentMain.replaceWith(nextMain);
-      clearLoadingScreen();
 
       if (scrollToTop) {
         if (preserveHash && nextUrl.hash) {
@@ -453,6 +436,7 @@ export async function initPjaxRouter({
         isCurrent,
         softRefresh,
       });
+      if (isCurrent() && !hasPageCover && !softRefresh) await waitForSiteImages(nextMain);
       return true;
     } catch (error) {
       if (!isCurrent()) return;

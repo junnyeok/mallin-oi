@@ -70,6 +70,50 @@ small {
   color: var(--color-text-sub);
 }
 
+/* 페이지 전환과 첫 화면의 데이터 대기 중에 같은 화면을 표시한다. */
+.site-loading-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  background: #f8fce9;
+  color: #476527;
+  font: 750 17px/1.5 system-ui, sans-serif;
+  letter-spacing: -.035em;
+  touch-action: none;
+}
+
+.site-loading-screen > img {
+  object-fit: contain;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .site-loading-screen > img {
+    animation: site-loading-lift .58s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes site-loading-lift {
+  to { transform: translateY(-6px); }
+}
+
+/* 초기 스크립트나 네트워크가 멈춰도 다시 시도할 수 있게 한다. */
+.site-loading-screen > .site-loading-retry {
+  position: absolute;
+  top: calc(50% + 36px);
+  padding: 12px 20px;
+  text-decoration: underline;
+  visibility: hidden;
+  animation: site-show-retry 0s 15s forwards;
+}
+
+@keyframes site-show-retry {
+  to { visibility: visible; }
+}
+
 /* 기본 모든 포커스 제거(마우스 클릭 시 안 생기게) */
 :focus {
   outline: none;

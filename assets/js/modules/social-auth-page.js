@@ -103,3 +103,5 @@ if (!await initCalendarWidgetNavigation() &&
       if ($('socialBack')) { $('socialBack').href = homeHref(); $('socialBack').textContent = '‹ 홈으로'; }
     });
 }
+const loading = $('accountLoadStatus');
+if (loading) loading.hidden = true;

@@ -460,9 +460,10 @@ export async function initPostsAll() {
     const version = ++renderVersion;
     syncFeaturedTabs(state.featured);
 
+    let featuredReady;
     if (state.featured) {
       renderPager(1);
-      void renderFeatured(version);
+      featuredReady = renderFeatured(version);
       void updatePostListCommentCounts(pinnedPosts, noticeListEl);
     } else {
       const pagePosts = renderNormalList();
@@ -470,6 +471,7 @@ export async function initPostsAll() {
     }
 
     setState(state);
+    return featuredReady;
   }
 
   document.querySelectorAll('[data-featured]').forEach((btn) => {
@@ -513,5 +515,5 @@ export async function initPostsAll() {
     render();
   });
 
-  render();
+  await render();
 }

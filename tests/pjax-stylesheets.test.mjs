@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 
-const router = await readFile(new URL('../assets/js/modules/pjax-router.js', import.meta.url), 'utf8');
+const router = (await readFile(new URL('../assets/js/modules/pjax-router.js', import.meta.url), 'utf8'))
+  .replace(/^import .*\n/gm, '');
 
 test('navigation applies the destination theme color and restores it when leaving chat', () => {
   let theme = { content: '#111111', remove() { theme = null; } };
@@ -120,11 +121,15 @@ test('navigation replaces versioned styles in the head only after they have load
   assert.equal(headLinks[0].href, new URL(scrollCss + '?v=new', location).href);
 });
 
-test('the accessible loading cover skips fast visits and soft refreshes and clears on completion or timeout', () => {
+test('the loading cover skips fast visits and soft refreshes and stays until the page is ready', async () => {
+  const loader = (await readFile(new URL('../assets/js/modules/site-loading.js', import.meta.url), 'utf8'))
+    .replaceAll('export ', '')
+    .replaceAll('import.meta.url', '"https://mallin-oi.com/assets/js/modules/site-loading.js"');
   const active = new Set();
   const timers = new Map();
   let counter = 0;
   const window = {
+    location: new URL('https://mallin-oi.com/index.html'),
     setTimeout(fn, ms) { timers.set(++counter, { fn, ms }); return counter; },
     clearTimeout(id) { timers.delete(id); },
     matchMedia: () => ({ matches: true }),
@@ -141,25 +146,25 @@ test('the accessible loading cover skips fast visits and soft refreshes and clea
       remove() { active.delete(this); },
     }),
   };
-  const loading = runInNewContext(router.replaceAll('export ', '') + '\nsetLoading', { window, document });
+  const loading = runInNewContext(loader + '\n' + router.replaceAll('export ', '') + '\nsetLoading', { window, document, URL });
   loading(true);
   loading(false);
   assert.equal(timers.size, 0);
   loading(true, true);
   assert.equal(timers.size, 0);
-  for (const timeout of [false, true]) {
-    loading(true);
-    assert.equal(active.size, 0);
-    const timer = timers.get(counter);
-    assert.ok(timer.ms <= 250);
-    timer.fn();
-    assert.equal([...active][0].role, 'status');
-    assert.equal([...active][0].parts[0], '불러오는 중이야');
-    assert.ok([...active][0].parts[1].src.endsWith('.png'));
-    if (timeout) timers.get(counter).fn();
-    else loading(false);
-    assert.equal(active.size, 0);
-  }
+  loading(true, false, 'https://mallin-oi.com/posts-all.html');
+  assert.equal(active.size, 0);
+  const timer = timers.get(counter);
+  assert.ok(timer.ms <= 250);
+  timer.fn();
+  assert.equal([...active][0].role, 'status');
+  assert.equal([...active][0].className, 'site-loading-screen');
+  assert.equal([...active][0].parts[0], '불러오는 중이야');
+  assert.ok([...active][0].parts[1].src.endsWith('.png'));
+  assert.equal([...active][0].parts[2].href, 'https://mallin-oi.com/posts-all.html');
+  assert.equal(timers.size, 1);
+  loading(false);
+  assert.equal(active.size, 0);
 });
 
 test('이전 캘린더 링크는 본문만 바꾸지 않고 전용 페이지의 이동 처리를 거친다', () => {

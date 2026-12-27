@@ -7,11 +7,17 @@ function element(tag, className, text) {
   return node;
 }
 
+// The offline HTML and the site router can import this module under different URLs.
+const readyKey = Symbol.for('mallinoi.savedArticlesReady');
+
 export function initSavedArticlesPage() {
   const page = document.getElementById('savedArticlesPage');
-  if (!page || page.dataset.bound) return;
-  page.dataset.bound = 'true';
+  if (!page) return;
+  page[readyKey] ??= loadSavedArticlesPage(page);
+  return page[readyKey];
+}
 
+async function loadSavedArticlesPage(page) {
   const heading = page.querySelector('h1');
   const list = page.querySelector('ul');
   const empty = page.querySelector('#savedArticlesEmpty');
@@ -82,7 +88,7 @@ export function initSavedArticlesPage() {
   if (legacy) legacy.hidden = !getLegacyArticles().length;
   status.textContent = '저장한 게시글을 불러오는 중이야.';
 
-  void Promise.all([
+  await Promise.all([
     import('./auth-store.js'),
     import('./post-bookmarks.js'),
   ]).then(([auth, bookmarks]) => {
@@ -136,7 +142,7 @@ export function initSavedArticlesPage() {
     document.addEventListener(bookmarks.postBookmarksChanged, (event) => {
       if (event.detail?.userId === userId) void refresh();
     }, { signal: listeners.signal });
-    void refresh({ clear: true });
+    return refresh({ clear: true });
   }).catch((error) => {
     if (!active()) return;
     console.warn('[saved-articles] bookmark initialization failed:', error);

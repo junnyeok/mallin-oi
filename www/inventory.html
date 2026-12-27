@@ -31,7 +31,7 @@
 
     <link rel="stylesheet" href="./assets/css/00-reset.css" />
     <link rel="stylesheet" href="./assets/css/01-tokens.css" />
-    <link rel="stylesheet" href="./assets/css/02-base.css" />
+    <link rel="stylesheet" href="./assets/css/02-base.css?loading=20261228-02" />
     <link rel="stylesheet" href="./assets/css/03-layout.css" />
     <link rel="stylesheet" href="./assets/css/components/forms.css" />
     <link rel="stylesheet" href="./assets/css/components/cursor-buddy.css" />
@@ -54,7 +54,14 @@
       <div data-include="header"></div>
 
       <main class="profile-main inventory-main">
-        <div class="profile-card inventory-card">
+        <p id="inventoryLoadStatus" class="profile-load-status" role="status" aria-live="polite">
+          <span class="site-loading-screen">
+            불러오는 중이야
+            <img src="./images/android-chrome-192x192.png" width="52" height="52" alt="" />
+            <a class="site-loading-retry" href="">새로고침</a>
+          </span>
+        </p>
+        <div class="profile-card inventory-card" inert>
           <section
             class="profile-section inventory-intro"
             aria-label="인벤토리 소개"

@@ -218,6 +218,6 @@ export function initAccountRecovery() {
   }
 
   if (page === 'reset-password') {
-    initResetPasswordPage();
+    return initResetPasswordPage();
   }
 }

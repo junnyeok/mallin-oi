@@ -421,7 +421,7 @@ function sanitizeNode(node) {
     const src = node.getAttribute('src') || '';
     if (isSafeUrl(src)) clean.setAttribute('src', src);
     clean.setAttribute('alt', node.getAttribute('alt') || '');
-    clean.setAttribute('loading', 'lazy');
+    clean.setAttribute('loading', 'eager');
     if (node.className) clean.className = node.className;
   }
 
@@ -650,7 +650,7 @@ function renderAttachments(items = []) {
               <img
                 src="${safeUrl}"
                 alt="${safeTitle}"
-                loading="lazy"
+                loading="eager"
                 decoding="async"
               />
             </a>
@@ -900,6 +900,34 @@ function updateReactionMemberLinks(post, secretPassword) {
   });
 }
 
+async function waitForPostImage(image) {
+  if (image.decode) return image.decode();
+  if (image.complete) return;
+  await new Promise((resolve) => {
+    image.addEventListener('load', resolve, { once: true });
+    image.addEventListener('error', resolve, { once: true });
+  });
+}
+
+async function revealPostAfterImages(post) {
+  // Keep this visit's nodes, even if another post opens while images decode.
+  const status = $('postLoadStatus');
+  const author = $('postAuthor');
+  if (status) status.hidden = false;
+  const photos = document.querySelectorAll('#postBody img[src], #postAttachments img[src]');
+  const photosReady = Promise.allSettled(Array.from(photos, waitForPostImage));
+  const authorReady = renderAuthor(post)
+    .then(() => {
+      if (!author?.isConnected) return;
+      return Promise.allSettled(Array.from(author.querySelectorAll('img[src]'), waitForPostImage));
+    })
+    .catch((error) => console.error('[post-detail] author failed:', error));
+
+  // A broken image must neither block the post nor skip the other photos.
+  await Promise.all([authorReady, photosReady]);
+  if (status) status.hidden = true;
+}
+
 function applyPost(post, secretPassword = null) {
   syncHomeTheme();
 
@@ -939,7 +967,8 @@ function applyPost(post, secretPassword = null) {
   const previousActions = $('postSafetyActions');
   const currentActions = previousActions?.cloneNode(false);
   if (currentActions) previousActions.replaceWith(currentActions);
-  void Promise.all([renderAuthor(post), bindOwnerActions(post), mountCommunityActions(currentActions, {
+  void revealPostAfterImages(post);
+  void Promise.all([bindOwnerActions(post), mountCommunityActions(currentActions, {
     authorId: post.authorId,
     kind: 'post',
     compact: true,

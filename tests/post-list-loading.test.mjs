@@ -22,7 +22,7 @@ test('post preload and initialization share a pending import per version and can
   const requests = [];
   const window = { __SITE_VERSION__: '1' };
   const { preloadPageModules, loadModule } = runInNewContext(
-    main.replaceAll('import(', 'requestModule(') + '\n({ preloadPageModules, loadModule })',
+    main.replaceAll('import(', 'requestModule(').replace(/^export /gm, '') + '\n({ preloadPageModules, loadModule })',
     {
       window,
       document: { readyState: 'loading', addEventListener() {} },
@@ -57,6 +57,55 @@ test('post preload and initialization share a pending import per version and can
   assert.equal(requests[3].url, './modules/post-comments.js?v=1');
   requests[3].resolve('comments');
   assert.equal(await retry, 'comments');
+});
+
+test('게시물은 공통 로딩 화면에서 본문과 첨부 사진을 화면 밖까지 미리 불러온다', async () => {
+  const html = await readFile(new URL('../post.html', import.meta.url), 'utf8');
+  assert.match(html, /id="postLoadStatus" class="site-loading-screen" role="status"[^>]*>\s*불러오는 중이야\s*<img/);
+  assert.doesNotMatch(html, /본문을 불러오는 중|로딩중\.\.\./);
+  const source = await readModule('post-detail');
+  assert.match(source, /if \(tag === 'img'\)[^}]+setAttribute\('loading', 'eager'\)/);
+  assert.match(source, /post-attach--image[\s\S]*?<img[^>]+loading="eager"/);
+});
+
+test('한 사진이 실패해도 다른 사진과 작성자 이미지가 준비된 뒤 해당 게시물만 표시한다', async () => {
+  const source = await readModule('post-detail');
+  const photo = deferred();
+  const avatar = deferred();
+  const attachment = deferred();
+  const first = { hidden: true };
+  let current = first;
+  const author = { isConnected: true, querySelectorAll: () => [{ decode: () => avatar.promise }] };
+  const reveal = runInNewContext(
+    source.slice(source.indexOf('async function waitForPostImage('), source.indexOf('function applyPost('))
+      + '\nrevealPostAfterImages',
+    {
+      $: id => id === 'postAuthor' ? author : current,
+      renderAuthor: async () => {},
+      document: {
+        querySelectorAll(selector) {
+          assert.match(selector, /#postBody img.*#postAttachments img/);
+          return [
+            { decode: () => photo.promise },
+            { decode: async () => { throw new Error('Broken image'); } },
+            { decode: () => attachment.promise },
+          ];
+        },
+      },
+    },
+  );
+  const ready = reveal({});
+  photo.resolve();
+  await new Promise(setImmediate);
+  assert.equal(first.hidden, false);
+  attachment.resolve();
+  await new Promise(setImmediate);
+  assert.equal(first.hidden, false);
+  current = { hidden: false };
+  avatar.resolve();
+  await ready;
+  assert.equal(first.hidden, true);
+  assert.equal(current.hidden, false);
 });
 
 const rows = Array.from({ length: 25 }, (_, index) => ({

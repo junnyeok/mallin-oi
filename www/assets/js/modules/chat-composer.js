@@ -62,6 +62,7 @@ export function bindChatComposer(editor, { signal, onChange, onLimit }) {
     draft.append(text.slice(offset));
     editor.replaceChildren(draft);
     editor.toggleAttribute('data-empty', !text);
+    if (doc.activeElement === editor) doc.getSelection()?.collapse(editor, editor.childNodes.length);
   }
 
   function update() {

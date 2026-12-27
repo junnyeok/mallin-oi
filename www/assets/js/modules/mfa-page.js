@@ -6,6 +6,7 @@ import { isCalendarAppMode } from './app-calendar-mode.js';
 
 if (isCalendarAppMode()) document.documentElement.classList.add('is-calendar-app-mode');
 
+const loading = document.querySelector('#accountLoadStatus');
 const root = document.querySelector('#loginMfa');
 const cancel = document.querySelector('#cancelMfa');
 let cancelling = false;
@@ -63,6 +64,6 @@ start().catch(() => {
   retry.textContent = '다시 시도';
   retry.onclick = () => location.reload();
   root.append(retry);
-});
+}).finally(() => { if (loading) loading.hidden = true; });
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 window.addEventListener('pagehide', () => root.replaceChildren());

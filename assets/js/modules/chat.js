@@ -1,7 +1,7 @@
 import { mediaProgress } from './community-media.js';
-import { initChatAlbums } from './chat-album.js?v=20261227-08';
+import { initChatAlbums } from './chat-album.js?v=20261228-02';
 import { initChatGallery, releaseGalleryFiles } from './chat-gallery.js?v=20261227-10';
-import { bindChatComposer, CHAT_MESSAGE_LIMIT } from './chat-composer.js?v=20261227-08';
+import { bindChatComposer, CHAT_MESSAGE_LIMIT } from './chat-composer.js?v=20261228-02';
 import { showChatEmoticons } from './chat-emoticons.js?v=20261227-05';
 import {
   acceptedFiles,
@@ -20,6 +20,8 @@ import { switchEmoticonPickerPack } from './emoticons.js';
 import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js?v=20261228-01';
 import { initChatSheet } from './chat-sheet.js?v=20261228-01';
 
+const CHAT_MEDIA_WAIT_MS = 10_000;
+
 export async function initChat() {
   const root = document.getElementById('chatApp');
   const user = await getCurrentUser();
@@ -31,7 +33,9 @@ export async function initChat() {
     root.querySelector('a').onclick = () => saveRedirect(location.href);
     return;
   }
+  const loadingScreen = root.querySelector('#chatLoadStatus');
   root.innerHTML = shell();
+  if (loadingScreen) root.append(loadingScreen);
   const $ = (selector) => root.querySelector(selector);
   const controller = new AbortController();
   const { signal } = controller;
@@ -42,6 +46,7 @@ export async function initChat() {
   const form = $('.ct-compose'),
     panel = $('.ct-picker'),
     dialog = $('dialog');
+  const sendButton = form.querySelector('[type=submit]');
   const fileInput = $('#ctFile');
   const list = $('#ctRooms');
   const swipe = bindChatRowSwipe(list, { signal });
@@ -103,7 +108,8 @@ export async function initChat() {
     clearTimeout(toastTimer);
     subscription?.unsubscribe();
     dialog.close();
-    root.replaceChildren();
+    root.replaceChildren(...(loadingScreen ? [loadingScreen] : []));
+    if (loadingScreen) loadingScreen.hidden = false;
     for (const job of uploads.values()) job.cancel.abort();
     uploads.clear();
     drafts.clear();
@@ -210,6 +216,7 @@ export async function initChat() {
     pendingRoomId = '';
     resetMedia();
     active = null;
+    setThreadLoading(false);
     fileInput.value = '';
     $('.ct-file-draft').hidden = true;
     $('.ct-file-draft span').textContent = '';
@@ -244,9 +251,15 @@ export async function initChat() {
       ? `${file.name} · ${formatBytes(file.size)} · 전송 후 30일 보관`
       : '';
     $('[data-cmd=detach]').disabled = $('[data-cmd=attach]').disabled = busy;
-    form.querySelector('[type=submit]').disabled =
+    sendButton.disabled =
       !active || (!composer.getText().trim() && !file) || busy;
   }
+  function setThreadLoading(loading) {
+    if (loadingScreen) loadingScreen.hidden = !loading;
+    if (loading) $('#ctMessages').setAttribute('aria-busy', 'true');
+    else $('#ctMessages').removeAttribute('aria-busy');
+  }
+
   function openRoom(room, auto = false) {
     if (!room || (active?.room.id === room.id && active.room.history_version === room.history_version))
       return;
@@ -258,7 +271,8 @@ export async function initChat() {
     $('.ct-blank').hidden = true;
     panel.hidden = true;
     $('[data-cmd=later]').hidden = $('[data-cmd=earlier]').hidden = $('[data-cmd=jump]').hidden = true;
-    $('#ctMessages').innerHTML = '<p class="chat-state">대화를 불러오는 중이야.</p>';
+    $('#ctMessages').replaceChildren();
+    setThreadLoading(true);
     active = {
       file: null,
       room,
@@ -386,6 +400,27 @@ export async function initChat() {
       if (match) feed.scrollTop += match.getBoundingClientRect().top - oldTop;
     }
   }
+
+  async function prepareFirstView(view) {
+    const inspected = new Set();
+    let timeout;
+    const deadline = new Promise((resolve) => {
+      timeout = setTimeout(() => resolve(true), CHAT_MEDIA_WAIT_MS);
+    });
+    try {
+      while (current() && active === view) {
+        // Resizing a card can bring an earlier message into view.
+        feed.scrollTop = feed.scrollHeight;
+        const requests = albums.prepareMedia(view, inspected);
+        if (!requests.length) return;
+        const timedOut = await Promise.race([Promise.allSettled(requests).then(() => false), deadline]);
+        if (timedOut) return;
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
   async function load(view, direction = 'latest') {
     if (view.loading) return;
     view.loading = true;
@@ -404,16 +439,26 @@ export async function initChat() {
       addPage(view, batch, direction);
       if (direction === 'latest') view.sent = false;
       if (!view.newer) view.arrived = false;
-      view.loaded = true;
+      const firstView = !view.loaded;
+      if (firstView) setThreadLoading(true);
       render(view, direction === 'latest');
+      if (firstView) {
+        await prepareFirstView(view);
+        if (!current() || active !== view) return;
+        view.loaded = true;
+        setThreadLoading(false);
+        jump();
+      }
       void syncReceipts(view);
     } catch (error) {
       if (!current() || view !== active) return;
       if (error.code === '42501') {
         closeRoom();
         void refresh();
-      } else if (!view.loaded)
-        $('#ctMessages').innerHTML = '<p class="chat-state">다시 연결하고 있어.</p>';
+      } else if (!view.loaded) {
+        setThreadLoading(false);
+        $('#ctMessages').innerHTML = '<p class="chat-state">대화에 다시 연결하고 있어.</p>';
+      }
       notify('대화를 불러오지 못했어.');
     } finally {
       view.loading = false;
@@ -462,9 +507,14 @@ export async function initChat() {
           room.members.length !== previous.members.length || !room.members.every(sameProfile);
         if (changed || previous.muted !== room.muted || roomName(previous, user.id) !== roomName(room, user.id))
           header(room);
+        if (!active.loaded) {
+          void load(active);
+          inbox();
+          return;
+        }
         if (discardExpired(active, room.as_of)) render(active, atBottom());
         const behind = room.last_message?.id !== active.messages.at(-1)?.id;
-        if (!active.loaded || active.sent || (behind && !active.newer && atBottom())) {
+        if (active.sent || (behind && !active.newer && atBottom())) {
           void load(active);
         } else if (behind) {
           active.newer = true;
@@ -478,6 +528,7 @@ export async function initChat() {
         const readRoom = rooms.find((r) => !r.unread_count && r.last_message);
         if (readRoom) openRoom(readRoom, true);
       }
+      if (!active) setThreadLoading(false);
       inbox();
     } catch (error) {
       if (!current() || version !== revision) return;
@@ -486,6 +537,7 @@ export async function initChat() {
         closeRoom();
       }
       if (firstLoad || !rooms.length) {
+        setThreadLoading(false);
         $('#ctEmpty').hidden = false;
         $('#ctEmpty').textContent = '채팅방에 연결할 수 없어. 잠시 후 다시 시도할게.';
       } else notify('채팅에 다시 연결하고 있어.');
@@ -721,7 +773,25 @@ export async function initChat() {
     panel.hidden = true;
   };
   form.onsubmit = send;
-  form.querySelector('[type=submit]').onpointerdown = (e) => e.preventDefault();
+  let keepEditingOnSend = false;
+  sendButton.addEventListener('pointerdown', (event) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    keepEditingOnSend = document.activeElement === input;
+    if (keepEditingOnSend) event.preventDefault();
+  }, { signal });
+  sendButton.addEventListener('pointercancel', () => { keepEditingOnSend = false; }, { signal });
+  sendButton.addEventListener('mousedown', (event) => {
+    if (event.button === 0 && document.activeElement === input) event.preventDefault();
+  }, { signal });
+  sendButton.addEventListener('click', (event) => {
+    const restoreFocus = event.detail > 0 && keepEditingOnSend && document.activeElement !== input;
+    keepEditingOnSend = false;
+    // Restore focus within the tap while iOS still allows the keyboard to open.
+    if (restoreFocus) input.focus({ preventScroll: true });
+  }, { signal });
+  feed.addEventListener('click', () => {
+    if (document.activeElement === input) input.blur();
+  }, { signal });
   query.oninput = inbox;
   feed.onscroll = () => {
     if (!active?.newer && atBottom()) {
