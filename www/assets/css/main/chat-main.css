@@ -459,7 +459,8 @@ body[data-page="chat"] > .page {
   .chat [data-cmd=back] { display: grid; }
   .ct-contact { --size: 39px; gap: 8px; }
   .ct-tools { gap: 0; }
-  .ct-bottom { padding: 10px 12px calc(10px + var(--site-bottom-nav-safe-area)); }
+  /* The native chat viewport already excludes the system's bottom inset. */
+  .ct-bottom { padding: 10px 12px calc(6px + env(safe-area-inset-bottom, 0px)); }
   .chat.is-keyboard-visible:not(:has(.ct-choose-sheet[open])) .ct-bottom { padding-bottom: 10px; }
   .chat .ct-row { padding: 12px 18px; gap: 12px; }
   .ct-inbox-top { padding: 16px 18px 0; }
