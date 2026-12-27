@@ -23,11 +23,13 @@ const [
   { prepareCharacterEffects, renderCharacterEffectHtml },
   { listenEquipmentChanged },
   { syncPostCommentCounts },
+  { navigateSitePage },
 ] = await Promise.all([
   import(`./store-data.js?v=${MODULE_VERSION}`),
   import(`./character-effects.js?v=${MODULE_VERSION}`),
   import(`./equipment-events.js?v=${MODULE_VERSION}`),
   import(`./post-comment-sheet.js?v=${MODULE_VERSION}`),
+  import(`./pjax-router.js?v=${MODULE_VERSION}`),
 ]);
 
 function getProfileImageSrc(url) {
@@ -779,6 +781,8 @@ async function bindOwnerActions(post) {
           .delete()
           .eq('id', post.id);
 
+        if (!actionWrap.isConnected) return;
+
         if (error) {
           console.error('[post-detail] delete failed:', error);
           alert('게시물 삭제에 실패했어.');
@@ -788,7 +792,7 @@ async function bindOwnerActions(post) {
         }
 
         alert('게시물이 삭제됐어.');
-        redirectToPostList();
+        await navigateSitePage('./posts-all.html', { replace: true });
       };
     }
   } catch (err) {
