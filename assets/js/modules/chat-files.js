@@ -21,7 +21,9 @@ const types = {
   pdf: 'application/pdf',
   txt: 'text/plain',
 };
+// Media types here make iOS ask for a camera or photo source before opening Files.
 export const acceptedFiles = Object.keys(types)
+  .filter((ext) => !/^(image|video)\//.test(types[ext]))
   .map((ext) => '.' + ext)
   .join(',');
 export function typeOf(file) {

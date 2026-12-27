@@ -453,6 +453,16 @@ test('chat retries the message without uploading an already prepared video twice
   assert.deepEqual(calls, ['upload', 'chat_send_media', 'chat_send_media']);
 });
 
+test('the chat Files button requests documents only while the gallery keeps media support', async () => {
+  const { acceptedFiles, typeOf } = runInNewContext(
+    withoutImports(await source('chat-files')) + '\n({acceptedFiles, typeOf})',
+  );
+  assert.deepEqual(acceptedFiles.split(',').sort(),
+    ['.doc', '.docx', '.hwp', '.pdf', '.ppt', '.pptx', '.txt', '.xls', '.xlsx', '.zip']);
+  assert.equal(typeOf({ name: 'photo.JPG' }), 'image/jpeg');
+  assert.equal(typeOf({ name: 'clip.mov' }), 'video/quicktime');
+});
+
 test('chat documents bypass video processing and canceled sends never post a message', async () => {
   const controller = new AbortController();
   const file = { name: '안내.pdf', size: 50 * 1024 ** 2 };

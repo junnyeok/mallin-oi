@@ -447,7 +447,7 @@ export function initChatGallery(root, { current, send, notify }) {
       },
       { once: true },
     );
-    modal.innerHTML = `<div class="ct-title"><h2>첨부</h2>${control('close', 'close', '닫기')}</div>
+    modal.innerHTML = `<div class="ct-title"><h2 tabindex="-1" autofocus>첨부</h2>${control('close', 'close', '닫기')}</div>
       <div class="ct-attach-options">
         <button data-media>${icon('photo')}사진 · 동영상</button>
         <button data-document>${icon('file')}파일</button>

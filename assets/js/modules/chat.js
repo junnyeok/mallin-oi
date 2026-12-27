@@ -1,6 +1,6 @@
 import { mediaProgress } from './community-media.js';
 import { initChatAlbums } from './chat-album.js?v=20261227-08';
-import { initChatGallery, releaseGalleryFiles } from './chat-gallery.js?v=20261227-08';
+import { initChatGallery, releaseGalleryFiles } from './chat-gallery.js?v=20261227-10';
 import { bindChatComposer, CHAT_MESSAGE_LIMIT } from './chat-composer.js?v=20261227-08';
 import { showChatEmoticons } from './chat-emoticons.js?v=20261227-05';
 import {
@@ -10,7 +10,7 @@ import {
   addAttachments,
   downloadFile,
   sendFile,
-} from './chat-files.js?v=20261227-07';
+} from './chat-files.js?v=20261227-10';
 import { addPage, discardExpired, formatBytes } from './chat-history.js';
 import { bindChatRowSwipe } from './chat-row-swipe.js?v=20261227-05';
 import { getCurrentUser, getNicknameValue, loginHref, saveRedirect } from './auth-store.js';

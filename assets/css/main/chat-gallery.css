@@ -15,6 +15,11 @@
 }
 .ct-gallery-sheet::backdrop { background: #121b195f; }
 .ct-gallery-sheet h2 { font-size: 18px; }
+.ct-gallery-sheet h2:focus { outline: none; }
+.chat .ct-gallery-sheet [data-cmd="close"]:focus-visible {
+  outline: none;
+  background: #eee;
+}
 .ct-attach-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .ct-attach-options button {
   display: grid;
