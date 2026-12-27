@@ -1,3 +1,4 @@
+import { readMedia } from './community-media.js';
 import { loadPostById } from './posts-repo.js';
 import { mountCommunityActions } from './community-safety.js';
 import { getDisplayViews, incrementPostView } from './post-views.js';
@@ -831,7 +832,40 @@ function renderLockedState() {
   }
 }
 
-function renderUnlockedState(post) {
+async function hydratePostVideos(root, signal, getStoredPoster, secretPassword) {
+  const videos = Array.from(root.querySelectorAll('video[data-post-video-src]'));
+  await Promise.all(
+    videos.map(async (video) => {
+      const path = video.dataset.postVideoSrc.match(
+        /^\.\/(private-post\/[a-f0-9-]{36}\/[a-f0-9-]{36}\.(?:mp4|mov|webm|m4v))(?:#t=[0-9.]+)?$/i,
+      )?.[1];
+      if (!path) return;
+      // Only resolve the canonical path for the current, unlocked reader.
+      const resolve = async () => {
+        const url = await readMedia({ path, secretPassword }, signal);
+        if (!signal.aborted) video.dataset.postVideoSrc = withVideoFirstFrame(url);
+      };
+      try {
+        await resolve();
+        video.addEventListener(
+          'error',
+          () => {
+            if (!signal.aborted) void resolve().catch(() => {});
+          },
+          { signal },
+        );
+      } catch {
+        if (signal.aborted) return;
+        const explanation = document.createElement('p');
+        explanation.textContent = '비밀글 동영상을 불러오지 못했어. 로그인 상태를 확인하고 다시 열어줘.';
+        video.replaceWith(explanation);
+      }
+    }),
+  );
+  if (!signal.aborted) bindPostVideoPreviews(root, signal, getStoredPoster);
+}
+
+function renderUnlockedState(post, secretPassword) {
   postVideoListeners?.abort();
   const listeners = new AbortController();
   postVideoListeners = listeners;
@@ -856,7 +890,7 @@ function renderUnlockedState(post) {
 
   if (bodyEl) {
     bodyEl.innerHTML = renderBodyText(post.body || '');
-    bindPostVideoPreviews(bodyEl, listeners.signal, getStoredPoster);
+    void hydratePostVideos(bodyEl, listeners.signal, getStoredPoster, secretPassword);
   }
 
   if (attachWrap) {
@@ -866,7 +900,7 @@ function renderUnlockedState(post) {
     );
 
     attachWrap.innerHTML = renderAttachments(restAttachments);
-    bindPostVideoPreviews(attachWrap, listeners.signal, getStoredPoster);
+    void hydratePostVideos(attachWrap, listeners.signal, getStoredPoster, secretPassword);
   }
 }
 
@@ -920,7 +954,7 @@ function applyPost(post, secretPassword = null) {
   if (post.isPrivate && !post.isUnlocked) {
     renderLockedState();
   } else {
-    renderUnlockedState(post);
+    renderUnlockedState(post, secretPassword);
   }
 
   document.title = `${post.title} | 말린오이닷컴`;

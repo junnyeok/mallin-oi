@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="lime" x2="0" y2="1">
+      <stop stop-color="#f4ffbf"/>
+      <stop offset="1" stop-color="#b3e359"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#3b5c25" stroke-width="2.3">
+    <path fill="#fcf4ad" d="M27 14c10-2 18 3 18 12 0 4-1 7-4 9l2 6-8-3c-10 3-20-2-20-11 0-7 4-11 12-13Z"/>
+    <path fill="url(#lime)" d="M19 5C9 5 3 11 3 20c0 5 2 9 6 12l-2 7 9-5c11 2 21-3 21-14 0-9-7-15-18-15Z"/>
+    <path fill="none" stroke="white" stroke-width="3" d="M9 15q2-4 7-5"/>
+    <path fill="none" stroke-width="3.8" d="M13 20v1m13-1v1"/>
+    <path fill="none" d="M16 24q3.5 4 7 0"/>
+    <path stroke="#f2976f" stroke-width="3" d="M10 24h1m17 0h1"/>
+  </g>
+</svg>

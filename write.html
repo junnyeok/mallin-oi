@@ -133,6 +133,8 @@
                           disabled
                         />
                       </div>
+                      <progress class="write-transfer" data-media-progress hidden max="1"></progress>
+                      <button id="writeCancelPrepare" type="button" hidden>압축 취소</button>
                       <p id="writeAttachNotice" class="write-attach-notice" aria-live="polite"></p>
                       <div class="emoticon-picker write-emoticon-panel" id="writeEmoticonPanel" hidden aria-label="보유 이모티콘">
                         <div class="write-emoticon-panel__header">
@@ -153,7 +155,7 @@
                               >사진 업로드</span
                             >
                             <span class="write-upload-tile__desc"
-                              >jpg, png, webp / 최대 10MB</span
+                              >jpg, png, webp / 최대 20MB</span
                             >
                           </label>
                           <input
@@ -170,7 +172,7 @@
                               >영상 업로드</span
                             >
                             <span class="write-upload-tile__desc"
-                              >mp4, mov, webm / 최대 100MB</span
+                              >최대 10분 · 원본 1GB까지 / 자동 압축</span
                             >
                           </label>
                           <input
@@ -187,7 +189,7 @@
                               >파일 업로드</span
                             >
                             <span class="write-upload-tile__desc"
-                              >pdf, hwp, docx, zip / 최대 30MB</span
+                              >pdf, hwp, docx, zip / 최대 50MB</span
                             >
                           </label>
                           <input
@@ -220,8 +222,7 @@
                           </div>
                           <p class="write-help write-help--compact">
                             지원 예시: youtube.com, youtu.be, 직접 재생 가능한
-                            mp4/webm 링크. 긴 영상은 유튜브에 일부 공개로 올린 뒤
-                            링크를 넣는 걸 추천해.
+                            mp4/webm 링크. 10분보다 긴 영상은 링크로 넣을 수 있어.
                           </p>
                         </div>
                       </div>
@@ -261,6 +262,7 @@
                     </button>
                   </div>
 
+                  <progress class="write-transfer" data-media-progress hidden max="1"></progress>
                   <p class="write-note" id="writeNote" aria-live="polite"></p>
                 </form>
               </section>

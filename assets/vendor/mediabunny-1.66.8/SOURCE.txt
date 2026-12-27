@@ -1,0 +1,7 @@
+Mediabunny 1.66.8 by Vanilagy and contributors (MPL 2.0)
+
+The browser module is the unmodified dist/bundles/mediabunny.min.mjs distributed
+as mediabunny.min.js for static hosts. The complete original source, including
+the src directory, is available in the same upstream release at
+https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.8.tgz
+See LICENSE.txt for the license terms.

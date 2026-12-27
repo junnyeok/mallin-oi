@@ -133,3 +133,17 @@ test('캘린더 네이티브 화면으로 전환하면 사이트 하단 메뉴�
   assert.equal(document.body.classList.contains('has-site-bottom-nav'), false);
   assert.ok(document.children.every(element => element.removed));
 });
+
+test('하단 채팅은 실제 목록으로 연결되고 대화에서 현재 탭으로 표시된다', () => {
+  const { document, window } = createSiteNavHarness();
+  const init = runInNewContext(`${scrollSource}\ninitScrollButtons`, { document, window, URL, URLSearchParams });
+  init();
+  const nav = document.children.find(element => element.tagName === 'nav');
+  assert.match(nav.markup, /data-site-nav="chat" href="https:\/\/mallin-oi\.com\/chat\.html"/);
+  assert.match(nav.markup, /id="chatNavBadge" hidden/);
+  document.body.dataset.page = 'chat';
+  window.location = new URL('https://mallin-oi.com/chat.html?room=123');
+  init();
+  assert.equal(nav.items.get('chat').attributes.get('aria-current'), 'page');
+  assert.equal(nav.items.get('posts').attributes.has('aria-current'), false);
+});

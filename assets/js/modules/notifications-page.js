@@ -64,11 +64,12 @@ function renderNotificationItem(item) {
   const unreadBadge = notification.isRead
     ? ''
     : '<span class="notifications-list__state" data-notification-state title="안 읽음"><span class="sr-only">안 읽음</span></span>';
-  const actor = notification.actorNickname
+  const isChat = item.notification_type === 'chat_message';
+  const actor = !isChat && notification.actorNickname
     ? `<span class="notifications-list__actor">관련 이용자 <strong>${escapeNotificationHtml(notification.actorNickname)}</strong></span>`
     : '';
-  const action = item.action_url || item.item_id || item.post_id
-    ? `<a class="notifications-list__action" data-notification-action href="${escapeNotificationHtml(notification.href)}">관련 페이지 보기 <span aria-hidden="true">↗</span></a>`
+  const action = isChat || item.action_url || item.item_id || item.post_id
+    ? `<a class="notifications-list__action" data-notification-action href="${escapeNotificationHtml(notification.href)}">${isChat ? '채팅방 열기' : '관련 페이지 보기'} <span aria-hidden="true">↗</span></a>`
     : '';
 
   return `
@@ -488,6 +489,23 @@ function bindPageEvents(state) {
 function bindLifecycleEvents() {
   if (lifecycleEventsBound) return;
   lifecycleEventsBound = true;
+
+  let chatRefreshTimer;
+  function scheduleChatRefresh() {
+    const state = getActiveState();
+    if (!state) return;
+    clearTimeout(chatRefreshTimer);
+    chatRefreshTimer = setTimeout(() => {
+      if (!isActiveState(state) || state.navigationPending || state.readingAll) return;
+      for (const [key, section] of Object.entries(state.sections)) {
+        if (section.page === 1 && !section.loading && !section.list.querySelector('.notifications-list__item[open]')) {
+          void loadSection(state, key);
+        }
+      }
+    }, 200);
+  }
+  window.addEventListener('mallin:chat-notified', scheduleChatRefresh);
+  window.addEventListener('mallin:chat-read', scheduleChatRefresh);
 
   window.addEventListener('mallin:notifications-read', (event) => {
     const state = getActiveState();

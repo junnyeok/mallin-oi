@@ -16,6 +16,7 @@ const DEFAULT_NOTIFICATION_LIMIT = 10;
 const NOTIFICATION_READ_TIMEOUT_MS = 12_000;
 
 const NOTIFICATION_TYPE_META = Object.freeze({
+  chat_message: { icon: 'chat', label: '채팅' },
   post_reaction_like: { icon: 'like', label: '좋아요' },
   post_reaction_dislike: { icon: 'idea', label: '참신해요' },
   post_comment: { icon: 'comment', label: '댓글·답글' },
@@ -79,6 +80,12 @@ export function getNotificationTypeMeta(type = '') {
 }
 
 export function buildNotificationHref(item = {}) {
+  if (item.notification_type === 'chat_message') {
+    const room = /^\/chat\.html\?room=([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i.exec(item.action_url || '');
+    const inbox = resolveSitePath('chat.html');
+    return room ? `${inbox}?room=${room[1]}` : inbox;
+  }
+
   if (item.action_url) {
     const url = new URL(item.action_url, window.location.origin);
     return `${url.pathname}${url.search}${url.hash}`;
@@ -227,8 +234,12 @@ function ensureSubscription(userId) {
         table: 'user_notifications',
         filter: `recipient_user_id=eq.${userId}`,
       },
-      () => {
+      (payload) => {
         if (notificationChannelUserId !== userId) return;
+        if (payload?.eventType === 'INSERT' && payload.new?.notification_type === 'chat_message' &&
+            payload.new.recipient_user_id === userId && !payload.new.is_read) {
+          window.dispatchEvent(new Event('mallin:chat-notified'));
+        }
         // One bulk update can emit a realtime event for every unread row.
         clearTimeout(realtimeRefreshTimer);
         realtimeRefreshTimer = setTimeout(() => {
@@ -348,17 +359,13 @@ export async function initNotifications() {
   if (menu.dataset.notificationsBound !== 'true') {
     menu.dataset.notificationsBound = 'true';
 
-    window.addEventListener('focus', () => {
-      refreshNotifications().catch((error) => {
-        console.error('[notifications] focus refresh failed:', error);
+    for (const event of ['focus', 'auth-changed', 'mallin:chat-read']) {
+      window.addEventListener(event, () => {
+        refreshNotifications().catch((error) => {
+          console.error('[notifications] badge refresh failed:', error);
+        });
       });
-    });
-
-    window.addEventListener('auth-changed', () => {
-      refreshNotifications().catch((error) => {
-        console.error('[notifications] auth refresh failed:', error);
-      });
-    });
+    }
   }
 
   await refreshNotifications();

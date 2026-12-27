@@ -1,3 +1,4 @@
+import { prepareClip, uploadMedia, mediaProgress, readMedia } from './community-media.js';
 import { initEmoticonSettingsNavigation } from './emoticon-inventory-return.js';
 import { supabase } from './supabase-client.js';
 import { loadEditablePostById } from './posts-repo.js';
@@ -25,10 +26,9 @@ const R2_VIDEO_LINK = new RegExp(`/post-video/${R2_VIDEO_OBJECT}\\b`, 'i');
 const R2_PRIVATE_POST_MESSAGE =
   '공개 글에 첨부한 동영상은 비밀글에서 재생할 수 없어. 해당 동영상을 본문에서 지우고 원본 파일을 다시 첨부해줘.';
 
-const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
-const VIDEO_MAX_BYTES = 100 * 1024 * 1024;
-const FILE_MAX_BYTES = 30 * 1024 * 1024;
-const VIDEO_LINK_RECOMMEND_SECONDS = 90;
+const IMAGE_MAX_BYTES = 20 * 1024 * 1024;
+const VIDEO_MAX_BYTES = 1024 ** 3;
+const FILE_MAX_BYTES = 50 * 1024 * 1024;
 
 let attachmentState = [];
 let removedStoragePaths = new Set();
@@ -501,7 +501,7 @@ function formatAttachmentLimitMessage(file, type) {
   const limit = getAttachmentLimitLabel(type);
 
   if (type === 'video') {
-    return `${name} (${size}) - 동영상은 ${limit} 이하만 직접 업로드할 수 있어. 큰 영상은 유튜브/외부 링크 삽입을 이용해줘.`;
+    return `${name} (${size}) - 동영상은 최대 10분, 원본 용량은 ${limit} 이하여야 해. 더 큰 파일은 외부 링크를 이용해줘.`;
   }
 
   if (type === 'file') {
@@ -630,51 +630,6 @@ function pushExternalVideoLink(rawUrl) {
   attachmentState.push(item);
   renderAttachmentList();
   insertAttachmentIntoEditor(item);
-  return '';
-}
-
-function readVideoDuration(file) {
-  return new Promise((resolve) => {
-    const video = document.createElement('video');
-    const objectUrl = createPreviewUrl(file);
-
-    if (!objectUrl) {
-      resolve(null);
-      return;
-    }
-
-    const cleanup = () => {
-      video.removeAttribute('src');
-      video.load();
-      URL.revokeObjectURL(objectUrl);
-    };
-
-    video.preload = 'metadata';
-    video.onloadedmetadata = () => {
-      const duration = Number(video.duration);
-      cleanup();
-      resolve(Number.isFinite(duration) ? duration : null);
-    };
-    video.onerror = () => {
-      cleanup();
-      resolve(null);
-    };
-    video.src = objectUrl;
-  });
-}
-
-async function getVideoDurationNotice(file) {
-  const duration = await readVideoDuration(file);
-  const name = file?.name || '동영상';
-
-  if (duration === null) {
-    return `${name} - 영상 길이를 확인하지 못했어. 긴 영상이면 유튜브/외부 링크 삽입을 권장해.`;
-  }
-
-  if (duration > VIDEO_LINK_RECOMMEND_SECONDS) {
-    return `${name} (${Math.round(duration)}초) - 긴 영상은 직접 업로드보다 유튜브/외부 링크 삽입을 권장해.`;
-  }
-
   return '';
 }
 
@@ -1130,6 +1085,8 @@ function buildPersistedBodyHtml(clone, mediaItems, videoPosters = new Map()) {
     if (type === 'video') {
       const video = node.querySelector('video');
       if (video) {
+        // This detached copy must not fetch a private storage key as a page URL.
+        if (item.path?.startsWith('private-post/')) video.preload = 'none';
         video.setAttribute('src', url);
         const poster = videoPosters.get(mediaId);
         if (isVideoPosterDataUrl(poster)) video.setAttribute('poster', poster);
@@ -2202,7 +2159,16 @@ function bindAttachmentInputs(note) {
     $('#writeEmoticonToggle')?.addEventListener('click', () => setAttachPanelOpen(false));
   }
 
+  const form = $('#writeForm');
+  const submit = $('#writeSubmitBtn');
+  const cancel = $('#writeCancelPrepare');
+  const line = $('#writeAttachNotice');
+  const meter = line.parentElement.querySelector('progress[data-media-progress]');
+  let preparing;
+  cancel.onclick = () => preparing?.abort();
+  window.addEventListener('mallin:before-pjax-swap', () => preparing?.abort(), { once: true });
   const handleSelectedFiles = async (files, type, input) => {
+    if (preparing || form.dataset.writeSaving === 'true') return;
     const selected = Array.from(files || []);
     const blockedMessages = [];
     const warningMessages = [];
@@ -2213,23 +2179,59 @@ function bindAttachmentInputs(note) {
     ensureEditorHasParagraph();
     restoreSavedSelectionRange();
 
-    for (const file of selected) {
-      const errorMsg = validateAttachment(file, type);
-      if (errorMsg) {
-        blockedMessages.push(errorMsg);
-        continue;
+    preparing = new AbortController();
+    form.dataset.preparing = 'true';
+    submit.disabled = true;
+    for (const control of [imageInput, videoInput, fileInput]) control.disabled = true;
+    try {
+      for (const file of selected) {
+        if (preparing.signal.aborted) break;
+        try {
+          const kind = getPublicVideoContentType({ file, type })
+            ? 'video'
+            : file.type.startsWith('image/') || /\.(?:jpe?g|png|gif|webp)$/i.test(file.name)
+              ? 'image'
+              : type;
+          const errorMsg = validateAttachment(file, kind);
+          if (errorMsg) {
+            blockedMessages.push(errorMsg);
+            continue;
+          }
+          if (kind === 'video') {
+            cancel.hidden = false;
+            let last = '';
+            const result = await prepareClip(
+              file,
+              (percent, label) => {
+                last = label;
+                mediaProgress(line, percent, label);
+              },
+              preparing.signal,
+            );
+            if (!form.isConnected || preparing.signal.aborted) break;
+            if (result.file.size < file.size)
+              warningMessages.push(
+                `압축 완료 · ${formatBytes(file.size)} → ${formatBytes(result.file.size)}`,
+              );
+            else if (last.includes('원본')) warningMessages.push(last);
+            pushAttachment(result.file, 'video');
+          } else pushAttachment(file, kind);
+          addedCount += 1;
+        } catch (error) {
+          blockedMessages.push(
+            error.name === 'AbortError' ? '동영상 준비를 취소했어.' : error.message,
+          );
+        }
       }
-
-      if (type === 'video') {
-        const warningMsg = await getVideoDurationNotice(file);
-        if (warningMsg) warningMessages.push(warningMsg);
-      }
-
-      pushAttachment(file, type);
-      addedCount += 1;
+    } finally {
+      preparing = null;
+      form.dataset.preparing = 'false';
+      submit.disabled = false;
+      cancel.hidden = true;
+      meter.hidden = true;
+      for (const control of [imageInput, videoInput, fileInput]) control.disabled = false;
+      if (input) input.value = '';
     }
-
-    if (input) input.value = '';
     saveCurrentSelectionRange();
 
     const messages = [];
@@ -2250,7 +2252,7 @@ function bindAttachmentInputs(note) {
           ? 'warning'
           : 'success';
       syncAttachNoticeToNote(messages.join('\n'), state, note);
-      if (state === 'success') setAttachPanelOpen(false);
+      if (!blockedMessages.length && addedCount) setAttachPanelOpen(false);
     }
   };
 
@@ -2524,7 +2526,7 @@ function getPublicVideoContentType(item) {
   if (extensionMime && (!mime || mime === 'application/octet-stream' || mime.startsWith('video/'))) {
     return extensionMime;
   }
-  throw new Error('공개 동영상을 업로드할 수 없는 형식이야. MP4, MOV, WebM 등 지원하는 형식으로 다시 첨부해줘.');
+  throw new Error('동영상을 업로드할 수 없는 형식이야. MP4, MOV, WebM 등 지원하는 형식으로 다시 첨부해줘.');
 }
 
 function hasR2VideoReference(items, body) {
@@ -2550,44 +2552,7 @@ async function invokeR2VideoStorage(action, body) {
   throw new Error(message || '동영상 저장 중 문제가 생겼어. 잠시 후 다시 업로드해줘.');
 }
 
-async function uploadR2Video(user, file, contentType, uploadedStoragePaths) {
-  const pending = await invokeR2VideoStorage('begin', { contentType, size: file.size });
-  const { key, ticket, headers } = pending;
-  if (!R2_VIDEO_PATH.test(key) || !key.startsWith(`posts/${user.id}/`) || typeof ticket !== 'string') {
-    throw new Error('동영상 저장 위치를 확인하지 못했어. 다시 업로드해줘.');
-  }
-
-  uploadedStoragePaths.push(key);
-  const uploadUrl = new URL(pending.uploadUrl);
-  if (uploadUrl.protocol !== 'https:' || !uploadUrl.hostname.endsWith('.r2.cloudflarestorage.com') ||
-      uploadUrl.username || uploadUrl.password) {
-    throw new Error('동영상 저장 주소를 확인하지 못했어. 다시 업로드해줘.');
-  }
-
-  let response;
-  try {
-    response = await fetch(uploadUrl, {
-      method: 'PUT',
-      headers,
-      body: file,
-      credentials: 'omit',
-      redirect: 'error',
-    });
-  } catch {
-    throw new Error('동영상 업로드 연결이 끊겼어. 다시 시도해줘.');
-  }
-  if (!response.ok) throw new Error('동영상 업로드를 완료하지 못했어. 다시 시도해줘.');
-
-  const completed = await invokeR2VideoStorage('complete', { key, ticket });
-  const url = new URL(completed.url);
-  if (completed.storage !== 'r2' || completed.path !== key || url.protocol !== 'https:' ||
-      url.pathname !== `/post-video/${key.slice('posts/'.length)}` || url.username || url.password) {
-    throw new Error('업로드한 동영상의 재생 주소를 확인하지 못했어.');
-  }
-  return { storage: 'r2', path: key, url: url.href };
-}
-
-async function uploadSingleAttachment(user, item, isPrivate, uploadedStoragePaths) {
+async function uploadSingleAttachment(user, item, isPrivate, uploadedStoragePaths, onProgress) {
   const attachment = {
     id: item.id,
     type: item.type,
@@ -2605,13 +2570,42 @@ async function uploadSingleAttachment(user, item, isPrivate, uploadedStoragePath
       url: item.url || '',
       path: item.path || '',
       ...(R2_VIDEO_PATH.test(item.path) ? { storage: 'r2' } : {}),
+      ...(item.path?.startsWith('private-post/') ? { storage: 'private-r2' } : {}),
     };
   }
 
-  const publicVideoType = isPrivate ? '' : getPublicVideoContentType(item);
-  if (publicVideoType) {
-    const media = await uploadR2Video(user, item.file, publicVideoType, uploadedStoragePaths);
-    return { ...attachment, ...media, mimeType: publicVideoType };
+  const videoType = getPublicVideoContentType(item);
+  if (videoType) {
+    const { file, duration } = await prepareClip(item.file, onProgress);
+    const scope = isPrivate ? 'private-post' : 'post';
+    const { path, url } = await uploadMedia({
+      file,
+      duration,
+      contentType: file.type || videoType,
+      scope,
+      userId: user.id,
+      onProgress,
+    });
+    const video = {
+      ...attachment,
+      type: 'video',
+      mimeType: file.type || videoType,
+      fileName: file.name,
+      size: file.size,
+      path,
+    };
+    if (isPrivate) {
+      // Persist only a reference, never a signed read URL or the unlock password.
+      return { ...video, storage: 'private-r2', url: './' + path };
+    }
+    if (
+      !R2_VIDEO_PATH.test(path) ||
+      new URL(url).origin !== 'https://media.mallin-oi.com' ||
+      new URL(url).pathname !== '/post-video/' + path.slice('posts/'.length)
+    )
+      throw new Error('영상 주소가 올바르지 않아.');
+    uploadedStoragePaths.push(path);
+    return { ...video, storage: 'r2', url };
   }
 
   const ext = item.file.name.includes('.')
@@ -2651,7 +2645,7 @@ async function uploadSingleAttachment(user, item, isPrivate, uploadedStoragePath
 
 async function removeStorageObjects(paths) {
   const safePaths = [...new Set(paths.filter(Boolean))];
-  const supabasePaths = safePaths.filter((path) => !R2_VIDEO_PATH.test(path));
+  const supabasePaths = safePaths.filter((path) => !R2_VIDEO_PATH.test(path) && !path.startsWith('private-post/'));
   const r2Paths = safePaths.filter((path) => R2_VIDEO_PATH.test(path));
   const jobs = [];
 
@@ -2677,7 +2671,11 @@ async function uploadAllAttachments(user, items, isPrivate, note, uploadedStorag
     if (note) {
       note.textContent = `첨부 업로드 중... (${result.length + 1}/${items.length})`;
     }
-    result.push(await uploadSingleAttachment(user, item, isPrivate, uploadedStoragePaths));
+    result.push(
+      await uploadSingleAttachment(user, item, isPrivate, uploadedStoragePaths, (percent, label) =>
+        mediaProgress(note, percent, label),
+      ),
+    );
   }
   return result;
 }
@@ -2901,6 +2899,16 @@ function fillWriteForm(post, isAdmin) {
   renderAttachmentList();
   hydrateStoredAttachmentEmbeds(attachmentState);
   appendMissingExistingAttachmentsToEditor(attachmentState);
+  for (const item of attachmentState) {
+    if (!item.path?.startsWith('private-post/')) continue;
+    const video = editorEl?.querySelector(`[data-media-id="${CSS.escape(item.id)}"] video`);
+    if (video)
+      void readMedia({ path: item.path })
+        .then((url) => {
+          if (video.isConnected) video.src = url;
+        })
+        .catch(() => {});
+  }
   syncBodyFromEditor({ normalize: false });
   syncPrivatePasswordUi(true);
 }
@@ -2986,6 +2994,7 @@ export async function initWrite() {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
 
+    if (form.dataset.preparing === 'true') return;
     if (form.dataset.writeSaving === 'true') {
       if (note) note.textContent = '이미 저장 중이야. 잠시만 기다려줘.';
       return;
@@ -3006,6 +3015,10 @@ export async function initWrite() {
       return;
     }
 
+    if (!isPrivate && attachmentState.some((item) => item.path?.startsWith('private-post/'))) {
+      if (note) note.textContent = '공개 글로 바꾸려면 비밀글 동영상을 지우고 원본을 다시 첨부해줘.';
+      return;
+    }
     if (isPrivate) {
       if (hasR2VideoReference(attachmentState, body)) {
         if (note) note.textContent = R2_PRIVATE_POST_MESSAGE;
@@ -3171,6 +3184,7 @@ export async function initWrite() {
       if (!writeRequestPending) await removeStorageObjects(uploadedStoragePaths);
       if (note) note.textContent = formatSaveErrorMessage(error);
     } finally {
+      note?.parentElement.querySelector('progress[data-media-progress]')?.setAttribute('hidden', '');
       if (shouldRestoreSubmit) {
         form.dataset.writeSaving = 'false';
         if (submitBtn) submitBtn.disabled = false;

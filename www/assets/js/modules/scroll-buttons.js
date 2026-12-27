@@ -90,6 +90,7 @@ function getPageType() {
   if (page === 'qna') return 'qna';
   if (page === 'post') return 'post';
   if (page === 'write') return 'write';
+  if (page === 'chat') return 'chat';
   if (page === 'mypage') return 'mypage';
   if (page === 'profile-history') return 'profile-history';
   if (
@@ -200,6 +201,7 @@ function getSiteNavActiveItem() {
   if (isMainHome()) return 'home';
   if (['post', 'posts-all', 'post-reaction-members'].includes(page)) return 'posts';
   if (page === 'write') return 'write';
+  if (page === 'chat') return 'chat';
   if (page === 'profile' && new URLSearchParams(window.location.search).has('user')) return '';
   if (['profile', 'profile-setting', 'profile-history', 'inventory', 'mypage', 'prev-mypage'].includes(page)) return 'profile';
   return '';
@@ -238,24 +240,19 @@ function initSiteBottomNav(scrollBehavior) {
         <span class="site-bottom-nav__icon-wrap">${siteNavIcon('write')}</span>
         <span>글쓰기</span>
       </a>
-      <button type="button" class="site-bottom-nav__item" data-site-nav="chat">
-        <span class="site-bottom-nav__icon-wrap">${siteNavIcon('chat')}</span>
+      <a class="site-bottom-nav__item" data-site-nav="chat" href="${siteNavHref('chat')}">
+        <span class="site-bottom-nav__icon-wrap">${siteNavIcon('chat')}<span id="chatNavBadge" hidden></span></span>
         <span>채팅</span>
-      </button>
+      </a>
       <a class="site-bottom-nav__item" data-site-nav="profile" data-profile-btn href="${siteNavHref('profile')}">
         <span class="site-bottom-nav__icon-wrap">${siteNavIcon('profile')}</span>
         <span>내 프로필</span>
       </a>
     </div>
-    <div class="site-bottom-nav__notice" role="status"></div>
   `;
   document.body.append(spacer, nav);
 
   const home = nav.querySelector('[data-site-nav="home"]');
-  const chat = nav.querySelector('[data-site-nav="chat"]');
-  const notice = nav.querySelector('.site-bottom-nav__notice');
-  let noticeTimer = null;
-
   function updateHome() {
     const toTop = getSiteScrollY() > 2;
     home.classList.toggle('is-scroll-top', toTop);
@@ -272,17 +269,6 @@ function initSiteBottomNav(scrollBehavior) {
       event.preventDefault();
     }
     // Returning home from the top uses the normal link and shared PJAX router.
-  });
-
-  function clearNotice() {
-    window.clearTimeout(noticeTimer);
-    notice.textContent = '';
-  }
-
-  chat.addEventListener('click', () => {
-    clearNotice();
-    notice.textContent = '채팅 기능을 준비하고 있어.';
-    noticeTimer = window.setTimeout(clearNotice, 2400);
   });
 
   let lastWidth = window.innerWidth;
@@ -306,7 +292,7 @@ function initSiteBottomNav(scrollBehavior) {
   function update() {
     document.body.classList.add('has-site-bottom-nav');
     const activeItem = getSiteNavActiveItem();
-    const exactPages = { home: ['home', 'index'], posts: ['posts-all'], write: ['write'], profile: ['profile'] };
+    const exactPages = { home: ['home', 'index'], posts: ['posts-all'], write: ['write'], chat: ['chat'], profile: ['profile'] };
     nav.querySelectorAll('[data-site-nav]').forEach((item) => {
       const active = item.dataset.siteNav === activeItem;
       item.classList.toggle('is-active', active);
@@ -316,7 +302,6 @@ function initSiteBottomNav(scrollBehavior) {
         item.removeAttribute('aria-current');
       }
     });
-    clearNotice();
     updateHome();
     updateKeyboard();
   }
@@ -329,7 +314,6 @@ function initSiteBottomNav(scrollBehavior) {
   siteBottomNavController = {
     update,
     destroy() {
-      clearNotice();
       window.removeEventListener('scroll', updateHome);
       window.removeEventListener('resize', updateKeyboard);
       window.visualViewport?.removeEventListener('resize', updateKeyboard);

@@ -1,0 +1,238 @@
+import { seoulTime, formatBytes } from './chat-history.js';
+import { publicProfileHref } from './auth-store.js';
+import { renderTextWithEmoticons } from './emoticons.js';
+
+export function escape(value) {
+  return String(value ?? '').replace(
+    /[&<>"']/g,
+    (c) =>
+      ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[c],
+  );
+}
+
+const shapes = {
+  clip: '<path d="M19.5 11.5 11 20a6 6 0 0 1-8.5-8.5L12.2 2a4.15 4.15 0 0 1 5.9 5.9l-9.6 9.6a2.25 2.25 0 0 1-3.2-3.2L14 5.6" transform="translate(1 0.8) scale(.94)"/>',
+  storage:
+    '<ellipse cx="12" cy="5.8" rx="8.2" ry="3.2"/><path d="M3.8 5.8v12.4a8.2 3.2 0 0 0 16.4 0V5.8M3.8 12a8.2 3.2 0 0 0 16.4 0"/>',
+  play: '<path d="m8 5 11 7-11 7Z" fill="currentColor"/>',
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
+  compose:
+    '<path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6"/><path d="m9 15 1-4 8.5-8.5a2.1 2.1 0 0 1 3 3L13 14Z"/>',
+  search: '<circle cx="10.5" cy="10.5" r="7.1"/><path d="m16 16 5 5"/>',
+  back: '<path d="m15 5-7 7 7 7"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  check: '<path d="m5 12 5 5L20 7"/>',
+  send: '<path d="M12 20V4m-7 7 7-7 7 7" stroke-width="2.5"/>',
+  more: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  bell: '<path d="M10 20a2.2 2.2 0 0 0 4 0M4 17h16c-3-3-2-7-3-10a5.4 5.4 0 0 0-10 0c-1 3 0 7-3 10Z"/>',
+  muted:
+    '<path d="m3 3 18 18M10 20a2.2 2.2 0 0 0 4 0M6 8c0 4-1 7-2 9h13M9 4a5.4 5.4 0 0 1 8 3c.6 2 .5 4 1 6"/>',
+  smile: '<circle cx="12" cy="12" r="9.25"/><path d="M8.5 14.5q3.5 4 7 0M9 9.5v.4m6-.4v.4"/>',
+  invite: '<circle cx="9" cy="7" r="3.5"/><path d="M2 20v-1a7 6 0 0 1 14 0v1m3-13v6m-3-3h6"/>',
+  down: '<path d="m5 9 7 7 7-7"/>',
+};
+export const icon = (name) =>
+  `<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${shapes[name]}</svg>`;
+export const control = (action, image, label) =>
+  `<button class="ct-icon" type="button" data-cmd="${action}" aria-label="${label}" title="${label}">${icon(image)}</button>`;
+const nickname = (person) => person?.nickname || '말린오이 회원';
+const tones = ['#e5f4cd', '#ffe6d8', '#f0ebff', '#fff0c9', '#daf3f3', '#fce2ee'];
+
+function avatar(person) {
+  const name = nickname(person);
+  const tone = tones[[...name].reduce((hash, c) => hash + c.codePointAt(0), 0) % tones.length];
+  const src = person?.profile_image_url || '';
+  const safe = /^(?:https:\/\/|\/(?!\/)|\.?\/?images\/)/i.test(src) && !src.includes('\\');
+  return `<span class="ct-avatar" data-initial="${escape([...name][0])}" style="background:${tone}" aria-hidden="true">${
+    safe ? `<img alt="" referrerpolicy="no-referrer" src="${escape(src)}">` : escape([...name][0])
+  }</span>`;
+}
+
+const others = (room, userId) => room.members.filter((p) => p.id !== userId);
+export const roomName = (room, userId) =>
+  room.title || others(room, userId).map(nickname).join(', ') || '단체 채팅';
+function roomImage(room, userId) {
+  const people = others(room, userId);
+  if (room.kind === 'direct') return avatar(people[0]);
+  if (people.length < 2) people.push(room.members.find((p) => p.id === userId));
+  return `<span class="ct-stack">${people.slice(0, 2).map(avatar).join('')}</span>`;
+}
+const dayFormat = new Intl.DateTimeFormat('ko-KR', {
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+  weekday: 'short',
+});
+const clock = new Intl.DateTimeFormat('ko-KR', { hour: 'numeric', minute: '2-digit' });
+function stamp(value) {
+  const date = new Date(value);
+  const now = new Date();
+  if (dayFormat.format(now) === dayFormat.format(date)) {
+    const minutes = Math.floor((now - date) / 60000);
+    return minutes < 1 ? '방금' : minutes < 60 ? `${minutes}분 전` : clock.format(date);
+  }
+  now.setDate(now.getDate() - 1);
+  return dayFormat.format(now) === dayFormat.format(date)
+    ? '어제'
+    : `${date.getMonth() + 1}월 ${date.getDate()}일`;
+}
+
+export function roomRow(room, userId, active) {
+  const group = room.kind === 'group';
+  const latest = room.last_message;
+  const sender = room.members.find((m) => m.id === latest?.sender_id);
+  const prefix = !latest
+    ? ''
+    : latest.sender_id === userId
+      ? '나: '
+      : group && sender
+        ? nickname(sender) + ': '
+        : '';
+  const preview = latest ? latest.body.replace(/\[emo:[\w-]+\]/gi, '이모티콘') : '첫 메시지를 보내봐!';
+  const unread = Number(room.unread_count);
+  return `<li><button type="button" class="ct-row${unread ? ' has-unread' : ''}" aria-current="${room.id === active}" data-room="${escape(room.id)}">
+    ${roomImage(room, userId)}
+    <span class="ct-summary">
+      <span class="ct-name"><strong>${escape(roomName(room, userId))}</strong>${group ? `<small>${room.members.length}</small>` : ''}${room.muted ? icon('muted') : ''}</span>
+      <span class="ct-preview">${escape(prefix + preview)}</span>
+    </span>
+    <span class="ct-aside"><time>${stamp(latest?.created_at || room.created_at)}</time>
+      ${unread ? `<span class="ct-count" aria-label="안 읽은 메시지 ${unread}개">${unread > 99 ? '99+' : unread}</span>` : ''}
+    </span>
+  </button></li>`;
+}
+
+export function search(id, label) {
+  return `<label class="ct-search">${icon('search')}<input type="search" id="${id}" placeholder="${label}" aria-label="${label}" autocomplete="off"></label>`;
+}
+
+export function shell() {
+  return `<section class="ct-inbox" aria-label="채팅 목록">
+    <div class="ct-inbox-top">
+      <div class="ct-title"><h1><img src="./assets/images/notification-icons/chat.svg" alt="">채팅</h1>
+        <div class="ct-tools"><span id="ctAdmin" hidden>${control('storage', 'storage', '서버 저장 공간')}</span>${control('new', 'compose', '새 채팅')}</div></div>
+      ${search('ctQuery', '채팅방, 이름 검색')}
+      <div class="ct-filters" role="group" aria-label="채팅 필터">
+        <button data-filter="all" aria-pressed="true">전체</button>
+        <button data-filter="unread" aria-pressed="false">안 읽음 <span id="ctUnread"></span></button>
+        <button data-filter="group" aria-pressed="false">단체</button>
+      </div>
+    </div>
+    <div class="ct-list"><ul id="ctRooms"></ul><p class="chat-state" id="ctEmpty" hidden></p></div>
+  </section>
+  <section class="ct-blank">
+    <img src="./images/heading-icons/related.webp" alt="">
+    <h2>누구와 이야기할까?</h2>
+    <button class="ct-primary" data-cmd="new">새 채팅</button>
+  </section>
+  <section class="ct-thread" aria-label="대화" hidden>
+    <div class="ct-top">
+      ${control('back', 'back', '채팅 목록으로 돌아가기')}
+      <div class="ct-contact"></div>
+      <div class="ct-tools"></div>
+    </div>
+    <button class="ct-incoming" data-cmd="incoming" hidden>새 메시지가 도착했어 <b>보기</b></button>
+    <button class="ct-expiry" data-cmd="expiry" hidden></button>
+    <div class="ct-feed" tabindex="0" aria-label="메시지 목록">
+      <button type="button" class="ct-earlier" data-cmd="earlier" hidden>이전 메시지 보기</button>
+      <div id="ctMessages" role="log" aria-live="polite"></div>
+      <button type="button" class="ct-earlier" data-cmd="later" hidden>다음 메시지 보기</button>
+    </div>
+    <div class="ct-bottom">
+      <button type="button" data-cmd="jump" hidden><span>최신으로</span> ${icon('down')}</button>
+      <div class="ct-picker" hidden></div>
+      <div class="ct-file-draft" hidden><span></span>${control('detach', 'close', '첨부 취소')}</div>
+      <div class="ct-upload" hidden><span role="status"></span><progress data-media-progress max="1"></progress><button type="button" data-cmd="cancel-upload">취소</button></div>
+      <form class="ct-compose">
+        <input type="file" id="ctFile" hidden>
+        ${control('attach', 'clip', '파일 첨부 (영상 10분·사진 20MB·파일 50MB)')}
+        ${control('smile', 'smile', '이모티콘')}
+        <textarea id="ctInput" aria-label="메시지" rows="1" maxlength="2000" placeholder="메시지 입력" enterkeyhint="send"></textarea>
+        <button type="submit" aria-label="보내기" disabled>${icon('send')}</button>
+      </form>
+    </div>
+  </section>
+  <dialog class="ct-sheet" aria-labelledby="ctSheetTitle"></dialog>
+  <p class="ct-alert" role="status" hidden></p>`;
+}
+
+export function contact(room, userId) {
+  return `${roomImage(room, userId)}<div><h2>${escape(roomName(room, userId))}</h2>
+    <span>${room.kind === 'group' ? `단체 채팅 · ${room.members.length}명` : '1:1 채팅'}</span></div>`;
+}
+
+export function memberRow(person, self, select = false) {
+  const label = `${avatar(person)}<strong>${escape(nickname(person))}${self ? ' (나)' : ''}</strong>`;
+  const id = escape(person.id);
+  return select
+    ? `<li><button class="ct-person" data-person="${id}" aria-pressed="false">${label}<span>${icon('check')}</span></button></li>`
+    : `<li class="ct-person"><a href="${escape(publicProfileHref(person.id))}">${label}</a><span data-member="${id}"></span></li>`;
+}
+
+function sameRun(a, b) {
+  return (
+    a &&
+    b &&
+    a.sender_id === b.sender_id &&
+    Math.floor(Date.parse(a.created_at) / 60000) === Math.floor(Date.parse(b.created_at) / 60000)
+  );
+}
+
+function messageBody(message) {
+  const file = message.attachment;
+  const caption =
+    message.has_attachment && message.body === '첨부파일'
+      ? ''
+      : renderTextWithEmoticons(message.body, { imageClass: 'ct-sticker' });
+  if (!message.has_attachment) return caption;
+  if (!file) return caption + '<span class="ct-file-expired">보관 기간이 지난 첨부파일이야.</span>';
+  const playable = file.storage === 'r2' && file.type.startsWith('video/');
+  return (
+    caption +
+    `<button type="button" class="ct-file" data-download="${escape(message.id)}">
+    <strong>${icon(playable ? 'play' : 'download')}${escape(file.name)}</strong><small>${formatBytes(file.size_bytes)} · ${playable ? '동영상 재생' : '다운로드'}</small>
+    <small>${seoulTime(file.expires_at)} 만료 (한국 시간)</small></button>`
+  );
+}
+
+export function timeline(messages, room, userId, boundary) {
+  if (!messages.length) return '<p class="chat-state">아직 메시지가 없어. 먼저 인사를 건네봐!</p>';
+  const members = new Map(room.members.map((person) => [person.id, person]));
+  const recipients = others(room, userId);
+  const lastMine = messages.filter((m) => m.sender_id === userId).at(-1);
+  return messages
+    .map((message, i) => {
+      const prev = messages[i - 1],
+        next = messages[i + 1];
+      const own = message.sender_id === userId;
+      const sticker = !message.has_attachment && /^\[emo:[a-z0-9-]+\]$/i.test(message.body);
+      const sender = members.get(message.sender_id);
+      const date = dayFormat.format(new Date(message.created_at));
+      const newDay = !prev || date !== dayFormat.format(new Date(prev.created_at));
+      const start = message.id === boundary;
+      const joined = sameRun(prev, message) && !start;
+      const end = !sameRun(message, next) || next?.id === boundary;
+      const read =
+        own &&
+        message === lastMine &&
+        recipients.length &&
+        recipients.every((p) => Number(p.last_read_id) >= Number(message.id));
+      return `${newDay ? `<div class="ct-date">${date}</div>` : ''}
+      ${start ? '<div class="ct-boundary">여기부터 안 읽은 메시지</div>' : ''}
+      <div data-mid="${escape(message.id)}" class="ct-line${own ? ' is-mine' : ''}${joined ? ' is-joined' : ''}">
+        ${!own && !joined ? avatar(sender) : ''}
+        <div class="ct-content">
+          ${!own && !joined && room.kind === 'group' ? `<strong>${sender ? escape(nickname(sender)) : '이전 참여자'}</strong>` : ''}
+          <div class="ct-bubble${sticker ? ' is-sticker' : ''}">${messageBody(message)}</div>
+        </div>
+        ${end ? `<time>${read ? '<span>읽음</span>' : ''}${clock.format(new Date(message.created_at))}</time>` : ''}
+      </div>`;
+    })
+    .join('');
+}

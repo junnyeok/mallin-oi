@@ -1,0 +1,693 @@
+import { mediaProgress } from './community-media.js';
+import { showChatEmoticons } from './chat-emoticons.js';
+import {
+  acceptedFiles,
+  fileError,
+  addAttachments,
+  downloadFile,
+  openChatFile,
+  sendFile,
+} from './chat-files.js';
+import { addPage, discardExpired, formatBytes } from './chat-history.js';
+import { getCurrentUser, loginHref, saveRedirect } from './auth-store.js';
+import { supabase } from './supabase-client.js';
+import { insertEmoticonToken, switchEmoticonPickerPack } from './emoticons.js';
+import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js';
+import { initChatSheet } from './chat-sheet.js';
+
+export async function initChat() {
+  const root = document.getElementById('chatApp');
+  const user = await getCurrentUser();
+  if (!root?.isConnected) return;
+  if (!user) {
+    root.innerHTML = `<section class="ct-guest"><img src="./images/heading-icons/related.webp" alt="">
+      <h1>채팅</h1><p>로그인하면 내 대화를 볼 수 있어.</p>
+      <a href="${escape(loginHref())}" class="ct-primary">로그인</a></section>`;
+    root.querySelector('a').onclick = () => saveRedirect(location.href);
+    return;
+  }
+  root.innerHTML = shell();
+  const $ = (selector) => root.querySelector(selector);
+  const controller = new AbortController();
+  const { signal } = controller;
+  const mobile = matchMedia('(max-width: 760px)');
+  const feed = $('.ct-feed'),
+    input = $('#ctInput'),
+    query = $('#ctQuery');
+  const form = $('.ct-compose'),
+    panel = $('.ct-picker'),
+    dialog = $('dialog');
+  const fileInput = $('#ctFile');
+  fileInput.accept = acceptedFiles;
+  const uploads = new Map();
+  const drafts = new Map(),
+    pending = new Set(),
+    retries = new Map();
+  let rooms = [],
+    filter = 'all',
+    active = null,
+    readPending = false;
+  let revision = 0,
+    firstLoad = true,
+    syncing = false,
+    toastTimer,
+    incomingTimer;
+  let lastMarkup = '',
+    pendingRoomId = '';
+  const current = () => root.isConnected && !signal.aborted;
+  const atBottom = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 55;
+
+  function stop() {
+    controller.abort();
+    clearInterval(timer);
+    clearTimeout(incomingTimer);
+    clearTimeout(toastTimer);
+    subscription?.unsubscribe();
+    dialog.close();
+    root.replaceChildren();
+    for (const job of uploads.values()) job.cancel.abort();
+    uploads.clear();
+    drafts.clear();
+    pending.clear();
+    retries.clear();
+    active = null;
+    rooms = [];
+  }
+  function resetSession() {
+    if (!current()) return;
+    stop();
+    delete root.dataset.ready;
+    setTimeout(() => {
+      if (root.isConnected) void initChat();
+    }, 0);
+  }
+
+  async function request(name, args = {}) {
+    if (!current()) throw new Error('Inactive view');
+    const { data, error } = await supabase.rpc(name, args);
+    if (!current()) throw new Error('Inactive view');
+    if (error) throw error;
+    return data;
+  }
+
+  function notify(message) {
+    if (!current()) return;
+    clearTimeout(toastTimer);
+    const line = $('.ct-alert');
+    line.textContent = message;
+    line.hidden = false;
+    toastTimer = setTimeout(() => {
+      line.hidden = true;
+    }, 3000);
+  }
+  function inbox() {
+    const term = query.value.trim().toLocaleLowerCase();
+    const matched = rooms.filter((r) => {
+      if (filter === 'unread' && !Number(r.unread_count)) return false;
+      if (filter === 'group' && r.kind !== 'group') return false;
+      const names = [roomName(r, user.id), ...r.members.map((m) => m.nickname)];
+      return names.some((name) => name?.toLocaleLowerCase().includes(term));
+    });
+    const list = $('#ctRooms');
+    const markup = matched.map((room) => roomRow(room, user.id, active?.room.id)).join('');
+    if (markup !== lastMarkup) {
+      const focusId = list.contains(document.activeElement) && document.activeElement.dataset.room;
+      list.innerHTML = markup;
+      lastMarkup = markup;
+      if (focusId)
+        list.querySelector(`[data-room="${CSS.escape(focusId)}"]`)?.focus({ preventScroll: true });
+    }
+    $('#ctEmpty').hidden = !!matched.length;
+    $('#ctEmpty').textContent = term
+      ? '검색 결과가 없어.'
+      : filter === 'unread'
+        ? '모든 메시지를 읽었어.'
+        : filter === 'group'
+          ? '아직 단체 채팅방이 없어.'
+          : '새 채팅을 눌러 먼저 인사해 봐!';
+    const count = rooms.reduce((n, r) => n + Number(r.unread_count), 0);
+    $('#ctUnread').textContent = count ? String(count) : '';
+    window.dispatchEvent(new CustomEvent('mallin:chat-count', { detail: { userId: user.id, count } }));
+  }
+
+  function updateURL(roomId) {
+    const url = new URL(location.href);
+    if (roomId) url.searchParams.set('room', roomId);
+    else url.searchParams.delete('room');
+    if (url.href === location.href) return;
+    const push = roomId && mobile.matches && !new URL(location.href).searchParams.has('room');
+    if (push) history.pushState({ pjax: true, chatFromList: true }, '', url);
+    else if (!roomId && history.state?.chatFromList) history.back();
+    else history.replaceState(history.state, '', url);
+  }
+  function incoming(next) {
+    if (!active || firstLoad) return;
+    const prior = new Map(rooms.map((room) => [room.id, room.last_message?.id]));
+    const button = $('.ct-incoming');
+    const message = next.find(
+      (r) =>
+        !r.muted &&
+        r.unread_count &&
+        r.id !== active?.room.id &&
+        r.last_message?.sender_id !== user.id &&
+        r.last_message?.id !== prior.get(r.id),
+    );
+    if (message && !dialog.open) {
+      clearTimeout(incomingTimer);
+      button.dataset.target = message.id;
+      button.hidden = false;
+      incomingTimer = setTimeout(() => {
+        button.hidden = true;
+      }, 4500);
+    } else if (!next.some((r) => r.id === button.dataset.target && r.unread_count && !r.muted)) {
+      button.hidden = true;
+    }
+  }
+  function closeRoom() {
+    $('.ct-incoming').hidden = true;
+    pendingRoomId = '';
+    if (active?.file) retries.delete(active.room.id);
+    active = null;
+    fileInput.value = '';
+    $('.ct-file-draft').hidden = true;
+    $('.ct-file-draft span').textContent = '';
+    root.classList.remove('is-chatting');
+    $('.ct-thread').hidden = true;
+    $('.ct-blank').hidden = false;
+    $('#ctMessages').replaceChildren();
+    $('.ct-contact').replaceChildren();
+    panel.hidden = true;
+    dialog.close();
+    input.value = '';
+    updateURL(null);
+    inbox();
+  }
+  function header(room) {
+    const banner = $('.ct-expiry');
+    banner.hidden = !room.expiring_count;
+    banner.textContent = room.expiring_count
+      ? `30일 안에 메시지 ${room.expiring_count.toLocaleString()}개 삭제 예정 · 대화 관리 ›`
+      : '';
+    $('.ct-contact').innerHTML = contact(room, user.id);
+    $('.ct-top .ct-tools').innerHTML =
+      control('mute', room.muted ? 'muted' : 'bell', room.muted ? '알림 켜기' : '알림 끄기') +
+      control('info', 'more', '채팅방 정보');
+  }
+  function compose() {
+    input.style.height = 'auto';
+    input.style.height = Math.min(128, input.scrollHeight) + 'px';
+    const file = active?.file;
+    const busy = !!active && pending.has(active.room.id);
+    const job = uploads.get(active?.room.id);
+    $('.ct-upload').hidden = !job;
+    if (job) mediaProgress($('.ct-upload span'), job.fraction, job.label);
+    const strip = $('.ct-file-draft');
+    strip.hidden = !file;
+    strip.querySelector('span').textContent = file
+      ? `${file.name} · ${formatBytes(file.size)} · 전송 후 30일 보관`
+      : '';
+    $('[data-cmd=detach]').disabled = $('[data-cmd=attach]').disabled = busy;
+    form.querySelector('[type=submit]').disabled = !active || (!input.value.trim() && !file) || busy;
+  }
+  function openRoom(room, auto = false) {
+    if (!room || (active?.room.id === room.id && active.room.history_version === room.history_version))
+      return;
+    if (active?.file && active.room.id !== room.id) retries.delete(active.room.id);
+    $('.ct-incoming').hidden = true;
+    root.classList.add('is-chatting');
+    $('.ct-thread').hidden = false;
+    $('.ct-blank').hidden = true;
+    panel.hidden = true;
+    $('[data-cmd=later]').hidden = $('[data-cmd=earlier]').hidden = $('[data-cmd=jump]').hidden = true;
+    $('#ctMessages').innerHTML = '<p class="chat-state">대화를 불러오는 중이야.</p>';
+    active = {
+      file: active?.room.id === room.id ? active.file : null,
+      room,
+      messages: [],
+      loaded: false,
+      more: false,
+      auto,
+      initialUnread: Number(room.unread_count),
+    };
+    header(room);
+    input.value = drafts.get(room.id) || '';
+    compose();
+    if (!auto) updateURL(room.id);
+    inbox();
+    void load(active);
+  }
+
+  async function markRead() {
+    const view = active;
+    if (
+      !view?.loaded ||
+      view.newer ||
+      !view.room.unread_count ||
+      readPending ||
+      document.hidden ||
+      !document.hasFocus() ||
+      dialog.open ||
+      !atBottom()
+    )
+      return;
+    const latest = view.messages.at(-1)?.id;
+    if (!latest || latest !== view.room.last_message?.id) return;
+    readPending = true;
+    try {
+      await request('chat_read', { p_room_id: view.room.id, p_message_id: latest });
+      if (view.room.last_message?.id === latest) view.room.unread_count = 0;
+      inbox();
+      window.dispatchEvent(new Event('mallin:chat-read'));
+    } catch {
+      // Retried on the next synchronization while this thread is visible.
+    } finally {
+      readPending = false;
+    }
+  }
+  function jump() {
+    if (active?.newer) return void load(active, 'latest');
+    feed.scrollTop = feed.scrollHeight;
+    $('[data-cmd=jump]').hidden = true;
+    void markRead();
+  }
+
+  function updateJump(view) {
+    const button = $('[data-cmd=jump]');
+    button.hidden = !view.newer;
+    button.querySelector('span').textContent = view.arrived ? '새 메시지' : '최신으로';
+  }
+
+  function render(view, bottom = false) {
+    // Preserve a visible message's screen position when the opposite page is discarded.
+    const edge = feed.getBoundingClientRect().top;
+    const anchor =
+      !bottom &&
+      [...feed.querySelectorAll('[data-mid]')].find((el) => el.getBoundingClientRect().bottom > edge);
+    const oldTop = anchor && anchor.getBoundingClientRect().top;
+    $('[data-cmd=earlier]').hidden = !view.more;
+    $('[data-cmd=later]').hidden = !view.newer;
+    updateJump(view);
+    $('#ctMessages').innerHTML = timeline(view.messages, view.room, user.id, view.boundary);
+    if (bottom && !view.newer) jump();
+    else if (anchor) {
+      const match = feed.querySelector(`[data-mid="${anchor.dataset.mid}"]`);
+      if (match) feed.scrollTop += match.getBoundingClientRect().top - oldTop;
+    }
+  }
+  async function load(view, direction = 'latest') {
+    if (view.loading) return;
+    view.loading = true;
+    const args = { p_room_id: view.room.id };
+    if (direction === 'earlier') args.p_before_id = view.messages[0]?.id;
+    if (direction === 'later') args.p_after_id = view.messages.at(-1)?.id;
+    try {
+      const batch = await request(direction === 'later' ? 'chat_messages_after' : 'chat_messages', args);
+      if (active !== view) return;
+      await addAttachments(request, view.room.id, batch);
+      if (active !== view) return;
+      if (!view.loaded && view.initialUnread) {
+        const mine = view.room.members.find((m) => m.id === user.id);
+        view.boundary = batch.find((m) => m.sender_id !== user.id && m.id > mine?.last_read_id)?.id;
+      }
+      addPage(view, batch, direction);
+      if (direction === 'latest') view.sent = false;
+      if (!view.newer) view.arrived = false;
+      view.loaded = true;
+      render(view, direction === 'latest');
+    } catch (error) {
+      if (!current() || view !== active) return;
+      if (error.code === '42501') {
+        closeRoom();
+        void refresh();
+      } else if (!view.loaded)
+        $('#ctMessages').innerHTML = '<p class="chat-state">다시 연결하고 있어.</p>';
+      notify('대화를 불러오지 못했어.');
+    } finally {
+      view.loading = false;
+    }
+  }
+
+  async function refresh(targetId) {
+    if (!current() || (!targetId && document.hidden)) return;
+    if (targetId) pendingRoomId = targetId;
+    syncing = true;
+    const version = ++revision;
+    try {
+      const next = await request('chat_list');
+      if (version !== revision) return;
+      incoming(next);
+      rooms = next;
+      root.dataset.ready = 'true';
+      const wasFirst = firstLoad;
+      firstLoad = false;
+      const desired =
+        pendingRoomId ||
+        (wasFirst && new URL(location.href).searchParams.get('room')) ||
+        active?.room.id;
+      pendingRoomId = '';
+      const room = rooms.find((r) => r.id === desired);
+      if (desired && !room) {
+        closeRoom();
+        notify('이 채팅방에 참여하고 있지 않아.');
+      } else if (
+        room &&
+        (room.id !== active?.room.id || room.history_version !== active?.room.history_version)
+      ) {
+        openRoom(room);
+      } else if (room) {
+        const previous = active.room;
+        active.room = room;
+        const changed = JSON.stringify(previous.members) !== JSON.stringify(room.members);
+        if (changed || previous.muted !== room.muted || previous.expiring_count !== room.expiring_count)
+          header(room);
+        if (discardExpired(active, room.as_of)) render(active, atBottom());
+        const behind = room.last_message?.id !== active.messages.at(-1)?.id;
+        if (!active.loaded || active.sent || (behind && !active.newer && atBottom())) {
+          void load(active);
+        } else if (behind) {
+          active.newer = true;
+          if (room.last_message?.id !== previous.last_message?.id) active.arrived = true;
+          updateJump(active);
+          $('[data-cmd=later]').hidden = false;
+        } else if (changed) render(active, atBottom());
+        else void markRead();
+      } else if (wasFirst && !mobile.matches) {
+        const readRoom = rooms.find((r) => !r.unread_count && r.last_message);
+        if (readRoom) openRoom(readRoom, true);
+      }
+      inbox();
+    } catch (error) {
+      if (!current() || version !== revision) return;
+      if (error.code === '42501') {
+        rooms = [];
+        closeRoom();
+      }
+      if (firstLoad || !rooms.length) {
+        $('#ctEmpty').hidden = false;
+        $('#ctEmpty').textContent = '채팅방에 연결할 수 없어. 잠시 후 다시 시도할게.';
+      } else notify('채팅에 다시 연결하고 있어.');
+    } finally {
+      if (revision === version) syncing = false;
+    }
+  }
+  function leave() {
+    if (!current()) return;
+    const id = active.room.id;
+    drafts.delete(id);
+    retries.delete(id);
+    rooms = rooms.filter((r) => r.id !== id);
+    closeRoom();
+    void refresh();
+  }
+  const sheet = initChatSheet(dialog, {
+    userId: user.id,
+    request,
+    refresh,
+    leave,
+    cleared(id, count) {
+      if (!current()) return;
+      if (active?.room.id === id) {
+        const { room } = active;
+        active = null;
+        // Discard text and previews immediately, even on a slow refresh.
+        room.last_message = null;
+        room.unread_count = 0;
+        openRoom(room);
+      }
+      notify(`내 대화에서 메시지 ${count.toLocaleString()}개를 비웠어.`);
+      window.dispatchEvent(new Event('mallin:chat-read'));
+      void refresh();
+    },
+    blocked() {
+      if (!current()) return;
+      rooms = [];
+      closeRoom();
+      void refresh();
+    },
+  });
+
+  async function send(event) {
+    event.preventDefault();
+    const view = active;
+    const body = input.value.trim();
+    const file = view?.file;
+    if (!view || (!body && !file) || pending.has(view.room.id)) return;
+    const id = view.room.id;
+    const prev = retries.get(id);
+    const key = prev?.body === body && prev.file === file ? prev.key : crypto.randomUUID();
+    const original = input.value;
+    const prepared = prev?.file === file && prev?.prepared ? prev.prepared : {};
+    if (file) uploads.set(id, { cancel: new AbortController(), label: '파일 준비 중', fraction: 0 });
+    pending.add(id);
+    panel.hidden = true;
+    compose();
+    try {
+      const args = { p_room_id: id, p_body: body, p_client_id: key };
+      if (file) {
+        const job = uploads.get(id);
+        await sendFile(request, args, file, {
+          userId: user.id,
+          signal: job.cancel.signal,
+          prepared,
+          onProgress(fraction, label) {
+            job.fraction = fraction;
+            job.label = label;
+            if (current() && active?.room.id === id)
+              mediaProgress($('.ct-upload span'), fraction, label);
+          },
+        });
+      } else await request('chat_send', args);
+      retries.delete(id);
+      if (drafts.get(id) === original) drafts.delete(id);
+      if (active?.room.id === id) {
+        if (input.value === original) input.value = '';
+        if (active.file === file) active.file = null;
+        active.sent = true;
+      }
+      void refresh();
+    } catch (error) {
+      if (!current()) return;
+      if (!file || active?.file === file) retries.set(id, { body, key, file, prepared });
+      if (error.name === 'AbortError') return notify('전송을 취소했어.');
+      if (file && (error.media || (!error.code && /[가-힣]/.test(error.message))))
+        return notify(error.message);
+      if (error.message?.includes('Chat emoticon unavailable'))
+        notify('구매한 이모티콘만 보낼 수 있어.');
+      else if (file && error.code === '22023') notify('파일의 형식과 이름, 크기를 확인해줘.');
+      else notify('전송하지 못했어. 다시 보내기를 눌러줘.');
+    } finally {
+      uploads.delete(id);
+      pending.delete(id);
+      if (current() && active?.room.id === id) compose();
+    }
+  }
+
+  async function picker() {
+    const bottom = atBottom();
+    panel.hidden = !panel.hidden;
+    if (panel.hidden) return;
+    input.blur();
+    const view = active;
+    await showChatEmoticons(panel, user.id);
+    if (current() && active === view && !panel.hidden && !active?.newer && bottom) jump();
+  }
+  let attachingTo;
+  fileInput.onchange = () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (!file || !active || attachingTo !== active.room.id || pending.has(active.room.id)) return;
+    const problem = fileError(file);
+    if (problem) return notify(problem);
+    const bottom = atBottom();
+    active.file = file;
+    compose();
+    if (bottom && !active.newer) jump();
+  };
+  async function download(btn) {
+    const view = active;
+    btn.disabled = true;
+    try {
+      const id = Number(btn.dataset.download);
+      const file = view.messages.find((m) => m.id === id)?.attachment;
+      if (!file) return;
+      if (file.storage === 'r2')
+        await openChatFile(view.room.id, id, file, dialog, () => active === view);
+      else await downloadFile(request, view.room.id, id, () => active === view);
+    } catch {
+      if (active === view) notify('파일을 받을 수 없어. 보관 기간과 연결 상태를 확인해줘.');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function toggleMute(btn) {
+    const view = active;
+    const muted = !view.room.muted;
+    btn.disabled = true;
+    try {
+      await request('chat_mute', { p_room_id: view.room.id, p_muted: muted });
+      if (view !== active) return;
+      view.room.muted = muted;
+      header(view.room);
+      inbox();
+      notify(muted ? '이 채팅방 알림을 껐어.' : '이 채팅방 알림을 켰어.');
+    } catch {
+      notify('알림을 변경하지 못했어.');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  root.addEventListener(
+    'click',
+    (event) => {
+      const button = event.target.closest('button');
+      if (!button || dialog.contains(button)) return;
+      const { cmd, room, filter: next, emoticonCode, packKey } = button.dataset;
+      if (cmd === 'incoming') return openRoom(rooms.find((r) => r.id === button.dataset.target));
+      if (room) return openRoom(rooms.find((r) => r.id === room));
+      if (next) {
+        filter = next;
+        root
+          .querySelectorAll('[data-filter]')
+          .forEach((el) => el.setAttribute('aria-pressed', String(el === button)));
+        inbox();
+        return;
+      }
+      if (cmd === 'new') return sheet.choose();
+      if (cmd === 'storage') return sheet.admin();
+      if (!active) return;
+      if (button.dataset.download) return void download(button);
+      if (cmd === 'expiry') return sheet.manage(active.room);
+      if (cmd === 'attach') {
+        panel.hidden = true;
+        attachingTo = active.room.id;
+        fileInput.click();
+        return;
+      }
+      if (cmd === 'cancel-upload') return uploads.get(active.room.id)?.cancel.abort();
+      if (cmd === 'detach') {
+        active.file = null;
+        retries.delete(active.room.id);
+        compose();
+        return;
+      }
+      if (emoticonCode) {
+        const token = `[emo:${emoticonCode}]`;
+        if (
+          input.value.length - input.selectionEnd + input.selectionStart + token.length >
+          input.maxLength
+        ) {
+          return notify('메시지는 2,000자까지 보낼 수 있어.');
+        }
+        panel.hidden = true;
+        insertEmoticonToken(input, emoticonCode);
+      } else if (packKey) switchEmoticonPickerPack(panel, packKey);
+      else if (cmd === 'back') closeRoom();
+      else if (cmd === 'earlier' || cmd === 'later') void load(active, cmd);
+      else if (cmd === 'mute') void toggleMute(button);
+      else if (cmd === 'info') sheet.info(active.room);
+      else if (cmd === 'jump') jump();
+      else if (cmd === 'smile') void picker();
+    },
+    { signal },
+  );
+  root.addEventListener(
+    'error',
+    (e) => {
+      if (e.target.matches?.('.ct-avatar img'))
+        e.target.replaceWith(e.target.parentNode.dataset.initial);
+    },
+    { capture: true, signal },
+  );
+  input.oninput = () => {
+    if (active) drafts.set(active.room.id, input.value);
+    compose();
+  };
+  input.onfocus = () => {
+    panel.hidden = true;
+  };
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      form.requestSubmit();
+    }
+  };
+  form.onsubmit = send;
+  form.querySelector('[type=submit]').onpointerdown = (e) => e.preventDefault();
+  query.oninput = inbox;
+  feed.onscroll = () => {
+    if (!active?.newer && atBottom()) {
+      $('[data-cmd=jump]').hidden = true;
+      void markRead();
+    }
+  };
+  function viewport() {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const bottom = atBottom();
+    root.style.setProperty('--ct-height', viewport.height + 'px');
+    root.style.setProperty('--ct-top', viewport.offsetTop + 'px');
+    if (active && !active.newer && bottom) jump();
+  }
+  mobile.addEventListener(
+    'change',
+    () => {
+      if (mobile.matches && active?.auto) closeRoom();
+    },
+    { signal },
+  );
+  const sync = () => void refresh();
+  window.visualViewport?.addEventListener('resize', viewport, { signal });
+  window.visualViewport?.addEventListener('scroll', viewport, { signal });
+  document.addEventListener('visibilitychange', sync, { signal });
+  window.addEventListener('focus', sync, { signal });
+  window.addEventListener('mallin:chat-notified', sync, { signal });
+  // Returning to the inbox through history should keep drafts and the list's scroll position.
+  const chatPath = location.pathname;
+  window.addEventListener(
+    'mallin:before-pjax-navigate',
+    (event) => {
+      const url = new URL(event.detail.to);
+      if (
+        url.pathname !== chatPath ||
+        url.origin !== location.origin ||
+        url.href !== location.href ||
+        url.searchParams.has('room') ||
+        event.detail.options?.softRefresh
+      )
+        return;
+      event.preventDefault();
+      if (active) closeRoom();
+      else $('.ct-list').scrollTop = 0;
+    },
+    { signal },
+  );
+  window.addEventListener('mallin:before-pjax-swap', stop, { once: true, signal });
+  window.addEventListener(
+    'pagehide',
+    (e) => {
+      stop();
+      if (e.persisted) window.addEventListener('pageshow', () => void initChat(), { once: true });
+    },
+    { once: true, signal },
+  );
+  const timer = setInterval(() => {
+    if (!syncing) sync();
+  }, 4500);
+  const {
+    data: { subscription },
+  } = supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_OUT' || (session?.user && session.user.id !== user.id))
+      queueMicrotask(resetSession);
+  });
+  viewport();
+  void refresh();
+  void request('chat_capacity_summary')
+    .then((data) => {
+      if (!data || !current()) return;
+      $('#ctAdmin').hidden = false;
+      if (new URL(location.href).searchParams.get('storage') === '1' && !dialog.open) sheet.admin(data);
+    })
+    .catch(() => {});
+}

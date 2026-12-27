@@ -16,3 +16,7 @@ verify_jwt = false
 [functions.mallinoi-site-push]
 # Only the scheduled worker secret can authorize a request.
 verify_jwt = false
+
+[functions.community-media]
+# Auth.getUser validates uploads and reads. Only the scheduled job has the cleanup secret.
+verify_jwt = false

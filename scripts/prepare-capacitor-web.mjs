@@ -16,6 +16,7 @@ const filesToCopy = [
   'post.html',
   'post-reaction-members.html',
   'saved-articles.html',
+  'chat.html',
   'posts-all.html',
   'mallin-plus.html',
   'profile.html',

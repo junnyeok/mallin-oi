@@ -85,6 +85,7 @@ function preloadPageModules(page) {
     'posts-all': ['./modules/posts-all.js'],
     store: ['./modules/store.js'],
     'store-item': ['./modules/store.js'],
+    chat: ['./modules/chat.js'],
     'community-members': ['./modules/community-members.js'],
   };
   for (const path of paths[page] || []) {
@@ -157,6 +158,11 @@ async function initPageModules({ homeStoreStarted = false, isNavigationCurrent =
       });
     case 'posts-all':
       return init('./modules/posts-all.js', 'initPostsAll');
+    case 'chat':
+      return init('./modules/chat.js', 'initChat', () => {
+        const app = document.getElementById('chatApp');
+        if (app) app.textContent = '채팅을 열지 못했어. 새로고침해줘.';
+      });
     case 'saved-articles':
       return init('./modules/saved-articles-page.js', 'initSavedArticlesPage');
     case 'community-members':
@@ -276,6 +282,7 @@ async function initWebsiteFeatures(layoutReady, authStore) {
   });
 
   void initFeature('./modules/notifications.js', 'initNotifications');
+  void initFeature('./modules/chat-badge.js', 'initChatBadge');
   void initFeature('./modules/site-stats.js', 'initSiteStats');
   // Keep audio and the two popups in order without holding up page content.
   await navigationReady;
