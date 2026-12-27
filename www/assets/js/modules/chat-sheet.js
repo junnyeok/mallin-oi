@@ -4,11 +4,10 @@ import { getBlockedMemberIds, setCommunityMemberBlocked, showCommunityReport } f
 import { escape, icon, control, search, memberRow } from './chat-view.js?v=20261227-08';
 
 export function initChatSheet(dialog, { userId, loadSelfProfile, request, refresh, leave, blocked }) {
-  function open(title, content, { back, choosePeople = false, inviting = false, focusHeading = choosePeople } = {}) {
+  function open(title, content, { back, choosePeople = false, focusHeading = choosePeople } = {}) {
     const heading = `<h2 id="ctSheetTitle"${focusHeading ? ' tabindex="-1" autofocus' : ''}>${title}</h2>`;
     dialog.removeAttribute('aria-describedby');
     dialog.classList.toggle('ct-choose-sheet', choosePeople);
-    dialog.classList.toggle('ct-invite-sheet', inviting);
     dialog.innerHTML = `<div class="ct-title">${back
       ? `<div class="ct-sheet-heading">${control('sheet-back', 'back', '뒤로')}${heading}</div>`
       : heading}
@@ -19,7 +18,7 @@ export function initChatSheet(dialog, { userId, loadSelfProfile, request, refres
     if (focusHeading) dialog.querySelector('#ctSheetTitle').focus({ preventScroll: true });
   }
   dialog.onclose = () => {
-    dialog.classList.remove('ct-choose-sheet', 'ct-invite-sheet');
+    dialog.classList.remove('ct-choose-sheet');
     dialog.replaceChildren();
   };
   dialog.addEventListener('click', (e) => {
@@ -56,7 +55,7 @@ export function initChatSheet(dialog, { userId, loadSelfProfile, request, refres
         <ul class="ct-people" aria-label="회원 목록"></ul>
       </div>
       <button class="ct-primary" disabled>${room ? '초대하기' : '채팅 시작'}</button>`,
-      { choosePeople: true, inviting: !!room },
+      { choosePeople: true },
     );
     const list = dialog.querySelector('ul');
     const chips = dialog.querySelector('.ct-chips');
@@ -64,20 +63,23 @@ export function initChatSheet(dialog, { userId, loadSelfProfile, request, refres
     const title = dialog.querySelector('.ct-subject');
     const confirm = dialog.querySelector('.ct-primary');
     const error = dialog.querySelector('[role=alert]');
-    if (room) {
-      input.closest('.ct-search').onmousedown = (event) => {
-        if (event.button !== 0 || document.activeElement === input) return;
-        // Avoid the native scroll-to-input before the keyboard is visible.
-        event.preventDefault();
-        input.focus({ preventScroll: true });
-      };
-      input.enterKeyHint = 'done';
-      input.onkeydown = (event) => {
-        if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
-        event.preventDefault();
-        input.blur();
-      };
-    }
+    input.closest('.ct-search').onmousedown = (event) => {
+      if (event.button !== 0 || document.activeElement === input) return;
+      // Avoid the native scroll-to-input before the keyboard is visible.
+      event.preventDefault();
+      input.focus({ preventScroll: true });
+    };
+    input.enterKeyHint = 'search';
+    input.onkeydown = (event) => {
+      if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      input.blur();
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+        void query();
+      }
+    };
     const selfProfile = room ? null : loadSelfProfile();
     const selectedOthers = () => [...selected.keys()].filter((id) => id !== userId);
     let people = [],
@@ -138,6 +140,7 @@ export function initChatSheet(dialog, { userId, loadSelfProfile, request, refres
       ++queryId;
       clearTimeout(timer);
       timer = setTimeout(() => {
+        timer = null;
         if (input.isConnected) void query();
       }, 200);
     };

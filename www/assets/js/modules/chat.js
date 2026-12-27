@@ -18,7 +18,7 @@ import { withAssetVersion } from './site-version.js';
 import { supabase } from './supabase-client.js';
 import { switchEmoticonPickerPack } from './emoticons.js';
 import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js?v=20261227-08';
-import { initChatSheet } from './chat-sheet.js?v=20261227-08';
+import { initChatSheet } from './chat-sheet.js?v=20261227-11';
 
 export async function initChat() {
   const root = document.getElementById('chatApp');
@@ -740,7 +740,7 @@ export async function initChat() {
     if (!visual || Math.abs(visual.scale - 1) > 0.01 || visual.height <= 0) return;
     const layoutHeight = window.innerHeight;
     const height = visual.height;
-    const inviteOpen = dialog.matches('.ct-invite-sheet[open]');
+    const choosingMembers = dialog.matches('.ct-choose-sheet[open]');
     const editing = root.contains(document.activeElement) &&
       document.activeElement.matches('input, textarea, [contenteditable="true"]');
     if (Math.abs(window.innerWidth - layoutWidth) > 40) {
@@ -751,7 +751,7 @@ export async function initChat() {
     // keyboard. Its visible top and height are independent measurements.
     keyboardVisible = (editing || keyboardVisible) && Math.max(layoutHeight, fullHeight) - height > 120;
     viewportTop = editing || keyboardVisible || viewportTop > 0 ? Math.max(0, visual.offsetTop) : 0;
-    if (!inviteOpen && !editing && !keyboardVisible && !viewportTop) {
+    if (!choosingMembers && !editing && !keyboardVisible && !viewportTop) {
       fullHeight = Math.max(layoutHeight, height);
     }
     const bottom = atBottom();
@@ -760,11 +760,11 @@ export async function initChat() {
     root.style.setProperty('--ct-keyboard-top', viewportTop + 'px');
     root.style.setProperty('--ct-viewport-bottom', (layoutHeight - height - viewportTop) + 'px');
     root.classList.toggle('is-keyboard-visible', keyboardVisible);
-    if (!inviteOpen && height !== viewportHeight && active && !active.newer && bottom) jump();
+    if (!choosingMembers && height !== viewportHeight && active && !active.newer && bottom) jump();
     viewportHeight = height;
   }
   function scheduleViewport() {
-    if (dialog.open && dialog.classList.contains('ct-invite-sheet')) {
+    if (dialog.open && dialog.classList.contains('ct-choose-sheet')) {
       if (viewportFrame) cancelAnimationFrame(viewportFrame);
       updateViewport();
       return;

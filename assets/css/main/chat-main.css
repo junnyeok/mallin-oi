@@ -445,7 +445,7 @@ body[data-page="chat"] > .page {
   .ct-contact { --size: 39px; gap: 8px; }
   .ct-tools { gap: 0; }
   .ct-bottom { padding: 10px 12px calc(10px + var(--site-bottom-nav-safe-area)); }
-  .chat.is-keyboard-visible:not(:has(.ct-invite-sheet[open])) .ct-bottom { padding-bottom: 10px; }
+  .chat.is-keyboard-visible:not(:has(.ct-choose-sheet[open])) .ct-bottom { padding-bottom: 10px; }
   .chat .ct-row { padding: 12px 18px; gap: 12px; }
   .ct-inbox-top { padding: 16px 18px 0; }
   .ct-sheet { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 24px 24px 0 0; padding: 14px 18px calc(16px + var(--site-bottom-nav-safe-area)); }
@@ -455,10 +455,10 @@ body[data-page="chat"] > .page {
   .ct-bubble { padding: 9px 13px; }
 }
 @media (max-height: 520px) {
-  .ct-sheet:not(.ct-invite-sheet) { max-height: 100dvh; padding-block: 6px; }
-  .ct-sheet:not(.ct-invite-sheet) :is(.ct-title, .ct-hint) { margin-block: 2px; }
-  .ct-sheet:not(.ct-invite-sheet) .ct-chips:not(:empty) { margin-block: 4px; }
-  .ct-sheet:not(.ct-invite-sheet) :is(.ct-primary, .ct-subject) { margin-top: 4px; height: 38px; }
+  .ct-sheet:not(.ct-choose-sheet) { max-height: 100dvh; padding-block: 6px; }
+  .ct-sheet:not(.ct-choose-sheet) :is(.ct-title, .ct-hint) { margin-block: 2px; }
+  .ct-sheet:not(.ct-choose-sheet) .ct-chips:not(:empty) { margin-block: 4px; }
+  .ct-sheet:not(.ct-choose-sheet) :is(.ct-primary, .ct-subject) { margin-top: 4px; height: 38px; }
 }
 
 .chat .ct-incoming {
@@ -486,27 +486,16 @@ body[data-page="chat"] > .page {
     margin-bottom: max(0px, 100dvh - var(--ct-height, 100dvh) - var(--ct-keyboard-top, 0px));
   }
   .ct-sheet.ct-choose-sheet[open] {
-    --ct-choose-viewport: var(--ct-height, 100dvh);
+    /* Keep both member pickers at their original size under the keyboard. */
     --ct-choose-screen: var(--ct-full-height, 100dvh);
-    --ct-choose-resting-gap: max(calc(var(--ct-choose-screen) - 600px), calc(var(--ct-choose-screen) * 0.16));
-    /* Keep the top in place until the member search needs more room. */
-    --ct-choose-gap: max(env(safe-area-inset-top, 0px), min(var(--ct-choose-resting-gap), calc(var(--ct-choose-viewport) - 252px)));
+    --ct-choose-gap: max(env(safe-area-inset-top, 0px), calc(var(--ct-choose-screen) - 600px), calc(var(--ct-choose-screen) * 0.16));
     position: fixed;
     inset: calc(var(--ct-keyboard-top, 0px) + var(--ct-choose-gap)) 0 auto;
     margin: 0;
-    height: calc(var(--ct-choose-viewport) - var(--ct-choose-gap));
+    height: calc(var(--ct-choose-screen) - var(--ct-choose-gap));
     max-height: none;
   }
-  .ct-sheet.ct-invite-sheet[open] {
-    /* The keyboard overlays the drawer without resizing its contents. */
-    --ct-choose-viewport: var(--ct-choose-screen);
-    --ct-choose-gap: max(env(safe-area-inset-top, 0px), var(--ct-choose-resting-gap));
-  }
-  .chat.is-chatting:has(.ct-invite-sheet[open]) { height: var(--ct-full-height, 100dvh); }
-  .chat.is-keyboard-visible .ct-choose-sheet:not(.ct-invite-sheet) { padding-block: 8px 12px; }
-  .chat.is-keyboard-visible .ct-choose-sheet:not(.ct-invite-sheet) .ct-title { margin-bottom: 4px; }
-  .chat.is-keyboard-visible .ct-choose-sheet:not(.ct-invite-sheet) .ct-hint { margin-block: 5px; }
-  .chat.is-keyboard-visible .ct-choose-sheet:not(.ct-invite-sheet) .ct-primary { margin-top: 6px; }
+  .chat.is-chatting:has(.ct-choose-sheet[open]) { height: var(--ct-full-height, 100dvh); }
 }
 
 .ct-storage { overflow-y: auto; }

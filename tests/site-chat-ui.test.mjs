@@ -350,6 +350,7 @@ test('new chat and invitations choose the correct room and participants', async 
     close() { this.open = false; },
   };
   const init = runInNewContext(withoutImports(await source('chat-sheet')) + '\ninitChatSheet', {
+    setTimeout, clearTimeout,
     search: () => '<input type="search">',
     control: () => '<button data-cmd="close">닫기</button>',
     memberRow: (person, self) => '<li>' + person.nickname + (self ? ' (나)' : '') + '</li>',
@@ -362,6 +363,7 @@ test('new chat and invitations choose the correct room and participants', async 
     refresh: async (id) => opened.push(id),
     async request(name, args) {
       if (name === 'chat_people') {
+        if (args.p_query === '토마') return [{ id: 'c', nickname: '토마토' }];
         assert.equal(args.p_query, '');
         return [peer, { id: 'c', nickname: '토마토' }];
       }
@@ -379,6 +381,24 @@ test('new chat and invitations choose the correct room and participants', async 
   assert.deepEqual(focused, [true]);
   assert.match(list.innerHTML, /새싹오이 \(나\).*오이소녀/);
   assert.equal(elements['.ct-primary'].textContent, '나와의 채팅 시작');
+  const nickname = elements.input;
+  assert.equal(nickname.enterKeyHint, 'search');
+  let blurs = 0;
+  nickname.blur = () => blurs++;
+  nickname.isConnected = true;
+  nickname.value = '토마';
+  nickname.oninput();
+  nickname.onkeydown({ key: 'Enter', isComposing: true, preventDefault: assert.fail });
+  assert.equal(blurs, 0);
+  nickname.onkeydown({ key: 'Enter', preventDefault() {} });
+  assert.equal(blurs, 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(nickname.value, '토마');
+  assert.equal(list.innerHTML, '<li>토마토</li>');
+  assert.match(elements['.ct-chips'].innerHTML, /새싹오이/);
+  assert.equal(dialog.open, true);
+  assert.equal(conversations.length, 0);
+  nickname.value = '';
   await elements['.ct-primary'].onclick();
   assert.equal(conversations[0].name, 'chat_create_self');
 
