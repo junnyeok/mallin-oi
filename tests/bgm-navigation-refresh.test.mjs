@@ -44,12 +44,21 @@ function refreshHarness({ latest = async () => 'current', page = 'profile-histor
       add: name => classes.add(name),
       remove: name => classes.delete(name),
     } },
+    querySelector: () => null,
     getElementById: () => indicator,
   };
   const context = vm.createContext({ window, document, URL, AbortController, Date, Event, console, fetchLatestSiteVersion: latest });
   vm.runInContext(refreshSource, context);
-  return { refresh: context.refreshCurrentPage, navigations, assignments, dispatchedEvents, attributes, textNode, classes, location };
+  return { refresh: context.refreshCurrentPage, canStartPull: context.canStartPull, navigations, assignments, dispatchedEvents, attributes, textNode, classes, location };
 }
+
+test('빈 채팅 대화 영역에서 당겨도 페이지 새로고침을 시작하지 않는다', () => {
+  const { canStartPull } = refreshHarness({ page: 'chat' });
+  const touches = [{ clientX: 10, clientY: 20 }];
+  const target = { closest: (selector) => selector.split(', ').includes('.ct-thread') };
+  assert.equal(canStartPull({ touches, target }), false);
+  assert.equal(canStartPull({ touches, target: { closest: () => null } }), true);
+});
 
 test('피클 팝업의 내역 링크가 팝업을 닫고 PJAX로 전파된다', () => {
   const handlers = {};

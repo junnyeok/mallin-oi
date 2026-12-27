@@ -186,6 +186,7 @@ function isTouchTargetExcluded(target) {
       '.notification-panel',
       '.bgm-panel',
       '.pickle-panel',
+      '.ct-thread',
       '.study-category-manager__modal',
       '.work-category-manager__modal',
       '.work-repeat__modal',

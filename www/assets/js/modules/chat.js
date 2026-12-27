@@ -1,4 +1,5 @@
 import { mediaProgress } from './community-media.js';
+import { bindChatComposer, CHAT_MESSAGE_LIMIT } from './chat-composer.js';
 import { showChatEmoticons } from './chat-emoticons.js';
 import {
   acceptedFiles,
@@ -11,7 +12,7 @@ import {
 import { addPage, discardExpired, formatBytes } from './chat-history.js';
 import { getCurrentUser, loginHref, saveRedirect } from './auth-store.js';
 import { supabase } from './supabase-client.js';
-import { insertEmoticonToken, switchEmoticonPickerPack } from './emoticons.js';
+import { switchEmoticonPickerPack } from './emoticons.js';
 import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js';
 import { initChatSheet } from './chat-sheet.js';
 
@@ -56,6 +57,16 @@ export async function initChat() {
     pendingRoomId = '';
   const current = () => root.isConnected && !signal.aborted;
   const atBottom = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 55;
+  const showLimit = () => notify('메시지는 2,000자까지 보낼 수 있어.');
+  const composer = bindChatComposer(input, {
+    signal,
+    onChange(text) {
+      if (active) drafts.set(active.room.id, text);
+      compose();
+    },
+    onSend: () => form.requestSubmit(),
+    onLimit: showLimit,
+  });
 
   function stop() {
     controller.abort();
@@ -178,24 +189,17 @@ export async function initChat() {
     $('.ct-contact').replaceChildren();
     panel.hidden = true;
     dialog.close();
-    input.value = '';
+    composer.setText('');
     updateURL(null);
     inbox();
   }
   function header(room) {
-    const banner = $('.ct-expiry');
-    banner.hidden = !room.expiring_count;
-    banner.textContent = room.expiring_count
-      ? `30일 안에 메시지 ${room.expiring_count.toLocaleString()}개 삭제 예정 · 대화 관리 ›`
-      : '';
     $('.ct-contact').innerHTML = contact(room, user.id);
     $('.ct-top .ct-tools').innerHTML =
       control('mute', room.muted ? 'muted' : 'bell', room.muted ? '알림 켜기' : '알림 끄기') +
       control('info', 'more', '채팅방 정보');
   }
   function compose() {
-    input.style.height = 'auto';
-    input.style.height = Math.min(128, input.scrollHeight) + 'px';
     const file = active?.file;
     const busy = !!active && pending.has(active.room.id);
     const job = uploads.get(active?.room.id);
@@ -207,7 +211,8 @@ export async function initChat() {
       ? `${file.name} · ${formatBytes(file.size)} · 전송 후 30일 보관`
       : '';
     $('[data-cmd=detach]').disabled = $('[data-cmd=attach]').disabled = busy;
-    form.querySelector('[type=submit]').disabled = !active || (!input.value.trim() && !file) || busy;
+    form.querySelector('[type=submit]').disabled =
+      !active || (!composer.getText().trim() && !file) || busy;
   }
   function openRoom(room, auto = false) {
     if (!room || (active?.room.id === room.id && active.room.history_version === room.history_version))
@@ -230,7 +235,7 @@ export async function initChat() {
       initialUnread: Number(room.unread_count),
     };
     header(room);
-    input.value = drafts.get(room.id) || '';
+    composer.setText(drafts.get(room.id) || '');
     compose();
     if (!auto) updateURL(room.id);
     inbox();
@@ -277,6 +282,40 @@ export async function initChat() {
     button.querySelector('span').textContent = view.arrived ? '새 메시지' : '최신으로';
   }
 
+  function paintReceipts(view) {
+    for (const receipt of feed.querySelectorAll('[data-receipt-for]')) {
+      const count = view.receipts?.[receipt.dataset.receiptFor] || 0;
+      const label = count ? String(count) : '';
+      if (receipt.textContent === label) continue;
+      receipt.textContent = label;
+      receipt.hidden = !count;
+      receipt.title = count ? `아직 읽지 않은 사람 ${count}명` : '';
+    }
+  }
+
+  async function syncReceipts(view) {
+    const ids = view.messages
+      .filter((message) => message.sender_id === user.id)
+      .map((message) => message.id);
+    if (!ids.length) return;
+    const receiptRequest = { key: ids.join(',') };
+    if (view.receiptRequest?.key === receiptRequest.key) return;
+    view.receiptRequest = receiptRequest;
+    try {
+      const counts = await request('chat_receipt_counts', {
+        p_room_id: view.room.id,
+        p_message_ids: ids,
+      });
+      if (active !== view || view.receiptRequest !== receiptRequest) return;
+      view.receipts = counts;
+      paintReceipts(view);
+    } catch {
+      // Keep the last confirmed counts while disconnected.
+    } finally {
+      if (view.receiptRequest === receiptRequest) view.receiptRequest = null;
+    }
+  }
+
   function render(view, bottom = false) {
     // Preserve a visible message's screen position when the opposite page is discarded.
     const edge = feed.getBoundingClientRect().top;
@@ -288,6 +327,7 @@ export async function initChat() {
     $('[data-cmd=later]').hidden = !view.newer;
     updateJump(view);
     $('#ctMessages').innerHTML = timeline(view.messages, view.room, user.id, view.boundary);
+    paintReceipts(view);
     if (bottom && !view.newer) jump();
     else if (anchor) {
       const match = feed.querySelector(`[data-mid="${anchor.dataset.mid}"]`);
@@ -314,6 +354,7 @@ export async function initChat() {
       if (!view.newer) view.arrived = false;
       view.loaded = true;
       render(view, direction === 'latest');
+      void syncReceipts(view);
     } catch (error) {
       if (!current() || view !== active) return;
       if (error.code === '42501') {
@@ -357,9 +398,17 @@ export async function initChat() {
       } else if (room) {
         const previous = active.room;
         active.room = room;
-        const changed = JSON.stringify(previous.members) !== JSON.stringify(room.members);
-        if (changed || previous.muted !== room.muted || previous.expiring_count !== room.expiring_count)
-          header(room);
+        const sameProfile = (member, index) => {
+          const peer = previous.members[index];
+          return (
+            member.id === peer.id &&
+            member.nickname === peer.nickname &&
+            member.profile_image_url === peer.profile_image_url
+          );
+        };
+        const changed =
+          room.members.length !== previous.members.length || !room.members.every(sameProfile);
+        if (changed || previous.muted !== room.muted) header(room);
         if (discardExpired(active, room.as_of)) render(active, atBottom());
         const behind = room.last_message?.id !== active.messages.at(-1)?.id;
         if (!active.loaded || active.sent || (behind && !active.newer && atBottom())) {
@@ -371,6 +420,7 @@ export async function initChat() {
           $('[data-cmd=later]').hidden = false;
         } else if (changed) render(active, atBottom());
         else void markRead();
+        if (active.loaded && !active.loading) void syncReceipts(active);
       } else if (wasFirst && !mobile.matches) {
         const readRoom = rooms.find((r) => !r.unread_count && r.last_message);
         if (readRoom) openRoom(readRoom, true);
@@ -404,20 +454,6 @@ export async function initChat() {
     request,
     refresh,
     leave,
-    cleared(id, count) {
-      if (!current()) return;
-      if (active?.room.id === id) {
-        const { room } = active;
-        active = null;
-        // Discard text and previews immediately, even on a slow refresh.
-        room.last_message = null;
-        room.unread_count = 0;
-        openRoom(room);
-      }
-      notify(`내 대화에서 메시지 ${count.toLocaleString()}개를 비웠어.`);
-      window.dispatchEvent(new Event('mallin:chat-read'));
-      void refresh();
-    },
     blocked() {
       if (!current()) return;
       rooms = [];
@@ -429,13 +465,14 @@ export async function initChat() {
   async function send(event) {
     event.preventDefault();
     const view = active;
-    const body = input.value.trim();
+    const original = composer.getText();
+    const body = original.trim();
     const file = view?.file;
     if (!view || (!body && !file) || pending.has(view.room.id)) return;
+    if (body.length > CHAT_MESSAGE_LIMIT) return showLimit();
     const id = view.room.id;
     const prev = retries.get(id);
     const key = prev?.body === body && prev.file === file ? prev.key : crypto.randomUUID();
-    const original = input.value;
     const prepared = prev?.file === file && prev?.prepared ? prev.prepared : {};
     if (file) uploads.set(id, { cancel: new AbortController(), label: '파일 준비 중', fraction: 0 });
     pending.add(id);
@@ -460,7 +497,7 @@ export async function initChat() {
       retries.delete(id);
       if (drafts.get(id) === original) drafts.delete(id);
       if (active?.room.id === id) {
-        if (input.value === original) input.value = '';
+        if (composer.getText() === original) composer.setText('');
         if (active.file === file) active.file = null;
         active.sent = true;
       }
@@ -558,7 +595,6 @@ export async function initChat() {
       if (cmd === 'storage') return sheet.admin();
       if (!active) return;
       if (button.dataset.download) return void download(button);
-      if (cmd === 'expiry') return sheet.manage(active.room);
       if (cmd === 'attach') {
         panel.hidden = true;
         attachingTo = active.room.id;
@@ -572,16 +608,8 @@ export async function initChat() {
         compose();
         return;
       }
-      if (emoticonCode) {
-        const token = `[emo:${emoticonCode}]`;
-        if (
-          input.value.length - input.selectionEnd + input.selectionStart + token.length >
-          input.maxLength
-        ) {
-          return notify('메시지는 2,000자까지 보낼 수 있어.');
-        }
-        panel.hidden = true;
-        insertEmoticonToken(input, emoticonCode);
+      if (emoticonCode && panel.contains(button)) {
+        if (composer.insertEmoticon(emoticonCode)) panel.hidden = true;
       } else if (packKey) switchEmoticonPickerPack(panel, packKey);
       else if (cmd === 'back') closeRoom();
       else if (cmd === 'earlier' || cmd === 'later') void load(active, cmd);
@@ -600,18 +628,8 @@ export async function initChat() {
     },
     { capture: true, signal },
   );
-  input.oninput = () => {
-    if (active) drafts.set(active.room.id, input.value);
-    compose();
-  };
   input.onfocus = () => {
     panel.hidden = true;
-  };
-  input.onkeydown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
-      e.preventDefault();
-      form.requestSubmit();
-    }
   };
   form.onsubmit = send;
   form.querySelector('[type=submit]').onpointerdown = (e) => e.preventDefault();
@@ -622,13 +640,25 @@ export async function initChat() {
       void markRead();
     }
   };
+  let viewportHeight;
   function viewport() {
     const viewport = window.visualViewport;
-    if (!viewport) return;
+    if (!viewport || viewport.scale !== 1) return;
+    const layoutHeight = window.innerHeight;
+    const height = Math.min(layoutHeight, viewport.height);
+    const coveredHeight = layoutHeight - height;
+    const editing = root.contains(document.activeElement) &&
+      document.activeElement.matches('input, textarea, [contenteditable="true"]');
+    // WebKit can pan to reveal a focused field above the keyboard. Ignore
+    // viewport offsets from ordinary scrolling and overscroll.
+    const top = editing && coveredHeight > 120
+      ? Math.max(0, Math.min(coveredHeight, viewport.offsetTop))
+      : 0;
     const bottom = atBottom();
-    root.style.setProperty('--ct-height', viewport.height + 'px');
-    root.style.setProperty('--ct-top', viewport.offsetTop + 'px');
-    if (active && !active.newer && bottom) jump();
+    root.style.setProperty('--ct-height', height + 'px');
+    root.style.setProperty('--ct-keyboard-top', top + 'px');
+    if (height !== viewportHeight && active && !active.newer && bottom) jump();
+    viewportHeight = height;
   }
   mobile.addEventListener(
     'change',

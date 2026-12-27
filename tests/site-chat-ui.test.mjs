@@ -7,6 +7,26 @@ const source = (path) =>
   readFile(new URL('../assets/js/modules/' + path + '.js', import.meta.url), 'utf8');
 const withoutImports = (text) => text.replace(/^import .*;$/gm, '').replace(/^export /gm, '');
 
+test('composer serializes stickers and line breaks without sending browser caret placeholders', async () => {
+  const script = (await source('chat-composer')).replace(/^import [^;]+;/gm, '');
+  const read = runInNewContext(withoutImports(script) + '\nreadContent', {
+    Node: { TEXT_NODE: 3 },
+    stripEmoticonCaretMarkers: (text) => text.replaceAll('\uFEFF', ''),
+  });
+  const text = (data) => ({ nodeType: 3, data });
+  const group = (nodeName, ...childNodes) => {
+    childNodes.forEach((child, index) => { child.previousSibling = childNodes[index - 1]; });
+    return { nodeName, childNodes, lastChild: childNodes.at(-1) };
+  };
+  const image = { nodeName: 'IMG', dataset: { emoticonCode: 'cheer-1' } };
+  assert.equal(read(group('DIV', group('BR'), text(''), text('\uFEFF'))), '');
+  assert.equal(
+    read(group('DIV', text('안녕 '), image, text('\uFEFF'), group('BR'), text('오이'))),
+    '안녕 [emo:cheer-1]\n오이',
+  );
+  assert.equal(read(group('DIV', text('첫 줄'), group('DIV', text('다음 줄')))), '첫 줄\n다음 줄');
+});
+
 test('chat badge ignores a late response after sign-out or a more recent read', async () => {
   const window = new EventTarget();
   const document = new EventTarget();
@@ -203,45 +223,33 @@ test('chat file picker rejects empty, oversize and unsupported files; metadata n
   assert.equal(messages[2].attachment.name, '오늘.txt');
 });
 
-test('chat text export uses the selected snapshot, orders pages and aborts on lost access or a changed history', async () => {
-  const saved = [];
-  const exportChat = runInNewContext(
-    withoutImports(await source('chat-files')) + '\nsave=(blob)=>saved.push(blob);exportChat',
-    { saved, Blob, seoulTime: (t) => t },
-  );
-  const room = { id: 'r', members: [{ id: 'a', nickname: '새싹오이' }], history_version: 'v1' };
-  const data = { through_id: 160, message_count: 80 };
-  const rows = Array.from({ length: 81 }, (_, i) => ({
-    id: 2 * i + 2,
-    body: 'test' + i,
-    created_at: i,
-    sender_id: 'a',
-    has_attachment: i === 79,
-  }));
-  let rooms = [room];
-  const request = async (name, args) => {
-    if (name === 'chat_messages') return rows.filter((m) => m.id < args.p_before_id).slice(-50);
-    if (name === 'chat_attachments') return [];
-    assert.equal(name, 'chat_list');
-    return rooms;
+test('chat room info leaves retention to the service and keeps participant controls', async () => {
+  const close = {};
+  const dialog = {
+    querySelector: (selector) => (selector === '[data-cmd="close"]' ? close : null),
+    querySelectorAll: () => [],
+    addEventListener() {},
+    showModal() { this.open = true; },
   };
-  await exportChat(request, room, data, () => true);
-  const lines = (await saved[0].text()).trim().split('\r\n').slice(2);
-  assert.equal(lines.length, 80);
-  assert.equal(lines[0], '[0] 새싹오이  test0');
-  assert.equal(lines.at(-1), '[79] 새싹오이  test79 [첨부파일 만료]');
-  rooms = [];
-  await assert.rejects(
-    exportChat(request, room, data, () => true),
-    /Chat changed/,
-  );
-  rooms = [{ ...room, history_version: 'v2' }];
-  await assert.rejects(
-    exportChat(request, room, data, () => true),
-    /Chat changed/,
-  );
-  await exportChat(request, room, data, () => false);
-  assert.equal(saved.length, 1);
+  const init = runInNewContext(withoutImports(await source('chat-sheet')) + '\ninitChatSheet', {
+    icon: () => '',
+    control: () => '<button data-cmd="close">닫기</button>',
+    memberRow: (member) => '<li>' + member.nickname + '</li>',
+  });
+  const sheet = init(dialog, {
+    userId: 'a',
+    request: () => assert.fail('Room info does not request storage or history operations'),
+  });
+  sheet.info({ kind: 'group', members: [{ id: 'a', nickname: '새싹오이' }, { id: 'b', nickname: '오이소녀' }] });
+  assert.match(dialog.innerHTML, /오이소녀/);
+  assert.match(dialog.innerHTML, /참여자 초대/);
+  assert.match(dialog.innerHTML, /채팅방 나가기/);
+  assert.doesNotMatch(dialog.innerHTML, /대화 관리|내보내기|비우기/);
+  assert.equal(sheet.manage, undefined);
+  assert.equal(typeof sheet.admin, 'function');
+
+  const shell = runInNewContext(withoutImports(await source('chat-view')) + '\nshell');
+  assert.doesNotMatch(shell(), /ct-expiry|data-cmd="expiry"/);
 });
 
 test('chat retries the message without uploading an already prepared video twice', async () => {

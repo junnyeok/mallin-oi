@@ -403,6 +403,16 @@ export function createInlineEmoticonNode(emoticon) {
   return img;
 }
 
+export function createInlineEmoticonByCode(code) {
+  const item = EMOTICON_MAP.get(code.toLowerCase());
+  if (!item) return null;
+  return createInlineEmoticonNode({
+    image_path: item.imagePath,
+    emoticon_label: item.label,
+    emoticon_code: item.code,
+  });
+}
+
 export function insertEmoticonToken(textarea, emoticonCode = '') {
   if (!textarea) return;
 

@@ -89,6 +89,45 @@ test('only authenticated admins see aggregates, with no access to private rooms 
   await assert.rejects(summary(admin), denied);
 });
 
+test('automatic policy replaces member history management while preserving admin usage totals', async (t) => {
+  const { db, as, summary } = await setup(t);
+  const [{ room }] = await as(alice, 'select public.chat_create($1) as room', [[bob]]);
+  const [{ expired }] = await as(alice, 'select public.chat_send($1,$2,$3) as expired', [
+    room, '만료될 메시지', randomUUID(),
+  ]);
+  const [{ kept }] = await as(alice, 'select public.chat_send_attachment($1,$2,$3,$4,$5,$6) as kept', [
+    room, '남을 메시지', randomUUID(), 'memo.txt', 'text/plain', 'aGk=',
+  ]);
+  await db.query(
+    "update private.chat_messages set created_at = now() - interval '2 years' where id=$1",
+    [expired],
+  );
+  await db.query(
+    "update private.chat_attachments set expires_at = now() - interval '1 second' where message_id=$1",
+    [kept],
+  );
+  assert.equal((await as(bob, 'select public.chat_storage($1) as summary', [room]))[0].summary.message_count, 1);
+  await db.exec(await readFile(
+    new URL('../supabase/migrations/20261227070000_site_chat_policy_only.sql', import.meta.url),
+    'utf8',
+  ));
+
+  for (const user of [alice, bob, admin]) {
+    await assert.rejects(as(user, 'select public.chat_storage($1)', [room]), denied);
+    await assert.rejects(as(user, 'select public.chat_clear($1,$2,0)', [room, kept]), denied);
+    await assert.rejects(as(user, 'select private.chat_maintenance()'), denied);
+  }
+  const [{ result }] = (await db.query('select private.chat_maintenance() as result')).rows;
+  assert.equal(result.messages, 1);
+  assert.equal(result.attachments, 1);
+  assert.deepEqual((await db.query('select id, has_attachment from private.chat_messages')).rows, [
+    { id: kept, has_attachment: true },
+  ]);
+  assert.deepEqual((await db.query('select * from private.chat_attachments')).rows, []);
+  assert.equal(await summary(bob), null);
+  assert.equal((await summary(admin)).months[0].chat_bytes, result.metrics.chat_bytes);
+});
+
 test('70/85/95 percent alerts are per admin, once per crossing, and rearm after recovery', async (t) => {
   const { db, as, sample } = await setup(t);
   const alerts = (user) =>

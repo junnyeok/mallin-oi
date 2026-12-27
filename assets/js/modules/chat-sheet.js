@@ -1,9 +1,8 @@
-import { exportChat } from './chat-files.js';
 import { formatBytes, seoulTime } from './chat-history.js';
 import { mountCommunityActions } from './community-safety.js';
-import { escape, icon, control, search, memberRow, roomName } from './chat-view.js';
+import { escape, icon, control, search, memberRow } from './chat-view.js';
 
-export function initChatSheet(dialog, { userId, request, refresh, leave, blocked, cleared }) {
+export function initChatSheet(dialog, { userId, request, refresh, leave, blocked }) {
   function open(title, content) {
     dialog.innerHTML = `<div class="ct-title"><h2 id="ctSheetTitle">${title}</h2>
       ${control('close', 'close', '닫기')}</div>${content}<p role="alert"></p>`;
@@ -165,106 +164,16 @@ export function initChatSheet(dialog, { userId, request, refresh, leave, blocked
     }
   }
 
-  async function manage(room) {
-    open('대화 관리', `<div class="ct-storage"><p class="ct-hint">용량을 확인하고 있어.</p></div>`);
-    const box = dialog.querySelector('.ct-storage');
-    const error = dialog.querySelector('[role=alert]');
-    try {
-      const data = await request('chat_storage', { p_room_id: room.id });
-      if (!box.isConnected || !dialog.open) return;
-      const count = Number(data.message_count);
-      const old = Number(data.older_90_count);
-      const name = escape(roomName(room, userId));
-      const files = Number(data.attachment_bytes);
-      const rows = data.monthly
-        .map(
-          (m) =>
-            `<tr><td>${escape(m.month)}</td><td>${m.message_count.toLocaleString()}개</td><td>${formatBytes(m.body_bytes)}</td><td>${formatBytes(m.attachment_bytes)}</td></tr>`,
-        )
-        .join('');
-      box.innerHTML = `<h3>${name}</h3>
-        <strong>${count.toLocaleString()}개 · ${formatBytes(Number(data.body_bytes) + files)}</strong>
-        <div class="ct-hint">메시지와 이모티콘은 1년, 첨부파일은 30일간 보관해. 기간이 지나면 바로 볼 수 없게 돼. 메시지는 매일 새벽 4시(한국 시간)에, 첨부파일은 15분마다 자동으로 정리해.</div>
-        ${data.expiring_count ? `<div class="ct-deadline">30일 안에 메시지 ${data.expiring_count.toLocaleString()}개가 삭제돼.<br>첫 삭제 예정일 · ${seoulTime(data.next_expiry_at)}</div>` : ''}
-        <p>메시지 본문 <b>${formatBytes(data.body_bytes)}</b></p>
-        <p>첨부파일 ${data.attachment_count.toLocaleString()}개 <b>${formatBytes(files)}</b></p>
-        ${files ? `<p>첫 파일 만료 <b>${seoulTime(data.earliest_attachment_expiry)}</b></p>` : ''}
-        ${
-          rows
-            ? `<details><summary>월별 대화 용량</summary>
-        <table><thead><tr><th>월</th><th>메시지</th><th>본문</th><th>첨부</th></tr></thead><tbody>${rows}</tbody></table></details>`
-            : ''
-        }
-        <button class="ct-export" ${count ? '' : 'disabled'}>대화 내보내기 (.txt)</button>
-        <div class="ct-hint">내가 볼 수 있는 대화만 저장해. 이모티콘은 코드로 표시돼. 첨부파일은 대화에서 따로 받아줘.</div>
-        <p>90일 지난 메시지 <b>${old.toLocaleString()}개 · ${formatBytes(data.older_90_bytes)}</b></p>
-        <button data-days="90" ${old ? '' : 'disabled'}>90일 지난 메시지 비우기</button>
-        <button data-days="0" ${count ? '' : 'disabled'}>전체 메시지 비우기</button>
-        <div class="ct-hint">내 계정에서만 사라지고 상대방의 대화는 그대로 남아. 비운 메시지는 복구할 수 없어.</div>
-        <button class="ct-return">채팅방 정보로 돌아가기</button>`;
-      box.querySelector('.ct-return').onclick = () => info(room);
-      const download = box.querySelector('.ct-export');
-      download.onclick = async () => {
-        error.textContent = '';
-        download.disabled = true;
-        download.textContent = '대화를 모으고 있어…';
-        try {
-          await exportChat(request, room, data, () => download.isConnected && dialog.open);
-        } catch {
-          if (download.isConnected)
-            error.textContent = '대화를 저장하지 못했어. 대화 관리를 다시 열어줘.';
-        } finally {
-          download.disabled = false;
-          download.textContent = '대화 내보내기 (.txt)';
-        }
-      };
-      for (const button of box.querySelectorAll('[data-days]')) {
-        button.onclick = () => {
-          const days = Number(button.dataset.days);
-          const description = days ? '90일 지난 메시지' : '전체 메시지';
-          const amount = (days ? old : count).toLocaleString();
-          box.innerHTML = `<h3>${name}</h3>
-            <strong>${description} ${amount}개를 비울까?</strong>
-            <div class="ct-hint">내 모든 기기에서 이 대화 기록을 다시 볼 수 없어. 다른 참여자의 기록과 지금부터 도착하는 새 메시지는 남아.</div>
-            <div class="ct-confirm"><button class="ct-cancel">취소</button><button class="ct-erase">내 대화 비우기</button></div>`;
-          const cancel = box.querySelector('.ct-cancel');
-          const erase = box.querySelector('.ct-erase');
-          cancel.focus();
-          cancel.onclick = () => manage(room);
-          erase.onclick = async () => {
-            erase.disabled = cancel.disabled = true;
-            try {
-              const removed = await request('chat_clear', {
-                p_room_id: room.id,
-                p_through_id: days ? data.older_90_through_id : data.through_id,
-                p_days: days,
-              });
-              if (box.isConnected) dialog.close();
-              cleared(room.id, Number(removed));
-            } catch {
-              error.textContent = '정리하지 못했어. 대화 관리에서 다시 확인해줘.';
-              cancel.disabled = false;
-            }
-          };
-        };
-      }
-    } catch {
-      if (box.isConnected) box.textContent = '대화 용량을 확인할 수 없어. 잠시 후 다시 시도해줘.';
-    }
-  }
-
   function info(room) {
     const isGroup = room.kind === 'group';
     open(
       '채팅방 정보',
       `<p class="ct-hint">${isGroup ? '참여자 ' + room.members.length + '명' : '두 사람만 볼 수 있는 1:1 대화야.'}</p>
       ${isGroup && room.members.length < 30 ? `<button class="ct-add">${icon('invite')} 참여자 초대</button>` : ''}
-      <button class="ct-manage">대화 관리 <span>보관 기간 · 내보내기 · 비우기</span></button>
       <ul class="ct-people">${room.members.map((p) => memberRow(p, p.id === userId)).join('')}</ul>
       <p class="ct-hint">회원을 차단하면 서로의 메시지가 보이지 않아.</p>
       ${isGroup ? '<button class="ct-leave">채팅방 나가기</button>' : ''}`,
     );
-    dialog.querySelector('.ct-manage').onclick = () => manage(room);
     dialog.querySelector('.ct-add')?.addEventListener('click', () => choose(room));
     dialog.querySelector('.ct-leave')?.addEventListener('click', async (e) => {
       if (!confirm('채팅방을 나갈까? 다시 초대돼도 이전 대화는 볼 수 없어.')) return;
@@ -292,5 +201,5 @@ export function initChatSheet(dialog, { userId, request, refresh, leave, blocked
         });
     }
   }
-  return { choose, info, manage, admin };
+  return { choose, info, admin };
 }

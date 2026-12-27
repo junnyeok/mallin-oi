@@ -8,6 +8,13 @@ const readSql = (name) => readFile(new URL('../../' + name, import.meta.url), 'u
 // Keys, SQL identifiers, order and casts come only from this fixed list.
 const methods = new Map([
   ['chat_list', []],
+  [
+    'chat_receipt_counts',
+    [
+      ['p_room_id', 'uuid'],
+      ['p_message_ids', 'bigint[]'],
+    ],
+  ],
   ['chat_capacity_summary', []],
   ['chat_emoticons', []],
   [
@@ -77,15 +84,6 @@ const methods = new Map([
     [
       ['p_room_id', 'uuid'],
       ['p_after_id', 'bigint'],
-    ],
-  ],
-  ['chat_storage', [['p_room_id', 'uuid']]],
-  [
-    'chat_clear',
-    [
-      ['p_room_id', 'uuid'],
-      ['p_through_id', 'bigint'],
-      ['p_days', 'integer'],
     ],
   ],
   ['chat_unread', []],
@@ -299,6 +297,8 @@ export async function startChat() {
     '020000_site_chat_retention',
     '030000_site_chat_metrics',
     '040000_site_chat_media',
+    '060000_site_chat_read_receipts',
+    '070000_site_chat_policy_only',
   ]) {
     await db.exec(await readSql('supabase/migrations/20261227' + name + '.sql'));
   }

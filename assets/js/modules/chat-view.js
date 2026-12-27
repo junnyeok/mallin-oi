@@ -138,7 +138,6 @@ export function shell() {
       <div class="ct-tools"></div>
     </div>
     <button class="ct-incoming" data-cmd="incoming" hidden>새 메시지가 도착했어 <b>보기</b></button>
-    <button class="ct-expiry" data-cmd="expiry" hidden></button>
     <div class="ct-feed" tabindex="0" aria-label="메시지 목록">
       <button type="button" class="ct-earlier" data-cmd="earlier" hidden>이전 메시지 보기</button>
       <div id="ctMessages" role="log" aria-live="polite"></div>
@@ -153,7 +152,7 @@ export function shell() {
         <input type="file" id="ctFile" hidden>
         ${control('attach', 'clip', '파일 첨부 (영상 10분·사진 20MB·파일 50MB)')}
         ${control('smile', 'smile', '이모티콘')}
-        <textarea id="ctInput" aria-label="메시지" rows="1" maxlength="2000" placeholder="메시지 입력" enterkeyhint="send"></textarea>
+        <div id="ctInput" class="ct-input" contenteditable="true" role="textbox" aria-label="메시지" aria-multiline="true" aria-placeholder="메시지 입력" enterkeyhint="send" data-empty></div>
         <button type="submit" aria-label="보내기" disabled>${icon('send')}</button>
       </form>
     </div>
@@ -204,8 +203,6 @@ function messageBody(message) {
 export function timeline(messages, room, userId, boundary) {
   if (!messages.length) return '<p class="chat-state">아직 메시지가 없어. 먼저 인사를 건네봐!</p>';
   const members = new Map(room.members.map((person) => [person.id, person]));
-  const recipients = others(room, userId);
-  const lastMine = messages.filter((m) => m.sender_id === userId).at(-1);
   return messages
     .map((message, i) => {
       const prev = messages[i - 1],
@@ -218,11 +215,6 @@ export function timeline(messages, room, userId, boundary) {
       const start = message.id === boundary;
       const joined = sameRun(prev, message) && !start;
       const end = !sameRun(message, next) || next?.id === boundary;
-      const read =
-        own &&
-        message === lastMine &&
-        recipients.length &&
-        recipients.every((p) => Number(p.last_read_id) >= Number(message.id));
       return `${newDay ? `<div class="ct-date">${date}</div>` : ''}
       ${start ? '<div class="ct-boundary">여기부터 안 읽은 메시지</div>' : ''}
       <div data-mid="${escape(message.id)}" class="ct-line${own ? ' is-mine' : ''}${joined ? ' is-joined' : ''}">
@@ -231,7 +223,10 @@ export function timeline(messages, room, userId, boundary) {
           ${!own && !joined && room.kind === 'group' ? `<strong>${sender ? escape(nickname(sender)) : '이전 참여자'}</strong>` : ''}
           <div class="ct-bubble${sticker ? ' is-sticker' : ''}">${messageBody(message)}</div>
         </div>
-        ${end ? `<time>${read ? '<span>읽음</span>' : ''}${clock.format(new Date(message.created_at))}</time>` : ''}
+        ${own || end ? `<div class="ct-message-meta">
+          ${own ? `<span class="ct-receipt" data-receipt-for="${escape(message.id)}" hidden></span>` : ''}
+          ${end ? `<time>${clock.format(new Date(message.created_at))}</time>` : ''}
+        </div>` : ''}
       </div>`;
     })
     .join('');
