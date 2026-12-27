@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { disconnectNativePush, initNativePush, nativePushIsRelevant, prepareAndroidPush } from '../assets/js/modules/native-push.js';
 
 const code = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
@@ -9,6 +11,31 @@ const bindingKey = 'mallin:native-push-binding:v1';
 const pairKey = 'mallin:android-push-pair:v1';
 const session = { user: { id: 'test-account' } };
 const settle = () => new Promise(resolve => setTimeout(resolve, 15));
+
+test('the legacy notification page forwards only exact chat targets', async () => {
+  const pages = await Promise.all(['../notifications.html', '../www/notifications.html']
+    .map(file => readFile(new URL(file, import.meta.url), 'utf8')));
+  for (const html of pages) {
+    const script = html.match(/<script id="chat-notification-route">([\s\S]*?)<\/script>/)?.[1];
+    assert.ok(script);
+    const redirected = (search, hash = '') => {
+      const calls = [];
+      runInNewContext(script, { location: { search, hash, replace: path => calls.push(path) } });
+      return calls;
+    };
+    const route = '?chatRoom=' + code;
+    const chat = './chat.html?room=' + code;
+    assert.deepEqual(redirected(route), [chat]);
+    const rawPair = 'mallinoi-push=' + proof + '&installation=' + installationId;
+    for (const fragment of [rawPair, encodeURIComponent(rawPair)]) {
+      assert.deepEqual(redirected(route, '#' + fragment), [chat + '#' + fragment]);
+    }
+    assert.deepEqual(redirected(route, '#access_token=unexpected'), [chat]);
+    for (const invalid of ['', '?page=2', '?chatRoom=invalid', route + '&next=//example.invalid', route + '&chatRoom=' + code]) {
+      assert.deepEqual(redirected(invalid), []);
+    }
+  }
+});
 
 function storage() {
   const values = new Map();

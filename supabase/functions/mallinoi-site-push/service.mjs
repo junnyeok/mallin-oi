@@ -3,6 +3,8 @@ const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const UTF8 = new TextEncoder();
 const OUTCOMES = new Set(['sent', 'retry', 'invalid', 'drop']);
 const SAFE_PATH = /^\/(?:post\.html\?id=[1-9]\d{0,18}(?:&comment=[1-9]\d{0,18})?|(?:suggestion|qna)\.html\?thread=[1-9]\d{0,18}|store-item\.html\?id=(?:[A-Za-z0-9_-]{1,100}|bgm-cucumbergirl%26grilledegg-01)|(?:store|notifications)\.html)$/;
+// Installed apps accept the notifications page and preserve its query string.
+const CHAT_PATH = /^\/notifications\.html\?chatRoom=[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const GROUP_ID = /^[a-zA-Z0-9_-]{1,64}$/;
 const TTL_SECONDS = 300;
 
@@ -46,7 +48,8 @@ function dataFor(row) {
   return {
     title: typeof row.title === 'string' ? row.title.trim().slice(0, 85) : '',
     body: typeof row.body === 'string' ? row.body.trim().slice(0, 240) : '',
-    path: typeof row.path === 'string' && SAFE_PATH.test(row.path) ? row.path : '/notifications.html',
+    path: typeof row.path === 'string' && (SAFE_PATH.test(row.path) || CHAT_PATH.test(row.path))
+      ? row.path : '/notifications.html',
     group_id: typeof row.group_id === 'string' && GROUP_ID.test(row.group_id) ? row.group_id : String(row.delivery_id || ''),
   };
 }

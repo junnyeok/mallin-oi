@@ -1,6 +1,6 @@
-import { legacyFile, downloadFile } from './chat-files.js?v=20261227-06';
+import { legacyFile, downloadFile } from './chat-files.js?v=20261227-07';
 import { readMedia } from './community-media.js';
-import { icon } from './chat-view.js?v=20261227-06';
+import { icon } from './chat-view.js?v=20261227-07';
 import { seoulTime } from './chat-history.js';
 
 const video = (file) => file.type.startsWith('video/');

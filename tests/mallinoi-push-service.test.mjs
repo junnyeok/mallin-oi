@@ -71,7 +71,7 @@ test('FCM sends data-only so Android can suppress it while visible, and reuses O
   assert.equal(message.android.ttl, '300s');
 });
 
-test('both providers keep product routes and fall back for invalid links', async () => {
+test('both providers keep product and chat routes and fall back for invalid links', async () => {
   const payloads = [];
   const send = createPushSender({ env: key => config[key], now, fetch: async (url, options) => {
     if (url === 'https://oauth2.googleapis.com/token') {
@@ -81,21 +81,27 @@ test('both providers keep product routes and fall back for invalid links', async
     payloads.push(payload.message?.data || payload);
     return Response.json({ name: 'fake/response' });
   } });
-  const productPaths = [
+  const validPaths = [
     '/store-item.html?id=bgm-eggplant-01',
     '/store-item.html?id=bgm-cucumbergirl%26grilledegg-01',
     '/store.html',
+    '/notifications.html',
+    '/notifications.html?chatRoom=' + id,
   ];
   const invalidPaths = [
     '//mallin-oi.com/store-item.html?id=bgm-eggplant-01',
     '/store-item.html?id=bgm-eggplant-01&next=https://example.invalid',
     '/store-item.html?id=bgm-eggplant-01%2Ffoo',
     ['/store.html'],
+    '/chat.html?room=' + id,
+    '/notifications.html?chatRoom=not-a-room',
+    '/notifications.html?chatRoom=' + id + '&next=//example.invalid',
+    '/notifications.html?chatRoom=' + id + '&chatRoom=' + id,
   ];
   for (const platform of ['ios', 'android']) {
     const token = platform === 'ios' ? defaultRow.token : 'mock-registration-token:one';
     for (const [path, expected] of [
-      ...productPaths.map(path => [path, path]),
+      ...validPaths.map(path => [path, path]),
       ...invalidPaths.map(path => [path, '/notifications.html']),
     ]) {
       assert.equal(await send({ ...defaultRow, platform, token, path }), 'sent');

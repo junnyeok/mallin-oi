@@ -14,9 +14,9 @@ const { renderTextWithEmoticons } = await import(
 
 const DEFAULT_NOTIFICATION_LIMIT = 10;
 const NOTIFICATION_READ_TIMEOUT_MS = 12_000;
+const CHAT_NOTIFICATION_TYPE = 'chat_message';
 
 const NOTIFICATION_TYPE_META = Object.freeze({
-  chat_message: { icon: 'chat', label: '채팅' },
   post_reaction_like: { icon: 'like', label: '좋아요' },
   post_reaction_dislike: { icon: 'idea', label: '참신해요' },
   post_comment: { icon: 'comment', label: '댓글·답글' },
@@ -80,12 +80,6 @@ export function getNotificationTypeMeta(type = '') {
 }
 
 export function buildNotificationHref(item = {}) {
-  if (item.notification_type === 'chat_message') {
-    const room = /^\/chat\.html\?room=([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i.exec(item.action_url || '');
-    const inbox = resolveSitePath('chat.html');
-    return room ? `${inbox}?room=${room[1]}` : inbox;
-  }
-
   if (item.action_url) {
     const url = new URL(item.action_url, window.location.origin);
     return `${url.pathname}${url.search}${url.hash}`;
@@ -157,7 +151,9 @@ export async function fetchNotificationItems({
   if (error) throw error;
 
   const payload = data && typeof data === 'object' ? data : {};
-  const rows = Array.isArray(payload.items) ? payload.items : [];
+  const rows = Array.isArray(payload.items)
+    ? payload.items.filter((item) => item.notification_type !== CHAT_NOTIFICATION_TYPE)
+    : [];
 
   return {
     count: includeCount ? Number(payload.count || 0) : null,
@@ -174,7 +170,8 @@ export async function fetchUnreadNotificationCount(userId) {
     .from('user_notifications')
     .select('id', { count: 'exact', head: true })
     .eq('recipient_user_id', recipientUserId)
-    .eq('is_read', false);
+    .eq('is_read', false)
+    .neq('notification_type', CHAT_NOTIFICATION_TYPE);
 
   if (error) throw error;
   return Number(count || 0);
@@ -236,9 +233,12 @@ function ensureSubscription(userId) {
       },
       (payload) => {
         if (notificationChannelUserId !== userId) return;
-        if (payload?.eventType === 'INSERT' && payload.new?.notification_type === 'chat_message' &&
-            payload.new.recipient_user_id === userId && !payload.new.is_read) {
-          window.dispatchEvent(new Event('mallin:chat-notified'));
+        const item = payload?.eventType === 'DELETE' ? payload.old : payload?.new;
+        if (item?.notification_type === CHAT_NOTIFICATION_TYPE) {
+          if (payload.eventType === 'INSERT' && item.recipient_user_id === userId && !item.is_read) {
+            window.dispatchEvent(new Event('mallin:chat-notified'));
+          }
+          return;
         }
         // One bulk update can emit a realtime event for every unread row.
         clearTimeout(realtimeRefreshTimer);
@@ -259,6 +259,7 @@ async function updateUnreadNotifications(userId, ids) {
     .update({ is_read: true, read_at: new Date().toISOString() })
     .eq('recipient_user_id', userId)
     .eq('is_read', false)
+    .neq('notification_type', CHAT_NOTIFICATION_TYPE)
     .abortSignal(controller.signal);
 
   const timer = setTimeout(() => controller.abort(), NOTIFICATION_READ_TIMEOUT_MS);
@@ -359,7 +360,7 @@ export async function initNotifications() {
   if (menu.dataset.notificationsBound !== 'true') {
     menu.dataset.notificationsBound = 'true';
 
-    for (const event of ['focus', 'auth-changed', 'mallin:chat-read']) {
+    for (const event of ['focus', 'auth-changed']) {
       window.addEventListener(event, () => {
         refreshNotifications().catch((error) => {
           console.error('[notifications] badge refresh failed:', error);

@@ -100,6 +100,11 @@ function from(name) {
       rows = rows.filter((item) => item[key] === value);
       return this;
     },
+    neq(key, value) {
+      if (key === 'notification_type') args.exclude_notification_type = value;
+      rows = rows.filter((item) => item[key] !== value);
+      return this;
+    },
     in(key, values) {
       if (key === 'id') args.ids = values;
       rows = rows.filter((item) => values.includes(item[key]));

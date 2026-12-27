@@ -1,6 +1,6 @@
 import { mediaProgress } from './community-media.js';
-import { initChatAlbums } from './chat-album.js?v=20261227-06';
-import { initChatGallery, releaseGalleryFiles } from './chat-gallery.js?v=20261227-06';
+import { initChatAlbums } from './chat-album.js?v=20261227-07';
+import { initChatGallery, releaseGalleryFiles } from './chat-gallery.js?v=20261227-07';
 import { bindChatComposer, CHAT_MESSAGE_LIMIT } from './chat-composer.js?v=20261227-05';
 import { showChatEmoticons } from './chat-emoticons.js?v=20261227-05';
 import {
@@ -10,15 +10,15 @@ import {
   addAttachments,
   downloadFile,
   sendFile,
-} from './chat-files.js?v=20261227-06';
+} from './chat-files.js?v=20261227-07';
 import { addPage, discardExpired, formatBytes } from './chat-history.js';
 import { bindChatRowSwipe } from './chat-row-swipe.js?v=20261227-05';
 import { getCurrentUser, getNicknameValue, loginHref, saveRedirect } from './auth-store.js';
 import { withAssetVersion } from './site-version.js';
 import { supabase } from './supabase-client.js';
 import { switchEmoticonPickerPack } from './emoticons.js';
-import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js?v=20261227-06';
-import { initChatSheet } from './chat-sheet.js?v=20261227-06';
+import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js?v=20261227-07';
+import { initChatSheet } from './chat-sheet.js?v=20261227-07';
 
 export async function initChat() {
   const root = document.getElementById('chatApp');
@@ -655,6 +655,7 @@ export async function initChat() {
   root.addEventListener(
     'click',
     (event) => {
+      if (!panel.hidden && event.target.closest('.ct-feed, .ct-top, .ct-incoming')) void picker();
       const button = event.target.closest('button');
       if (!button || dialog.contains(button)) return;
       const { cmd, room, leaveRoom, filter: next, emoticonCode, packKey } = button.dataset;

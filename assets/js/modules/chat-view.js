@@ -34,7 +34,7 @@ const shapes = {
   check: '<path d="m5 12 5 5L20 7"/>',
   send: '<path d="M12 20V4m-7 7 7-7 7 7" stroke-width="2.5"/>',
   more: '<path d="M4 6h16M4 12h16M4 18h16"/>',
-  report: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4M2 9a10 10 0 0 1 2-6m18 6a10 10 0 0 0-2-6"/>',
+  report: '<path d="M4 22V3m0 1c2-2 4-2 7 0s5 2 9 0v11c-4 2-6 2-9 0s-5-2-7 0"/>',
   block: '<circle cx="12" cy="12" r="8"/><path d="m6.35 6.35 11.3 11.3"/>',
   bell: '<path d="M10 20a2.2 2.2 0 0 0 4 0M4 17h16c-3-3-2-7-3-10a5.4 5.4 0 0 0-10 0c-1 3 0 7-3 10Z"/>',
   muted:

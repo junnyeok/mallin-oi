@@ -5,6 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>알림 | 말린오이닷컴</title>
 
+    <script id="chat-notification-route">
+      (() => {
+        // Older app versions accept notifications.html as a push destination.
+        const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+        const room = location.search.match(new RegExp('^\\?chatRoom=(' + uuid + ')$'))?.[1];
+        if (!room) return;
+        const pairing = new RegExp('^#mallinoi-push(?:=|%3d)' + uuid +
+          '(?:&|%26)installation(?:=|%3d)' + uuid + '$', 'i');
+        location.replace('./chat.html?room=' + room + (pairing.test(location.hash) ? location.hash : ''));
+      })();
+    </script>
+
     <link
       rel="apple-touch-icon"
       sizes="180x180"

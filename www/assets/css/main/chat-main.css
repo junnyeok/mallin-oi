@@ -13,6 +13,8 @@ body[data-page="chat"] > .page {
   --edge: #ebeee7;
   --leaf: #426b20;
   --lime: #c9ee83;
+  --report: #a82c30;
+  --report-bg: #fff1f1;
   padding: 0;
   position: relative;
   width: min(100%, 1190px);
@@ -325,12 +327,15 @@ body[data-page="chat"] > .page {
 .ct-sheet::backdrop { background: #121f0d61; }
 .ct-sheet .ct-title h2 { font-size: 21px; }
 .ct-sheet .ct-title { margin-bottom: 12px; }
+.chat .ct-sheet .ct-title > [data-cmd="close"]:focus-visible {
+  outline: 1px solid #686a64;
+}
+.ct-sheet #ctSheetTitle:focus { outline: none; }
 .ct-sheet .ct-search { flex-shrink: 0; }
 .ct-choose-sheet { overflow: clip; }
 .ct-choose-sheet :is(.ct-title, [role=alert]) { flex: none; }
 .ct-choose-content { flex: 1 1 auto; min-height: 0; }
 .ct-choose-content .ct-people { overflow: visible; min-height: 0; }
-.ct-choose-sheet #ctSheetTitle:focus { outline: none; }
 .chat .ct-subject { flex: none; width: 100%; }
 .ct-chips { gap: 7px; overflow-x: auto; flex: none; }
 .ct-chips:not(:empty) { margin-block: 10px; }
@@ -352,9 +357,9 @@ body[data-page="chat"] > .page {
 .ct-sheet [role=alert]:not(:empty) { margin-top: 10px; font-size: 13px; }
 .chat .ct-member-safety {
   margin-inline-start: auto;
-  border: 1px solid #dce8ce;
-  background: #f4f9ed;
-  color: var(--leaf);
+  border: 1px solid #f2c7c7;
+  background: var(--report-bg);
+  color: var(--report);
 }
 .ct-member-safety svg { width: 19px; height: 19px; }
 .ct-sheet-heading { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -372,6 +377,12 @@ body[data-page="chat"] > .page {
   font-weight: 700;
 }
 .ct-member-action-list svg { color: var(--leaf); }
+.chat .ct-member-action-list [data-member-report] {
+  color: var(--report);
+  background: var(--report-bg);
+}
+.ct-member-action-list [data-member-report] svg { color: inherit; }
+.chat :is(.ct-member-safety, [data-member-report]):focus-visible { outline-color: var(--report); }
 .ct-sheet-note { margin: 4px 0 16px; line-height: 1.6; word-break: keep-all; }
 .ct-sheet-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .chat .ct-sheet-actions button {
@@ -386,6 +397,7 @@ body[data-page="chat"] > .page {
 .chat .ct-sheet-actions [data-leave-yes] { background: var(--lime); color: #294d0c; }
 @media (hover: hover) {
   .ct-row:hover, .ct-person[data-person]:hover, .ct-icon:hover { background: #f4f8ee; }
+  .chat .ct-member-safety:hover { background: #ffe3e3; }
   .ct-primary:hover, .ct-title .ct-icon[data-cmd=new]:hover { background: #b9e267; }
   .chat :is(.ct-contact-profile:hover h2, .ct-sender-name:hover) { text-decoration: underline; }
 }

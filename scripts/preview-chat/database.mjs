@@ -7,6 +7,14 @@ const readSql = (name) => readFile(new URL('../../' + name, import.meta.url), 'u
 
 // Keys, SQL identifiers, order and casts come only from this fixed list.
 const methods = new Map([
+  [
+    'get_my_notifications_current',
+    [
+      ['p_offset', 'integer', 0],
+      ['p_limit', 'integer', 10],
+      ['p_unread_only', 'boolean', false],
+    ],
+  ],
   ['chat_list', []],
   [
     'chat_receipt_counts',
@@ -261,29 +269,47 @@ async function seed(db) {
       if (p_message_id) await rpc(db, people[n], 'chat_read', { p_room_id: room, p_message_id });
     }
   }
+  // Show both the community bell and chat badge with the same sample account.
+  await db.query(`
+    insert into public.user_notifications
+      (recipient_user_id, actor_user_id, notification_type, title, message, action_url, is_read, created_at, read_at)
+    values
+      ($1, $2, 'post_reaction_like', '토마토리토님이 네 게시글을 좋아해.', '오늘의 산책길에서 만난 것들', '/post.html?id=1',
+        false, now() - interval '20 minutes', null),
+      ($1, $3, 'post_comment', '오이소녀님이 네 게시글에 댓글을 남겼어.', '저도 그 산책길 좋아해요!', '/post.html?id=1',
+        false, now() - interval '2 hours', null),
+      ($1, $2, 'admin_announcement', '말린오이닷컴 커뮤니티 안내', '서로의 일상에 따뜻한 인사를 남겨봐.', null,
+        true, now() - interval '3 days', now() - interval '3 days')
+  `, [people[0].id, people[1].id, people[2].id]);
+  await db.query(`
+    insert into public.user_notifications
+      (recipient_user_id, actor_user_id, notification_type, title, is_read, created_at, read_at)
+    select $1, $2, 'post_reaction_like', '토마토리토님이 네 게시글을 좋아해.', true,
+      now() - (n + 3) * interval '1 day', now() - (n + 3) * interval '1 day'
+    from generate_series(1, 718) n
+  `, [people[0].id, people[1].id]);
 }
 
 // The demo uses owner access to simulate the site's notification and block writes.
 // Only expose this demo port's own notification inbox and block list.
-async function inbox(db, uid, name, args) {
+async function inbox(db, uid, args) {
+  const generalOnly = args.exclude_notification_type === 'chat_message';
   if (args.markRead) {
     await db.query(
       `update public.user_notifications set is_read=true, read_at=now()
-      where recipient_user_id=$1 and not is_read and ($2::bigint[] is null or id=any($2::bigint[]))`,
-      [uid, args.ids ?? null],
+      where recipient_user_id=$1 and not is_read and ($2::bigint[] is null or id=any($2::bigint[]))
+        and (not $3::boolean or notification_type <> 'chat_message')`,
+      [uid, args.ids ?? null, generalOnly],
     );
   }
   const { rows } = await db.query(
     `select * from public.user_notifications
-    where recipient_user_id=$1 and (not $2::boolean or not is_read) order by created_at desc,id desc`,
-    [uid, !!args.p_unread_only || args.is_read === false],
+    where recipient_user_id=$1 and (not $2::boolean or not is_read)
+      and (not $3::boolean or notification_type <> 'chat_message')
+    order by created_at desc,id desc`,
+    [uid, args.is_read === false, generalOnly],
   );
-  const offset = Math.max(0, Number(args.p_offset) || 0);
-  const limit = Math.min(100, Number(args.p_limit) || 10);
-  const count = rows.length;
-  const data =
-    name === 'user_notifications' ? rows : { items: rows.slice(offset, offset + limit), count };
-  return { data, count, error: null };
+  return { data: rows, count: rows.length, error: null };
 }
 
 export function maintenanceDay(now) {
@@ -318,18 +344,25 @@ export async function startChat() {
   ]) {
     await db.exec(await readSql('supabase/migrations/20261227' + name + '.sql'));
   }
+  await db.exec(await readSql('tests/fixtures/site-notifications.sql'));
+  await db.exec(await readSql('supabase/migrations/20261227120000_site_general_notifications.sql'));
   const limit = Number(process.env.CHAT_PREVIEW_QUOTA_MB || 512);
   if (!Number.isSafeInteger(limit) || limit < 1) throw Error('Invalid chat preview quota');
   await db.query('update private.chat_capacity set capacity_bytes=$1', [limit * 1024 * 1024]);
   await seed(db);
+  // Seed the sample threads as existing conversations, then apply the current room rules.
+  await db.exec(await readSql('supabase/migrations/20261227130000_site_chat_wait_for_first_message.sql'));
+  await db.exec(await readSql('supabase/migrations/20261227140000_site_chat_inbox_order.sql'));
   // PGlite lacks pg_cron. Run on boot and catch up after sleep at 04:00 KST.
   let lastDay,
+    lastGeneralDay,
     lastSample,
     busy = false;
   async function maintain() {
     if (busy) return;
     const now = Date.now();
     const day = maintenanceDay(now);
+    const generalDay = maintenanceDay(now - 10 * 60_000);
     busy = true;
     try {
       if (lastDay !== day) {
@@ -339,6 +372,10 @@ export async function startChat() {
       } else if (now - lastSample >= 15 * 60_000) {
         await db.query('select private.chat_storage_metrics()');
         lastSample = now;
+      }
+      if (lastGeneralDay !== generalDay) {
+        await db.query('select private.general_notification_maintenance()');
+        lastGeneralDay = generalDay;
       }
     } finally {
       busy = false;
@@ -351,8 +388,8 @@ export async function startChat() {
   ).unref();
   const execute = async (person, { name, args = {} }) => {
     const uid = person.id;
-    if (name === 'get_my_notifications_current' || name === 'user_notifications') {
-      return inbox(db, uid, name, args);
+    if (name === 'user_notifications') {
+      return inbox(db, uid, args);
     }
     if (name === 'community_member_blocks') {
       if (args.block)

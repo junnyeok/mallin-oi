@@ -1,11 +1,11 @@
 import { formatBytes, seoulTime } from './chat-history.js';
 import { requireLogin } from './auth-store.js';
 import { getBlockedMemberIds, setCommunityMemberBlocked, showCommunityReport } from './community-safety.js?v=20261227-05';
-import { escape, icon, control, search, memberRow } from './chat-view.js?v=20261227-06';
+import { escape, icon, control, search, memberRow } from './chat-view.js?v=20261227-07';
 
 export function initChatSheet(dialog, { userId, loadSelfProfile, request, refresh, leave, blocked }) {
-  function open(title, content, { back, choosePeople = false, inviting = false } = {}) {
-    const heading = `<h2 id="ctSheetTitle"${choosePeople ? ' tabindex="-1" autofocus' : ''}>${title}</h2>`;
+  function open(title, content, { back, choosePeople = false, inviting = false, focusHeading = choosePeople } = {}) {
+    const heading = `<h2 id="ctSheetTitle"${focusHeading ? ' tabindex="-1" autofocus' : ''}>${title}</h2>`;
     dialog.removeAttribute('aria-describedby');
     dialog.classList.toggle('ct-choose-sheet', choosePeople);
     dialog.classList.toggle('ct-invite-sheet', inviting);
@@ -16,7 +16,7 @@ export function initChatSheet(dialog, { userId, loadSelfProfile, request, refres
     dialog.querySelector('[data-cmd="close"]').onclick = () => dialog.close();
     if (back) dialog.querySelector('[data-cmd="sheet-back"]').onclick = back;
     if (!dialog.open) dialog.showModal();
-    if (choosePeople) dialog.querySelector('#ctSheetTitle').focus({ preventScroll: true });
+    if (focusHeading) dialog.querySelector('#ctSheetTitle').focus({ preventScroll: true });
   }
   dialog.onclose = () => {
     dialog.classList.remove('ct-choose-sheet', 'ct-invite-sheet');
@@ -39,8 +39,12 @@ export function initChatSheet(dialog, { userId, loadSelfProfile, request, refres
 
   function choose(room = null) {
     const existing = new Set(room ? room.members.map((person) => person.id) : [userId]);
+    const directPeer = room?.kind === 'direct' ? room.members.find((person) => person.id !== userId) : null;
     const selected = new Map();
     const limit = 30 - existing.size;
+    const hint = directPeer
+      ? '초대하면 새 단체 채팅방이 열려. 기존 1:1 대화는 원래 방에 남아.'
+      : room ? '새로 초대한 사람은 초대 후 메시지부터 볼 수 있어.' : '내 닉네임만 선택하면 나와의 채팅이 열려.';
     open(
       room ? '참여자 초대' : '새 채팅',
       `
@@ -48,7 +52,7 @@ export function initChatSheet(dialog, { userId, loadSelfProfile, request, refres
       <div class="ct-choose-content">
         <div class="ct-chips"></div>
         <input class="ct-subject" aria-label="단체 채팅방 이름" placeholder="단체 채팅방 이름 (선택)" maxlength="40" hidden>
-        <p class="ct-hint">${room ? '새로 초대한 사람은 초대 후 메시지부터 볼 수 있어.' : '내 닉네임만 선택하면 나와의 채팅이 열려.'}</p>
+        <p class="ct-hint">${hint}</p>
         <ul class="ct-people" aria-label="회원 목록"></ul>
       </div>
       <button class="ct-primary" disabled>${room ? '초대하기' : '채팅 시작'}</button>`,
@@ -144,14 +148,14 @@ export function initChatSheet(dialog, { userId, loadSelfProfile, request, refres
       dialog.inert = true;
       try {
         let id;
-        if (room) {
+        if (room && !directPeer) {
           await request('chat_invite', { p_room_id: room.id, p_member_ids });
           id = room.id;
         } else if (selfOnly) {
           id = await request('chat_create_self');
         } else {
           id = await request('chat_create', {
-            p_member_ids,
+            p_member_ids: directPeer ? [directPeer.id, ...p_member_ids] : p_member_ids,
             p_title: title.hidden ? null : title.value.trim() || null,
           });
         }
@@ -303,12 +307,15 @@ export function initChatSheet(dialog, { userId, loadSelfProfile, request, refres
 
   function info(room, focusMemberId) {
     const isGroup = room.kind === 'group';
+    const canInvite = room.members.length < 30 &&
+      (isGroup || (room.kind === 'direct' && room.members.length === 2 && room.members.some((p) => p.id === userId)));
     open(
       '채팅방 정보',
       `${isGroup ? `<p class="ct-hint">참여자 ${room.members.length}명</p>` : ''}
-      ${isGroup && room.members.length < 30 ? `<button class="ct-add">${icon('invite')} 참여자 초대</button>` : ''}
+      ${canInvite ? `<button class="ct-add">${icon('invite')} 참여자 초대</button>` : ''}
       <ul class="ct-people">${room.members.map((p) => memberRow(p, p.id === userId)).join('')}</ul>
       ${isGroup || room.kind === 'self' ? '<button class="ct-leave">채팅방 나가기</button>' : ''}`,
+      { focusHeading: !focusMemberId },
     );
     dialog.querySelector('.ct-add')?.addEventListener('click', () => choose(room));
     dialog.querySelector('.ct-leave')?.addEventListener('click', () => confirmLeave(room, () => info(room)));

@@ -251,7 +251,10 @@ test('chat file picker rejects empty, oversize and unsupported files; metadata n
 test('chat room info leaves retention to the service and keeps participant controls', async () => {
   const close = {};
   const dialog = {
-    querySelector: (selector) => (selector === '[data-cmd="close"]' ? close : null),
+    querySelector: (selector) => ({
+      '[data-cmd="close"]': close,
+      '#ctSheetTitle': { focus() {} },
+    })[selector],
     querySelectorAll: () => [],
     classList: { toggle() {} },
     addEventListener() {},
@@ -276,7 +279,12 @@ test('chat room info leaves retention to the service and keeps participant contr
   assert.equal(typeof sheet.admin, 'function');
 
   sheet.info({ kind: 'direct', members: [{ id: 'a', nickname: '새싹오이' }, { id: 'b', nickname: '오이소녀' }] });
+  assert.match(dialog.innerHTML, /참여자 초대/);
+  assert.match(dialog.innerHTML, /id="ctSheetTitle" tabindex="-1" autofocus/);
   assert.doesNotMatch(dialog.innerHTML, /두 사람만 볼 수|회원을 차단하면/);
+
+  sheet.info({ kind: 'self', members: [{ id: 'a', nickname: '새싹오이' }] });
+  assert.doesNotMatch(dialog.innerHTML, /참여자 초대/);
 
   const { shell, memberRow } = runInNewContext(
     withoutImports(await source('chat-view')) + '\n({shell, memberRow})',
@@ -288,23 +296,27 @@ test('chat room info leaves retention to the service and keeps participant contr
   assert.doesNotMatch(memberRow({ id: 'a', nickname: '새싹오이' }, true), /data-member=/);
 });
 
-test('new chat focuses its heading and chooses conversation type by the other members selected', async () => {
+test('new chat and invitations choose the correct room and participants', async () => {
   const focused = [];
   const conversations = [];
   const opened = [];
   const list = { isConnected: true, querySelectorAll: () => [] };
+  const me = { id: 'a', nickname: '새싹오이' };
+  const peer = { id: 'b', nickname: '오이소녀' };
   const elements = {
     '[data-cmd="close"]': {},
     '#ctSheetTitle': { focus: (options) => focused.push(options.preventScroll) },
     ul: list,
     '.ct-chips': {},
-    input: { value: '', focus: () => assert.fail('Search should only focus on user input') },
+    input: { value: '', closest: () => ({}), focus: () => assert.fail('Search should only focus on user input') },
     '.ct-subject': {},
     '.ct-primary': {},
+    '.ct-add': { addEventListener(event, handler) { this.activate = handler; } },
     '[role=alert]': {},
   };
   const dialog = {
     querySelector: (selector) => elements[selector],
+    querySelectorAll: () => [],
     classList: { toggle() {} },
     addEventListener() {},
     removeAttribute() {},
@@ -320,23 +332,23 @@ test('new chat focuses its heading and chooses conversation type by the other me
   });
   const sheet = init(dialog, {
     userId: 'a',
-    loadSelfProfile: async () => ({ id: 'a', nickname: '새싹오이' }),
+    loadSelfProfile: async () => me,
     refresh: async (id) => opened.push(id),
     async request(name, args) {
       if (name === 'chat_people') {
         assert.equal(args.p_query, '');
-        return [{ id: 'b', nickname: '오이소녀' }, { id: 'c', nickname: '토마토' }];
+        return [peer, { id: 'c', nickname: '토마토' }];
       }
       conversations.push({ name, args });
       return name === 'chat_create_self' ? 'self-room' : 'other-room';
     },
   });
-  async function choosePeople(...ids) {
-    sheet.choose();
+  async function selectPeople(...ids) {
     await new Promise((resolve) => setImmediate(resolve));
     for (const id of ids) list.onclick({ target: { closest: () => ({ dataset: { person: id } }) } });
   }
-  await choosePeople('a');
+  sheet.choose();
+  await selectPeople('a');
   assert.match(dialog.innerHTML, /id="ctSheetTitle" tabindex="-1" autofocus/);
   assert.deepEqual(focused, [true]);
   assert.match(list.innerHTML, /새싹오이 \(나\).*오이소녀/);
@@ -344,20 +356,40 @@ test('new chat focuses its heading and chooses conversation type by the other me
   await elements['.ct-primary'].onclick();
   assert.equal(conversations[0].name, 'chat_create_self');
 
-  await choosePeople('a', 'b');
+  sheet.choose();
+  await selectPeople('a', 'b');
   assert.equal(elements['.ct-subject'].hidden, true);
   await elements['.ct-primary'].onclick();
   assert.equal(conversations[1].name, 'chat_create');
   assert.deepEqual([...conversations[1].args.p_member_ids], ['b']);
   assert.equal(conversations[1].args.p_title, null);
 
-  await choosePeople('a', 'b', 'c');
+  sheet.choose();
+  await selectPeople('a', 'b', 'c');
   assert.equal(elements['.ct-subject'].hidden, false);
   elements['.ct-subject'].value = '새로운 모임';
   await elements['.ct-primary'].onclick();
   assert.deepEqual([...conversations[2].args.p_member_ids], ['b', 'c']);
   assert.equal(conversations[2].args.p_title, '새로운 모임');
-  assert.deepEqual(opened, ['self-room', 'other-room', 'other-room']);
+
+  sheet.info({ kind: 'direct', id: 'direct-room', members: [me, peer] });
+  elements['.ct-add'].activate();
+  await selectPeople('c');
+  assert.match(dialog.innerHTML, /기존 1:1 대화는 원래 방에 남아/);
+  assert.doesNotMatch(list.innerHTML, /새싹오이|오이소녀/);
+  await elements['.ct-primary'].onclick();
+  assert.equal(conversations[3].name, 'chat_create');
+  assert.deepEqual([...conversations[3].args.p_member_ids], ['b', 'c']);
+  assert.equal(conversations[3].args.p_title, null);
+
+  sheet.info({ kind: 'group', id: 'group-room', members: [me, peer] });
+  elements['.ct-add'].activate();
+  await selectPeople('c');
+  await elements['.ct-primary'].onclick();
+  assert.equal(conversations[4].name, 'chat_invite');
+  assert.equal(conversations[4].args.p_room_id, 'group-room');
+  assert.deepEqual([...conversations[4].args.p_member_ids], ['c']);
+  assert.deepEqual(opened, ['self-room', 'other-room', 'other-room', 'other-room', 'group-room']);
 });
 
 test('chat retries the message without uploading an already prepared video twice', async () => {
