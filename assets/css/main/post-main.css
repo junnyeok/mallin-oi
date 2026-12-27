@@ -284,18 +284,18 @@ button.post-meta__link {
   opacity: 1;
 }
 
-.post-author__link,
+.post-author__profile-link,
 .comment-author-link {
   color: inherit;
   text-decoration: none;
 }
 
-.post-author__link:hover,
+.post-author__profile-link:hover .post-author__name,
 .comment-author-link:hover {
   text-decoration: underline;
 }
 
-.post-author__link:focus-visible,
+.post-author__profile-link:focus-visible,
 .comment-author-link:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
@@ -329,7 +329,7 @@ button.post-meta__link {
   max-width: 100%;
 }
 
-.post-author__link,
+.post-author__name,
 .comment-author-link {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -360,7 +360,6 @@ button.post-meta__link {
   background: #fff;
 }
 
-.post-author__avatar-link,
 .comment-author-avatar-link {
   display: inline-flex;
   align-items: center;
@@ -371,7 +370,6 @@ button.post-meta__link {
   line-height: 0;
 }
 
-.post-author__avatar-link:focus-visible,
 .comment-author-avatar-link:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;

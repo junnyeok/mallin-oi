@@ -229,39 +229,40 @@ async function renderAuthor(post) {
   const authorEl = $('postAuthor');
   if (!authorEl) return;
 
+  const authorId = String(post.authorId || '').trim();
   const nickname = escapeHtml(post.authorNickname || '익명');
   const privateMark = post.isPrivate
     ? ' <span class="post-author__lock">🔒</span>'
     : '';
 
-  if (post.authorId) {
-    const [profileImageUrl, characterImageUrl, characterEffectItemId] =
-      await Promise.all([
-        loadProfileImageUrl(post.authorId),
-        loadCharacterImageUrl(post.authorId),
-        loadCharacterEffectItemId(post.authorId),
-      ]);
-    if (!authorEl.isConnected) return;
+  let profileImageUrl = DEFAULT_PROFILE_IMAGE;
+  let characterImageUrl = DEFAULT_CHARACTER_IMAGE;
+  let characterEffectHtml = '';
+  if (authorId) {
+    let characterEffectItemId;
+    [profileImageUrl, characterImageUrl, characterEffectItemId] = await Promise.all([
+      loadProfileImageUrl(authorId),
+      loadCharacterImageUrl(authorId),
+      loadCharacterEffectItemId(authorId),
+    ]);
+    characterEffectHtml = renderCharacterEffectImg(characterEffectItemId);
+  }
+  if (!authorEl.isConnected) return;
+  const tag = authorId ? 'a' : 'span';
+  const attributes = authorId
+    ? `class="post-author__value post-author__profile-link"
+      href="${escapeHtml(publicProfileHref(authorId))}" aria-label="${nickname} 프로필로 이동"`
+    : 'class="post-author__value"';
 
-    const characterEffectHtml = renderCharacterEffectImg(characterEffectItemId);
-    authorEl.innerHTML = `
+  authorEl.innerHTML = `
   <span class="post-author__label">작성자 :</span>
-  <span class="post-author__value">
-    <a
-      class="post-author__avatar-link"
-      href="${publicProfileHref(post.authorId)}"
-      aria-label="${nickname} 프로필로 이동"
-    >
-      <img
-        class="post-author__avatar"
-        src="${escapeHtml(profileImageUrl)}"
-        alt="${nickname} 프로필 사진"
-      />
-    </a>
-    <a
-      class="post-author__link"
-      href="${publicProfileHref(post.authorId)}"
-    >${nickname}</a>${privateMark}
+  <${tag} ${attributes}>
+    <img
+      class="post-author__avatar"
+      src="${escapeHtml(profileImageUrl)}"
+      alt="${nickname} 프로필 사진"
+    />
+    <span class="post-author__name">${nickname}</span>${privateMark}
     <span class="character-effect-wrap post-author__character-effect-wrap">
       <img
         class="post-author__character character-effect-character"
@@ -270,32 +271,7 @@ async function renderAuthor(post) {
       />
       ${characterEffectHtml}
     </span>
-  </span>
-`;
-    prepareCharacterEffects(authorEl);
-    return;
-  }
-
-  const characterEffectHtml = '';
-
-  authorEl.innerHTML = `
-  <span class="post-author__label">작성자 :</span>
-  <span class="post-author__value">
-    <img
-      class="post-author__avatar"
-      src="${escapeHtml(DEFAULT_PROFILE_IMAGE)}"
-      alt="${nickname} 프로필 사진"
-    />
-    <span>${nickname}</span>${privateMark}
-    <span class="character-effect-wrap post-author__character-effect-wrap">
-      <img
-        class="post-author__character character-effect-character"
-        src="${escapeHtml(DEFAULT_CHARACTER_IMAGE)}"
-        alt="${nickname} 캐릭터"
-      />
-      ${characterEffectHtml}
-    </span>
-  </span>
+  </${tag}>
 `;
   prepareCharacterEffects(authorEl);
 }

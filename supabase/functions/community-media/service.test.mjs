@@ -332,3 +332,63 @@ test('R2 transport signs exact slice sizes and completes a sorted XML manifest f
   responses.push(new Response('', { status: 404 }));
   assert.equal(await store.list(session), null);
 });
+
+test('album reads validate the item index, enforce expiry and display only supported image formats inline', async () => {
+  const { state, events, r2, send, post } = fixture();
+  const read = { action: 'read', roomId: room, messageId: 7, index: 9 };
+  for (const index of [-1, 10, 1.5, '1', null]) {
+    assert.equal((await send({ ...read, index })).status, 400);
+  }
+  assert.equal((await send({ action: 'read', path: path('private-post'), index: 0 })).status, 400);
+  assert.equal(events.length, 0);
+  assert.equal((await send(read)).status, 403);
+
+  r2.signRead = async (...args) => {
+    events.push(['get', ...args]);
+    return 'https://example.test/get';
+  };
+  const expires_at = new Date(clock + 7000).toISOString();
+  state.grant = { path: path('chat', 'jpg'), type: 'image/jpeg', expires_at };
+  await post(read, 'peer');
+  assert.deepEqual(events.at(-2), [
+    'community_media_access',
+    'peer',
+    { p_room_id: room, p_message_id: 7, p_path: null, p_index: 9 },
+  ]);
+  assert.deepEqual(events.at(-1), ['get', state.grant.path, 7, false, true]);
+  await post({ ...read, download: true });
+  assert.deepEqual(events.at(-1), ['get', state.grant.path, 7, true, false]);
+  state.grant = { path: path('chat', 'svg'), type: 'image/svg+xml', expires_at };
+  assert.equal((await send(read)).status, 403);
+  state.grant = { path: path('chat', 'jpg'), type: 'image/png', expires_at };
+  assert.equal((await send(read)).status, 403);
+  state.grant = { path: path('chat', 'png'), type: 'image/png', expires_at };
+  state.now += 7000;
+  assert.equal((await send(read)).status, 403);
+});
+
+test('signed photo reads override legacy attachment headers and preserve explicit downloads', async () => {
+  let headers;
+  const store = createR2(
+    {
+      async fetch(url, init) {
+        headers = init.headers;
+        return new Response('<UploadId>test</UploadId>');
+      },
+      async sign(url) {
+        return { url };
+      },
+    },
+    'https://example.test/bucket',
+  );
+  const photo = path('chat', 'jpg');
+  await store.begin(photo, 'image/jpeg', '봄.jpeg');
+  assert.match(headers['Content-Disposition'], /^inline;/);
+  assert.equal(headers['Cache-Control'], 'private, no-store');
+  const inline = new URL(await store.signRead(photo, 7, false, true));
+  assert.equal(inline.searchParams.get('response-content-disposition'), 'inline');
+  const download = new URL(await store.signRead(photo, 7, true, false));
+  assert.equal(download.searchParams.get('response-content-disposition'), 'attachment');
+  await store.begin(path('chat', 'pdf'), 'application/pdf', '봄.pdf');
+  assert.match(headers['Content-Disposition'], /^attachment;/);
+});

@@ -499,3 +499,190 @@ test('cleanup caps each lease at 200 and ignores unrelated post media', async (t
   assert.deepEqual(await pending(), []);
   assert.equal((await readPost(alice, fresh)).path, fresh);
 });
+
+async function installAlbums({ db }) {
+  for (const migration of await leaveSchema) await db.exec(migration);
+  await db.exec(await sql('../supabase/migrations/20261227090000_site_chat_self.sql'));
+  await db.exec(await sql('../supabase/migrations/20261227100000_site_chat_albums.sql'));
+}
+
+test('an ordered album is one message with one notification per recipient and private item reads', async (t) => {
+  const { db, as, run, room, register, access, send, previous, readPost } = await setup(t, {
+    legacy: true,
+  });
+  const oldPhoto = object('chat', 'jpg');
+  assert(await register(oldPhoto, room, 4, 'image/jpeg'));
+  const oldId = await send(oldPhoto, randomUUID(), alice, '이전.jpeg');
+  await installAlbums({ db });
+  assert.equal((await as(bob, 'chat_download', room, previous)).base64, 'YWJj');
+  assert.equal((await access(bob, oldId)).path, oldPhoto);
+  const [single] = await as(bob, 'chat_attachments', room, [oldId]);
+  assert.equal(single.items, undefined);
+  assert.equal(single.name, '이전.jpeg');
+  await as(bob, 'chat_read', room, oldId);
+  const privateVideo = object('private-post');
+  assert(await register(privateVideo, null));
+  assert.equal((await readPost(alice, privateVideo)).path, privateVideo);
+  assert.equal(await readPost(bob, privateVideo), null);
+
+  const files = [
+    { path: object('chat', 'jpg'), name: '사진.jpeg' },
+    { path: object('chat', 'mp4'), name: '동영상.mp4' },
+    { path: object('chat', 'png'), name: '그림.png' },
+  ];
+  assert(await register(files[0].path, room, 6, 'image/jpeg'));
+  assert(await register(files[1].path, room, 8, 'video/mp4'));
+  assert(await register(files[2].path, room, 11, 'image/png'));
+  const key = randomUUID();
+  const album = (items) => as(alice, 'chat_send_album', room, '모음', key, JSON.stringify(items));
+  const id = await album(files);
+  assert.equal(await album(files.toReversed()), id);
+  const history = await as(bob, 'chat_messages', room);
+  assert.equal(history.length, 3);
+  assert.equal(history.at(-1).body, '모음');
+  assert.equal(await as(bob, 'chat_unread'), 1);
+  assert.deepEqual(await as(alice, 'chat_receipt_counts', room, [id]), { [id]: 2 });
+  await as(bob, 'chat_read', room, id);
+  assert.deepEqual(await as(alice, 'chat_receipt_counts', room, [id]), { [id]: 1 });
+  const alerts = (
+    await db.query(
+      "select * from public.user_notifications where metadata->>'chat_message_id'=$1",
+      [String(id)],
+    )
+  ).rows;
+  assert.equal(alerts.length, 2);
+  assert.deepEqual(new Set(alerts.map((r) => r.recipient_user_id)), new Set([bob, clara]));
+  const meta = await as(bob, 'chat_attachments', room, [id]);
+  assert.equal(meta.length, 1);
+  const [{ items, ...first }] = meta;
+  assert.deepEqual(first, items[0]);
+  assert.deepEqual(
+    items.map((f) => f.name),
+    files.map((f) => f.name),
+  );
+  assert.deepEqual(
+    items.map((f) => f.size_bytes),
+    [6, 8, 11],
+  );
+  assert.equal((await access(bob, id)).path, files[0].path);
+  const grant = (user, i) => as(user, 'community_media_access', room, id, null, null, i);
+  for (const [i, f] of files.entries()) {
+    assert.equal((await grant(bob, i)).path, f.path);
+    assert.equal(items[i].storage, 'r2');
+    assert.equal(
+      Date.parse(items[i].expires_at) - Date.parse(history.at(-1).created_at),
+      30 * 86400000,
+    );
+    assert(!JSON.stringify([history, meta, alerts]).includes(f.path));
+    assert(!JSON.stringify(alerts).includes(f.name));
+  }
+  assert.equal(await grant(bob, 3), null);
+  await assert.rejects(as(bob, 'chat_download', room, id), denied);
+  await assert.rejects(grant(dan, 2), denied);
+  await as(alice, 'chat_invite', room, [dan]);
+  assert.equal(await grant(dan, 2), null);
+  await db.query('insert into public.community_member_blocks values ($1,$2)', [bob, alice]);
+  assert.deepEqual(await as(bob, 'chat_attachments', room, [id]), []);
+  assert.equal(await grant(bob, 1), null);
+  await as(clara, 'chat_leave', room);
+  await assert.rejects(grant(clara, 2), denied);
+  assert.equal((await grant(alice, 2)).path, files[2].path);
+  await assert.rejects(as(alice, 'chat_storage', room), denied);
+  const stats = await run(alice, 'postgres', 'select public.chat_storage($1) as result', [room]);
+  assert.equal(stats.message_count, 3);
+  assert.equal(stats.attachment_count, 5);
+  assert.equal(stats.attachment_bytes, 3 + 4 + 6 + 8 + 11);
+  assert.equal(
+    stats.body_bytes,
+    history.reduce((n, m) => n + Buffer.byteLength(m.body), 0),
+  );
+});
+
+test('album claims are atomic and enforce ownership, room, valid names, media types and 2–10 items', async (t) => {
+  const { db, as, run, register, room, send } = await setup(t);
+  await installAlbums({ db });
+  const prepare = async (where = room, owner = alice, ext = 'jpg', type = 'image/jpeg') => {
+    const path = object('chat', ext, owner);
+    assert(await register(path, where, 10, type, owner));
+    return { path, name: '여행.' + ext };
+  };
+  const first = await prepare();
+  const second = await prepare();
+  const foreign = await prepare(room, bob);
+  const other = await prepare(await as(alice, 'chat_create_self'));
+  const doc = await prepare(room, alice, 'pdf', 'application/pdf');
+  const album = (files, body = '') =>
+    as(alice, 'chat_send_album', room, body, randomUUID(), JSON.stringify(files));
+  const invalid = { code: '22023' };
+  await assert.rejects(
+    run(alice, 'anon', "select public.chat_send_album($1,'',gen_random_uuid(),'[]')", [room]),
+    denied,
+  );
+  await assert.rejects(as(null, 'chat_send_album', room, '', randomUUID(), '[]'), denied);
+  await db.exec("set test.mfa='false'");
+  await assert.rejects(album([first, second]), /MFA_REQUIRED/);
+  await db.exec("set test.mfa='true'");
+  for (const bad of [null, {}, [], [first], Array(11).fill(first), [first, doc], [first, {}]]) {
+    await assert.rejects(album(bad), invalid);
+  }
+  for (const name of ['다른.png', '../x.jpg', 'x\u202e.jpg', null]) {
+    await assert.rejects(album([first, { ...second, name }]), invalid);
+  }
+  for (const bad of [foreign, other, first, { path: object('chat', 'jpg'), name: '사진.jpg' }]) {
+    await assert.rejects(album([first, bad]), denied);
+  }
+  await assert.rejects(album([first, second], '[emo:free-1]'), denied);
+  assert.deepEqual(await as(bob, 'chat_messages', room), []);
+  assert.equal((await db.query('select * from public.user_notifications')).rows.length, 0);
+  const ten = [first, second];
+  while (ten.length < 10) ten.push(await prepare());
+  const id = await album(ten);
+  assert.equal((await as(bob, 'chat_attachments', room, [id]))[0].items.length, 10);
+  assert.equal(
+    (await as(bob, 'community_media_access', room, id, null, null, 9)).path,
+    ten[9].path,
+  );
+  await assert.rejects(album([first, second]), denied);
+  await assert.rejects(send(first.path, randomUUID(), alice, first.name), denied);
+  const single = await send(doc.path, randomUUID(), alice, doc.name);
+  assert.equal((await as(bob, 'chat_attachments', room, [single]))[0].type, 'application/pdf');
+});
+
+test('album expiry and self-chat leave retire every object without reviving files on retry', async (t) => {
+  const { db, as, register, pending, removed } = await setup(t);
+  await installAlbums({ db });
+  const room = await as(alice, 'chat_create_self');
+  const pair = async () => {
+    const paths = [object('chat', 'gif'), object('chat', 'gif')];
+    for (const path of paths) assert(await register(path, room, 18, 'image/gif'));
+    const key = randomUUID();
+    const files = JSON.stringify(paths.map((path) => ({ path, name: '사진.gif' })));
+    const send = () => as(alice, 'chat_send_album', room, '', key, files);
+    return { id: await send(), send, paths: paths.toSorted() };
+  };
+  const expired = await pair();
+  const live = await pair();
+  assert.equal((await db.query('select * from public.user_notifications')).rows.length, 0);
+  assert.equal(await as(alice, 'chat_unread'), 0);
+  await assert.rejects(as(bob, 'community_media_access', room, live.id, null, null, 1), denied);
+  await db.query(
+    "update private.chat_attachments set expires_at=now()-interval '1 second' where message_id=$1",
+    [expired.id],
+  );
+  for (const i of [0, 1]) {
+    assert.equal(await as(alice, 'community_media_access', room, expired.id, null, null, i), null);
+  }
+  assert.deepEqual(await as(alice, 'chat_attachments', room, [expired.id]), []);
+  assert.deepEqual(await pending(), expired.paths);
+  assert.equal(await removed(expired.paths), 2);
+  assert.equal(await expired.send(), expired.id);
+  assert.deepEqual(await as(alice, 'chat_attachments', room, [expired.id]), []);
+  assert.equal((await as(alice, 'chat_attachments', room, [live.id]))[0].items.length, 2);
+  await as(alice, 'chat_leave', room);
+  assert.deepEqual(await pending(), live.paths);
+  assert.equal(await removed(live.paths), 2);
+  assert.equal(await as(alice, 'chat_create_self'), room);
+  assert.equal(await live.send(), live.id);
+  assert.deepEqual(await as(alice, 'chat_messages', room), []);
+  assert.deepEqual(await pending(), []);
+});

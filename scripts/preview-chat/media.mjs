@@ -147,7 +147,7 @@ export function previewMedia({ rpc, admin }) {
     if (start > end) return respond(416);
     res.setHeader('Accept-Ranges', 'bytes');
     if (range) res.setHeader('Content-Range', `bytes ${start}-${end}/${file.size}`);
-    if (!file.type.startsWith('video/') || token?.download) {
+    if (!/^(video|image)\//.test(file.type) || token?.download) {
       res.setHeader(
         'Content-Disposition',
         "attachment; filename*=UTF-8''" + encodeURIComponent(file.name || 'file'),

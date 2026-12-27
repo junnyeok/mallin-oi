@@ -1,22 +1,24 @@
 import { mediaProgress } from './community-media.js';
+import { initChatAlbums } from './chat-album.js?v=20261227-06';
+import { initChatGallery, releaseGalleryFiles } from './chat-gallery.js?v=20261227-06';
 import { bindChatComposer, CHAT_MESSAGE_LIMIT } from './chat-composer.js?v=20261227-05';
 import { showChatEmoticons } from './chat-emoticons.js?v=20261227-05';
 import {
   acceptedFiles,
+  typeOf,
   fileError,
   addAttachments,
   downloadFile,
-  openChatFile,
   sendFile,
-} from './chat-files.js';
+} from './chat-files.js?v=20261227-06';
 import { addPage, discardExpired, formatBytes } from './chat-history.js';
 import { bindChatRowSwipe } from './chat-row-swipe.js?v=20261227-05';
-import { getCurrentUser, loginHref, saveRedirect } from './auth-store.js';
+import { getCurrentUser, getNicknameValue, loginHref, saveRedirect } from './auth-store.js';
 import { withAssetVersion } from './site-version.js';
 import { supabase } from './supabase-client.js';
 import { switchEmoticonPickerPack } from './emoticons.js';
-import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js?v=20261227-05';
-import { initChatSheet } from './chat-sheet.js?v=20261227-05';
+import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js?v=20261227-06';
+import { initChatSheet } from './chat-sheet.js?v=20261227-06';
 
 export async function initChat() {
   const root = document.getElementById('chatApp');
@@ -60,6 +62,17 @@ export async function initChat() {
   let lastMarkup = '',
     pendingRoomId = '';
   const current = () => root.isConnected && !signal.aborted;
+  const albums = initChatAlbums(root, feed, request);
+  const gallery = initChatGallery(root, {
+    current: () => current() && active,
+    notify,
+    send(view, files) {
+      if (pending.has(view.room.id)) return releaseGalleryFiles(files);
+      discardAttachment(view);
+      view.file = files;
+      form.requestSubmit();
+    },
+  });
   const atBottom = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 55;
   const showLimit = () => notify('메시지는 2,000자까지 보낼 수 있어.');
   const composer = bindChatComposer(input, {
@@ -72,8 +85,20 @@ export async function initChat() {
     onLimit: showLimit,
   });
 
+  function discardAttachment(view) {
+    if (!view?.file) return;
+    if (!pending.has(view.room.id)) releaseGalleryFiles(view.file);
+    view.file = null;
+    retries.delete(view.room.id);
+  }
+  function resetMedia() {
+    albums.clear();
+    gallery.reset();
+    discardAttachment(active);
+  }
   function stop() {
     controller.abort();
+    resetMedia();
     clearInterval(timer);
     clearTimeout(incomingTimer);
     clearTimeout(toastTimer);
@@ -170,7 +195,7 @@ export async function initChat() {
         r.last_message?.sender_id !== user.id &&
         r.last_message?.id !== prior.get(r.id),
     );
-    if (message && !dialog.open) {
+    if (message && !root.querySelector('dialog[open]')) {
       clearTimeout(incomingTimer);
       button.dataset.target = message.id;
       button.hidden = false;
@@ -184,7 +209,7 @@ export async function initChat() {
   function closeRoom() {
     $('.ct-incoming').hidden = true;
     pendingRoomId = '';
-    if (active?.file) retries.delete(active.room.id);
+    resetMedia();
     active = null;
     fileInput.value = '';
     $('.ct-file-draft').hidden = true;
@@ -213,8 +238,10 @@ export async function initChat() {
     $('.ct-upload').hidden = !job;
     if (job) mediaProgress($('.ct-upload span'), job.fraction, job.label);
     const strip = $('.ct-file-draft');
-    strip.hidden = !file;
-    strip.querySelector('span').textContent = file
+    strip.hidden = !file || (Array.isArray(file) && busy);
+    strip.querySelector('span').textContent = Array.isArray(file)
+      ? `사진·동영상 ${file.length}개 · 다시 보내려면 전송을 눌러줘.`
+      : file
       ? `${file.name} · ${formatBytes(file.size)} · 전송 후 30일 보관`
       : '';
     $('[data-cmd=detach]').disabled = $('[data-cmd=attach]').disabled = busy;
@@ -224,7 +251,7 @@ export async function initChat() {
   function openRoom(room, auto = false) {
     if (!room || (active?.room.id === room.id && active.room.history_version === room.history_version))
       return;
-    if (active?.file && active.room.id !== room.id) retries.delete(active.room.id);
+    resetMedia();
     swipe.close();
     $('.ct-incoming').hidden = true;
     root.classList.add('is-chatting');
@@ -234,7 +261,7 @@ export async function initChat() {
     $('[data-cmd=later]').hidden = $('[data-cmd=earlier]').hidden = $('[data-cmd=jump]').hidden = true;
     $('#ctMessages').innerHTML = '<p class="chat-state">대화를 불러오는 중이야.</p>';
     active = {
-      file: active?.room.id === room.id ? active.file : null,
+      file: null,
       room,
       messages: [],
       loaded: false,
@@ -259,7 +286,7 @@ export async function initChat() {
       readPending ||
       document.hidden ||
       !document.hasFocus() ||
-      dialog.open ||
+      root.querySelector('dialog[open]') ||
       !atBottom()
     )
       return;
@@ -352,7 +379,7 @@ export async function initChat() {
     $('[data-cmd=earlier]').hidden = !view.more;
     $('[data-cmd=later]').hidden = !view.newer;
     updateJump(view);
-    $('#ctMessages').innerHTML = timeline(view.messages, view.room, user.id, view.boundary);
+    albums.render(view, $('#ctMessages'), timeline(view.messages, view.room, user.id, view.boundary));
     paintReceipts(view);
     if (bottom && !view.newer) jump();
     else if (anchor) {
@@ -478,21 +505,21 @@ export async function initChat() {
     void refresh();
   }
 
-  async function openSelfChat(button) {
-    const existing = rooms.find((room) => room.kind === 'self');
-    if (existing) return openRoom(existing);
-    button.disabled = true;
-    try {
-      await refresh(await request('chat_create_self'));
-    } catch {
-      notify('나와의 채팅을 열지 못했어. 다시 시도해줘.');
-    } finally {
-      button.disabled = false;
-    }
-  }
-
   const sheet = initChatSheet(dialog, {
     userId: user.id,
+    async loadSelfProfile() {
+      const { data } = await supabase
+        .from('public_profiles')
+        .select('nickname,profile_image_url')
+        .eq('id', user.id)
+        .abortSignal(signal)
+        .maybeSingle();
+      return {
+        id: user.id,
+        nickname: data?.nickname || getNicknameValue(user) || '내 계정',
+        profile_image_url: data?.profile_image_url,
+      };
+    },
     request,
     refresh,
     leave,
@@ -507,16 +534,19 @@ export async function initChat() {
   async function send(event) {
     event.preventDefault();
     const view = active;
-    const original = composer.getText();
-    const body = original.trim();
+    // Sending from the gallery must never send or erase unfinished text.
     const file = view?.file;
+    const original = Array.isArray(file) ? '' : composer.getText();
+    const body = original.trim();
     if (!view || (!body && !file) || pending.has(view.room.id)) return;
     if (body.length > CHAT_MESSAGE_LIMIT) return showLimit();
     const id = view.room.id;
     const prev = retries.get(id);
     const key = prev?.body === body && prev.file === file ? prev.key : crypto.randomUUID();
     const prepared = prev?.file === file && prev?.prepared ? prev.prepared : {};
-    if (file) uploads.set(id, { cancel: new AbortController(), label: '파일 준비 중', fraction: 0 });
+    if (file) uploads.set(id, {
+      cancel: new AbortController(), label: Array.isArray(file) ? '사진·동영상 준비 중' : '파일 준비 중', fraction: 0,
+    });
     pending.add(id);
     panel.hidden = true;
     compose();
@@ -547,7 +577,10 @@ export async function initChat() {
     } catch (error) {
       if (!current()) return;
       if (!file || active?.file === file) retries.set(id, { body, key, file, prepared });
-      if (error.name === 'AbortError') return notify('전송을 취소했어.');
+      if (error.name === 'AbortError' || error.reselect) {
+        if (Array.isArray(file) && active?.file === file) discardAttachment(active);
+        return notify(error.reselect ? error.message : '전송을 취소했어.');
+      }
       if (file && (error.media || (!error.code && /[가-힣]/.test(error.message))))
         return notify(error.message);
       if (error.message?.includes('Chat emoticon unavailable'))
@@ -555,6 +588,7 @@ export async function initChat() {
       else if (file && error.code === '22023') notify('파일의 형식과 이름, 크기를 확인해줘.');
       else notify('전송하지 못했어. 다시 보내기를 눌러줘.');
     } finally {
+      if (active?.file !== file) releaseGalleryFiles(file);
       uploads.delete(id);
       pending.delete(id);
       if (current() && active?.room.id === id) compose();
@@ -575,10 +609,12 @@ export async function initChat() {
   fileInput.onchange = () => {
     const file = fileInput.files?.[0];
     fileInput.value = '';
-    if (!file || !active || attachingTo !== active.room.id || pending.has(active.room.id)) return;
+    if (!file || !active || attachingTo !== active || pending.has(active.room.id)) return;
+    if (/^(image|video)\//.test(typeOf(file))) return gallery.deliver(active, [file]);
     const problem = fileError(file);
     if (problem) return notify(problem);
     const bottom = atBottom();
+    discardAttachment(active);
     active.file = file;
     compose();
     if (bottom && !active.newer) jump();
@@ -590,9 +626,7 @@ export async function initChat() {
       const id = Number(btn.dataset.download);
       const file = view.messages.find((m) => m.id === id)?.attachment;
       if (!file) return;
-      if (file.storage === 'r2')
-        await openChatFile(view.room.id, id, file, dialog, () => active === view);
-      else await downloadFile(request, view.room.id, id, () => active === view);
+      await downloadFile(request, view.room.id, id, file, () => active === view);
     } catch {
       if (active === view) notify('파일을 받을 수 없어. 보관 기간과 연결 상태를 확인해줘.');
     } finally {
@@ -640,19 +674,19 @@ export async function initChat() {
         return;
       }
       if (cmd === 'new') return sheet.choose();
-      if (cmd === 'self') return void openSelfChat(button);
       if (!active) return;
+      if (button.dataset.album) return albums.show(active, button.dataset.album);
       if (button.dataset.download) return void download(button);
       if (cmd === 'attach') {
         panel.hidden = true;
-        attachingTo = active.room.id;
-        fileInput.click();
+        input.blur();
+        attachingTo = active;
+        gallery.open(active);
         return;
       }
       if (cmd === 'cancel-upload') return uploads.get(active.room.id)?.cancel.abort();
       if (cmd === 'detach') {
-        active.file = null;
-        retries.delete(active.room.id);
+        discardAttachment(active);
         compose();
         return;
       }
@@ -694,28 +728,48 @@ export async function initChat() {
       void markRead();
     }
   };
+  const visual = window.visualViewport;
+  let viewportFrame = 0;
   let viewportHeight;
-  function viewport() {
-    const viewport = window.visualViewport;
-    if (!viewport || viewport.scale !== 1) return;
+  let viewportTop = 0;
+  let layoutWidth = window.innerWidth;
+  let fullHeight = window.innerHeight;
+  let keyboardVisible = false;
+  function updateViewport() {
+    viewportFrame = 0;
+    if (!visual || Math.abs(visual.scale - 1) > 0.01 || visual.height <= 0) return;
     const layoutHeight = window.innerHeight;
-    const height = Math.min(layoutHeight, viewport.height);
-    const coveredHeight = layoutHeight - height;
+    const height = visual.height;
+    const inviteOpen = dialog.matches('.ct-invite-sheet[open]');
     const editing = root.contains(document.activeElement) &&
       document.activeElement.matches('input, textarea, [contenteditable="true"]');
-    const keyboardVisible = editing && coveredHeight > 120;
-    // WebKit can pan to reveal a focused field above the keyboard. Ignore
-    // viewport offsets from ordinary scrolling and overscroll.
-    const top = keyboardVisible
-      ? Math.max(0, Math.min(coveredHeight, viewport.offsetTop))
-      : 0;
+    if (Math.abs(window.innerWidth - layoutWidth) > 40) {
+      layoutWidth = window.innerWidth;
+      fullHeight = layoutHeight;
+    }
+    // WebKit may pan even when the layout viewport has already shrunk to the
+    // keyboard. Its visible top and height are independent measurements.
+    keyboardVisible = (editing || keyboardVisible) && Math.max(layoutHeight, fullHeight) - height > 120;
+    viewportTop = editing || keyboardVisible || viewportTop > 0 ? Math.max(0, visual.offsetTop) : 0;
+    if (!inviteOpen && !editing && !keyboardVisible && !viewportTop) {
+      fullHeight = Math.max(layoutHeight, height);
+    }
     const bottom = atBottom();
     root.style.setProperty('--ct-height', height + 'px');
-    root.style.setProperty('--ct-keyboard-top', top + 'px');
-    root.style.setProperty('--ct-viewport-bottom', (coveredHeight - top) + 'px');
+    root.style.setProperty('--ct-full-height', fullHeight + 'px');
+    root.style.setProperty('--ct-keyboard-top', viewportTop + 'px');
+    root.style.setProperty('--ct-viewport-bottom', (layoutHeight - height - viewportTop) + 'px');
     root.classList.toggle('is-keyboard-visible', keyboardVisible);
-    if (height !== viewportHeight && active && !active.newer && bottom) jump();
+    if (!inviteOpen && height !== viewportHeight && active && !active.newer && bottom) jump();
     viewportHeight = height;
+  }
+  function scheduleViewport() {
+    if (dialog.open && dialog.classList.contains('ct-invite-sheet')) {
+      if (viewportFrame) cancelAnimationFrame(viewportFrame);
+      updateViewport();
+      return;
+    }
+    if (!viewportFrame) viewportFrame = requestAnimationFrame(updateViewport);
   }
   mobile.addEventListener(
     'change',
@@ -725,8 +779,12 @@ export async function initChat() {
     { signal },
   );
   const sync = () => void refresh();
-  window.visualViewport?.addEventListener('resize', viewport, { signal });
-  window.visualViewport?.addEventListener('scroll', viewport, { signal });
+  visual?.addEventListener('resize', scheduleViewport, { signal });
+  visual?.addEventListener('scroll', scheduleViewport, { signal });
+  window.addEventListener('resize', scheduleViewport, { signal });
+  root.addEventListener('focusin', scheduleViewport, { signal });
+  root.addEventListener('focusout', scheduleViewport, { signal });
+  signal.addEventListener('abort', () => cancelAnimationFrame(viewportFrame), { once: true });
   document.addEventListener('visibilitychange', sync, { signal });
   window.addEventListener('focus', sync, { signal });
   window.addEventListener('mallin:chat-notified', sync, { signal });
@@ -768,7 +826,7 @@ export async function initChat() {
     if (event === 'SIGNED_OUT' || (session?.user && session.user.id !== user.id))
       queueMicrotask(resetSession);
   });
-  viewport();
+  updateViewport();
   void refresh();
   // Capacity alerts give administrators a direct link to the report.
   if (new URLSearchParams(location.search).get('storage') === '1') {

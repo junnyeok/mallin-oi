@@ -100,6 +100,31 @@ test('chat list escapes user text and never renders executable avatar URLs', asy
   }
 });
 
+test('chat avatar and nickname links target the displayed member profile', async () => {
+  const { contact, timeline } = runInNewContext(
+    withoutImports(await source('chat-view')) + '\n({contact, timeline})',
+    {
+      publicProfileHref: (id) => '/profile.html?user=' + encodeURIComponent(id),
+      renderTextWithEmoticons: (body) => body,
+    },
+  );
+  const me = { id: 'me', nickname: '새싹오이' };
+  const peer = { id: 'friend', nickname: '토마토 & 오이', profile_image_url: '/images/friend.png' };
+  const room = { kind: 'direct', members: [me, peer] };
+  assert.match(contact(room, me.id), /href="\/profile\.html\?user=friend"[\s\S]*<img[\s\S]*<h2>토마토 &amp; 오이<\/h2>[\s\S]*<\/a>$/);
+  assert.match(contact({ kind: 'self', members: [me] }, me.id), /href="\/profile\.html\?user=me"/);
+
+  const group = { ...room, kind: 'group', title: '산책 모임' };
+  assert.doesNotMatch(contact(group, me.id), /href=/);
+  const message = { id: 1, sender_id: peer.id, created_at: '2026-12-27T11:00:00Z', body: '안녕' };
+  const groupMessage = timeline([message], group, me.id);
+  assert.match(groupMessage, /class="ct-sender-avatar" href="\/profile\.html\?user=friend"/);
+  assert.match(groupMessage, /class="ct-sender-name" href="\/profile\.html\?user=friend"/);
+  const departedMessage = timeline([{ ...message, sender_id: 'former' }], group, me.id);
+  assert.match(departedMessage, /이전 참여자/);
+  assert.doesNotMatch(departedMessage, /href=/);
+});
+
 const { addPage, formatBytes } = runInNewContext(
   withoutImports(await source('chat-history')) + '\n({addPage, formatBytes})',
 );
@@ -258,12 +283,15 @@ test('chat room info leaves retention to the service and keeps participant contr
     { publicProfileHref: (id) => '/profile.html?user=' + id },
   );
   assert.doesNotMatch(shell(), /ct-expiry|data-cmd="expiry"/);
+  assert.doesNotMatch(shell(), /data-cmd="self"/);
   assert.match(memberRow({ id: 'b', nickname: '오이소녀' }, false), /data-member="b"\s+aria-label="오이소녀 신고 및 차단"/);
   assert.doesNotMatch(memberRow({ id: 'a', nickname: '새싹오이' }, true), /data-member=/);
 });
 
-test('new chat shows people immediately and focuses its heading without opening the keyboard', async () => {
+test('new chat focuses its heading and chooses conversation type by the other members selected', async () => {
   const focused = [];
+  const conversations = [];
+  const opened = [];
   const list = { isConnected: true, querySelectorAll: () => [] };
   const elements = {
     '[data-cmd="close"]': {},
@@ -281,25 +309,55 @@ test('new chat shows people immediately and focuses its heading without opening 
     addEventListener() {},
     removeAttribute() {},
     showModal() { this.open = true; },
+    close() { this.open = false; },
   };
   const init = runInNewContext(withoutImports(await source('chat-sheet')) + '\ninitChatSheet', {
     search: () => '<input type="search">',
     control: () => '<button data-cmd="close">닫기</button>',
-    memberRow: (person) => '<li>' + person.nickname + '</li>',
+    memberRow: (person, self) => '<li>' + person.nickname + (self ? ' (나)' : '') + '</li>',
+    escape: (value) => value,
+    icon: () => '',
   });
   const sheet = init(dialog, {
     userId: 'a',
+    loadSelfProfile: async () => ({ id: 'a', nickname: '새싹오이' }),
+    refresh: async (id) => opened.push(id),
     async request(name, args) {
-      assert.equal(name, 'chat_people');
-      assert.equal(args.p_query, '');
-      return [{ id: 'b', nickname: '오이소녀' }];
+      if (name === 'chat_people') {
+        assert.equal(args.p_query, '');
+        return [{ id: 'b', nickname: '오이소녀' }, { id: 'c', nickname: '토마토' }];
+      }
+      conversations.push({ name, args });
+      return name === 'chat_create_self' ? 'self-room' : 'other-room';
     },
   });
-  sheet.choose();
-  await new Promise((resolve) => setImmediate(resolve));
+  async function choosePeople(...ids) {
+    sheet.choose();
+    await new Promise((resolve) => setImmediate(resolve));
+    for (const id of ids) list.onclick({ target: { closest: () => ({ dataset: { person: id } }) } });
+  }
+  await choosePeople('a');
   assert.match(dialog.innerHTML, /id="ctSheetTitle" tabindex="-1" autofocus/);
   assert.deepEqual(focused, [true]);
-  assert.match(list.innerHTML, /오이소녀/);
+  assert.match(list.innerHTML, /새싹오이 \(나\).*오이소녀/);
+  assert.equal(elements['.ct-primary'].textContent, '나와의 채팅 시작');
+  await elements['.ct-primary'].onclick();
+  assert.equal(conversations[0].name, 'chat_create_self');
+
+  await choosePeople('a', 'b');
+  assert.equal(elements['.ct-subject'].hidden, true);
+  await elements['.ct-primary'].onclick();
+  assert.equal(conversations[1].name, 'chat_create');
+  assert.deepEqual([...conversations[1].args.p_member_ids], ['b']);
+  assert.equal(conversations[1].args.p_title, null);
+
+  await choosePeople('a', 'b', 'c');
+  assert.equal(elements['.ct-subject'].hidden, false);
+  elements['.ct-subject'].value = '새로운 모임';
+  await elements['.ct-primary'].onclick();
+  assert.deepEqual([...conversations[2].args.p_member_ids], ['b', 'c']);
+  assert.equal(conversations[2].args.p_title, '새로운 모임');
+  assert.deepEqual(opened, ['self-room', 'other-room', 'other-room']);
 });
 
 test('chat retries the message without uploading an already prepared video twice', async () => {
@@ -351,4 +409,93 @@ test('chat documents bypass video processing and canceled sends never post a mes
   });
   const options = { userId: 'alice', signal: controller.signal, prepared: {} };
   await assert.rejects(send(assert.fail, { p_room_id: 'room' }, file, options), { name: 'AbortError' });
+});
+
+test('photos and albums render as a single media stack without exposing filenames in the message', async () => {
+  const { timeline, shell } = runInNewContext(
+    withoutImports(await source('chat-view')) + '\n({timeline, shell})',
+    { renderTextWithEmoticons: (body) => body, formatBytes: String, seoulTime: String },
+  );
+  const photo = { name: 'IMG_7078.jpeg', type: 'image/jpeg', storage: 'r2' };
+  const message = {
+    id: 123, sender_id: 'a', has_attachment: true, body: '첨부파일', created_at: new Date().toISOString(),
+  };
+  const render = (attachment) => timeline([{ ...message, attachment }], { members: [] }, 'a');
+  assert.match(shell(), /id="ctPhotos" multiple accept="image\/\*,video\/\*"/);
+  for (const item of [photo, { ...photo, storage: undefined }, { ...photo, type: 'video/mp4' }]) {
+    const single = render(item);
+    assert.match(single, /data-album="123"/);
+    assert.doesNotMatch(single, /IMG_7078|첨부파일|ct-photo-count|data-download/);
+  }
+  const group = render({ ...photo, items: Array(10).fill(photo) });
+  assert.equal(group.match(/data-album=/g).length, 1);
+  assert.equal(group.match(/data-item=/g).length, 3);
+  assert.equal(group.match(/data-receipt-for=/g).length, 1);
+  assert.match(group, /묶음 10개 보기/);
+  assert.doesNotMatch(group, /IMG_7078|첨부파일|data-download/);
+  assert.match(render({ type: 'application/pdf', name: '문서.pdf' }), /data-download="123".*\n.*문서.pdf/);
+  assert.match(render(null), /보관 기간이 지난/);
+});
+
+test('album validates the entire selection before uploads and resumes from a failed item in order', async () => {
+  const uploaded = [];
+  const commits = [];
+  const send = runInNewContext(withoutImports(await source('chat-files')) + '\nsendFile', {
+    async uploadMedia({ file }) {
+      uploaded.push(file.name);
+      if (uploaded.length === 2) throw Error('offline');
+      return { path: 'chat/alice/' + file.name };
+    },
+  });
+  const request = async (name, params) => {
+    assert.equal(name, 'chat_send_album');
+    commits.push(params);
+    if (commits.length === 1) throw Error('lost response');
+  };
+  const options = { userId: 'alice', signal: new AbortController().signal, prepared: {} };
+  const args = { p_room_id: 'room', p_client_id: 'key', p_body: '' };
+  const files = ['3.png','1.png','2.png'].map((name) => ({ name, size: 8 }));
+  for (const bad of [[], Array(11).fill(files[0]), [...files, { name: 'private.txt', size: 32 }]]) {
+    await assert.rejects(send(request, args, bad, options));
+  }
+  assert.deepEqual(uploaded, []);
+  await assert.rejects(send(request, args, files, options), /offline/);
+  assert.equal(commits.length, 0);
+  await assert.rejects(send(request, args, files, options), /lost response/);
+  await send(request, args, files, options);
+  assert.deepEqual(uploaded, ['3.png','1.png','1.png','2.png']);
+  for (const payload of commits) {
+    assert.equal(payload.p_client_id, 'key');
+    assert.deepEqual(Array.from(payload.p_files, (file) => file.name), ['3.png','1.png','2.png']);
+  }
+});
+
+test('native gallery reads confirmed handles in chunks and releases them on completion', async () => {
+  const { nativeItems, releaseGalleryFiles } = runInNewContext(
+    withoutImports(await source('chat-gallery')) + '\n({ nativeItems, releaseGalleryFiles })',
+    { Blob, File, atob },
+  );
+  const offsets = [], released = [];
+  const bridge = {
+    async postMessage({ action, offset, id }) {
+      if (action === 'chatGalleryRelease') return released.push(id);
+      if (id === 'stale') throw Error('UNAVAILABLE');
+      assert.equal(action, 'chatGalleryRead');
+      offsets.push(offset);
+      return btoa('abcdefg'.slice(offset, offset + 3));
+    },
+  };
+  const descriptor = { name: 'test.jpg', type: 'image/jpeg', size: 7 };
+  const chosen = nativeItems(bridge, [{ ...descriptor, id: 'ok' }, { ...descriptor, id: 'stale' }]);
+  const cancel = new AbortController();
+  assert.deepEqual(offsets, []);
+  const file = await chosen[0].read(cancel.signal, () => {});
+  assert.equal(await file.text(), 'abcdefg');
+  assert.equal(file.type, 'image/jpeg');
+  assert.deepEqual(offsets, [0, 3, 6]);
+  await assert.rejects(chosen[1].read(cancel.signal, () => {}), { reselect: true });
+  cancel.abort();
+  await assert.rejects(chosen[0].read(cancel.signal, () => {}), { name: 'AbortError' });
+  releaseGalleryFiles(chosen);
+  assert.deepEqual(released, ['ok', 'stale']);
 });

@@ -32,6 +32,15 @@ const methods = new Map([
     ],
   ],
   [
+    'chat_send_album',
+    [
+      ['p_room_id', 'uuid'],
+      ['p_body', 'text'],
+      ['p_client_id', 'uuid'],
+      ['p_files', 'jsonb'],
+    ],
+  ],
+  [
     'chat_send_media',
     [
       ['p_room_id', 'uuid'],
@@ -56,6 +65,7 @@ const methods = new Map([
       ['p_message_id', 'bigint'],
       ['p_path', 'text'],
       ['p_secret_password', 'text', null],
+      ['p_index', 'integer', 0],
     ],
   ],
   [
@@ -130,7 +140,9 @@ const methods = new Map([
 async function rpc(db, person, name, args = {}) {
   const fields = methods.get(name);
   if (!fields) throw Error('Unsupported preview operation');
-  const values = fields.map(([key, , fallback]) => args[key] ?? fallback);
+  const values = fields.map(([key, type, fallback]) =>
+    type === 'jsonb' ? JSON.stringify(args[key]) : args[key] ?? fallback,
+  );
   const columns = fields.map(([key, type], i) => key + ' => $' + (i + 1) + '::' + type);
   return db.transaction(async (tx) => {
     if (person) {
@@ -302,6 +314,7 @@ export async function startChat() {
     '070000_site_chat_policy_only',
     '080000_site_chat_inbox_leave',
     '090000_site_chat_self',
+    '100000_site_chat_albums',
   ]) {
     await db.exec(await readSql('supabase/migrations/20261227' + name + '.sql'));
   }

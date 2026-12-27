@@ -1,13 +1,14 @@
 import { formatBytes, seoulTime } from './chat-history.js';
 import { requireLogin } from './auth-store.js';
 import { getBlockedMemberIds, setCommunityMemberBlocked, showCommunityReport } from './community-safety.js?v=20261227-05';
-import { escape, icon, control, search, memberRow } from './chat-view.js?v=20261227-05';
+import { escape, icon, control, search, memberRow } from './chat-view.js?v=20261227-06';
 
-export function initChatSheet(dialog, { userId, request, refresh, leave, blocked }) {
-  function open(title, content, { back, choosePeople = false } = {}) {
+export function initChatSheet(dialog, { userId, loadSelfProfile, request, refresh, leave, blocked }) {
+  function open(title, content, { back, choosePeople = false, inviting = false } = {}) {
     const heading = `<h2 id="ctSheetTitle"${choosePeople ? ' tabindex="-1" autofocus' : ''}>${title}</h2>`;
     dialog.removeAttribute('aria-describedby');
     dialog.classList.toggle('ct-choose-sheet', choosePeople);
+    dialog.classList.toggle('ct-invite-sheet', inviting);
     dialog.innerHTML = `<div class="ct-title">${back
       ? `<div class="ct-sheet-heading">${control('sheet-back', 'back', '뒤로')}${heading}</div>`
       : heading}
@@ -18,7 +19,7 @@ export function initChatSheet(dialog, { userId, request, refresh, leave, blocked
     if (choosePeople) dialog.querySelector('#ctSheetTitle').focus({ preventScroll: true });
   }
   dialog.onclose = () => {
-    dialog.classList.remove('ct-choose-sheet');
+    dialog.classList.remove('ct-choose-sheet', 'ct-invite-sheet');
     dialog.replaceChildren();
   };
   dialog.addEventListener('click', (e) => {
@@ -44,12 +45,14 @@ export function initChatSheet(dialog, { userId, request, refresh, leave, blocked
       room ? '참여자 초대' : '새 채팅',
       `
       ${search('ctPeople', '닉네임 검색')}
-      <div class="ct-chips"></div>
-      <input class="ct-subject" aria-label="단체 채팅방 이름" placeholder="단체 채팅방 이름 (선택)" maxlength="40" hidden>
-      <p class="ct-hint">${room ? '새로 초대한 사람은 초대 후 메시지부터 볼 수 있어.' : '두 명 이상 선택하면 단체 채팅이 시작돼.'}</p>
-      <ul class="ct-people" aria-label="회원 목록"></ul>
+      <div class="ct-choose-content">
+        <div class="ct-chips"></div>
+        <input class="ct-subject" aria-label="단체 채팅방 이름" placeholder="단체 채팅방 이름 (선택)" maxlength="40" hidden>
+        <p class="ct-hint">${room ? '새로 초대한 사람은 초대 후 메시지부터 볼 수 있어.' : '내 닉네임만 선택하면 나와의 채팅이 열려.'}</p>
+        <ul class="ct-people" aria-label="회원 목록"></ul>
+      </div>
       <button class="ct-primary" disabled>${room ? '초대하기' : '채팅 시작'}</button>`,
-      { choosePeople: true },
+      { choosePeople: true, inviting: !!room },
     );
     const list = dialog.querySelector('ul');
     const chips = dialog.querySelector('.ct-chips');
@@ -57,15 +60,34 @@ export function initChatSheet(dialog, { userId, request, refresh, leave, blocked
     const title = dialog.querySelector('.ct-subject');
     const confirm = dialog.querySelector('.ct-primary');
     const error = dialog.querySelector('[role=alert]');
+    if (room) {
+      input.closest('.ct-search').onmousedown = (event) => {
+        if (event.button !== 0 || document.activeElement === input) return;
+        // Avoid the native scroll-to-input before the keyboard is visible.
+        event.preventDefault();
+        input.focus({ preventScroll: true });
+      };
+      input.enterKeyHint = 'done';
+      input.onkeydown = (event) => {
+        if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        input.blur();
+      };
+    }
+    const selfProfile = room ? null : loadSelfProfile();
+    const selectedOthers = () => [...selected.keys()].filter((id) => id !== userId);
     let people = [],
       timer,
       queryId = 0;
 
     function update() {
       error.textContent = '';
-      title.hidden = !!room || selected.size < 2;
+      const otherCount = selectedOthers().length;
+      const selfOnly = !otherCount && selected.has(userId);
+      title.hidden = !!room || otherCount < 2;
       confirm.textContent =
-        (room ? '초대하기' : '채팅 시작') + (selected.size ? ` · ${selected.size}명` : '');
+        (room ? '초대하기' : selfOnly ? '나와의 채팅 시작' : '채팅 시작') +
+        (otherCount ? ` · ${otherCount}명` : '');
       confirm.disabled = !selected.size;
       chips.innerHTML = [...selected.values()]
         .map(
@@ -74,36 +96,39 @@ export function initChatSheet(dialog, { userId, request, refresh, leave, blocked
         )
         .join('');
       for (const btn of list.querySelectorAll('[data-person]')) {
-        const chosen = selected.has(btn.dataset.person);
+        const id = btn.dataset.person;
+        const chosen = selected.has(id);
         btn.setAttribute('aria-pressed', String(chosen));
-        btn.disabled = !chosen && selected.size >= limit;
+        btn.disabled = !chosen && id !== userId && otherCount >= limit;
       }
     }
     chips.onclick = list.onclick = (e) => {
       const id = e.target.closest('button')?.dataset.person;
       if (!id) return;
-      if (!selected.delete(id) && selected.size < limit)
-        selected.set(
-          id,
-          people.find((p) => p.id === id),
-        );
+      if (!selected.delete(id) && (id === userId || selectedOthers().length < limit)) {
+        const person = people.find((p) => p.id === id);
+        if (person) selected.set(id, person);
+      }
       update();
     };
     async function query() {
       const current = ++queryId;
+      const value = input.value.trim();
       list.innerHTML = '<li class="chat-state">검색 중…</li>';
-      try {
-        const result = await request('chat_people', { p_query: input.value.trim() });
-        if (!list.isConnected || current !== queryId) return;
-        people = result.filter((person) => !existing.has(person.id));
-        list.innerHTML =
-          people.map((p) => memberRow(p, false, true)).join('') ||
-          '<li class="chat-state">선택할 수 있는 회원이 없어.</li>';
-        update();
-      } catch {
-        if (current === queryId)
-          list.innerHTML = '<li class="chat-state">회원 목록을 불러오지 못했어.</li>';
-      }
+      const [result, own] = await Promise.allSettled([
+        request('chat_people', { p_query: value }),
+        selfProfile,
+      ]);
+      if (!list.isConnected || current !== queryId) return;
+      people = result.status === 'fulfilled' ? result.value.filter((person) => !existing.has(person.id)) : [];
+      const me = own.status === 'fulfilled' ? own.value : null;
+      if (me?.nickname.toLowerCase().includes(value.toLowerCase())) people.unshift(me);
+      const rows = people.map((person) => memberRow(person, person.id === userId, true)).join('');
+      list.innerHTML =
+        result.status === 'rejected'
+          ? rows + '<li class="chat-state">회원 목록을 불러오지 못했어.</li>'
+          : rows || '<li class="chat-state">선택할 수 있는 회원이 없어.</li>';
+      update();
     }
     input.oninput = () => {
       ++queryId;
@@ -113,21 +138,30 @@ export function initChatSheet(dialog, { userId, request, refresh, leave, blocked
       }, 200);
     };
     confirm.onclick = async () => {
-      const p_member_ids = [...selected.keys()];
-      if (!p_member_ids.length) return;
+      if (!selected.size || dialog.inert) return;
+      const p_member_ids = selectedOthers();
+      const selfOnly = !p_member_ids.length;
       dialog.inert = true;
       try {
-        const id = room
-          ? await request('chat_invite', { p_room_id: room.id, p_member_ids })
-          : await request('chat_create', {
-              p_member_ids,
-              p_title: title.hidden ? null : title.value.trim() || null,
-            });
+        let id;
+        if (room) {
+          await request('chat_invite', { p_room_id: room.id, p_member_ids });
+          id = room.id;
+        } else if (selfOnly) {
+          id = await request('chat_create_self');
+        } else {
+          id = await request('chat_create', {
+            p_member_ids,
+            p_title: title.hidden ? null : title.value.trim() || null,
+          });
+        }
         if (!list.isConnected) return;
         dialog.close();
-        await refresh(room ? room.id : id);
+        await refresh(id);
       } catch {
-        error.textContent = '대화를 시작할 수 없어. 참여자와 연결 상태를 확인해줘.';
+        error.textContent = selfOnly
+          ? '나와의 채팅을 열지 못했어. 다시 시도해줘.'
+          : '대화를 시작할 수 없어. 참여자와 연결 상태를 확인해줘.';
       } finally {
         dialog.inert = false;
       }

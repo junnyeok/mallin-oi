@@ -17,6 +17,12 @@ export function escape(value) {
 }
 
 const shapes = {
+  photo: '<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m3 17 4-4 3 3 5-5 6 6"/>',
+  photos: '<rect x="7" y="3" width="14" height="14" rx="3"/><path d="M3 7v11a3 3 0 0 0 3 3h11M8 14l4-4 2 2 2-2 5 5"/><path d="M16 7h.1"/>',
+  heart: '<path d="M12 21C7 17 2 13 2 8a5 5 0 0 1 10-1A5 5 0 0 1 22 8c0 5-5 9-10 13Z"/>',
+  video: '<circle cx="12" cy="12" r="9.2"/><path d="m10 8 6 4-6 4Z" fill="currentColor"/>',
+  plus: '<path d="M5 12h14M12 5v14"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6m-12 5h8m-8 4h6"/>',
   clip: '<path d="M19.5 11.5 11 20a6 6 0 0 1-8.5-8.5L12.2 2a4.15 4.15 0 0 1 5.9 5.9l-9.6 9.6a2.25 2.25 0 0 1-3.2-3.2L14 5.6" transform="translate(1 0.8) scale(.94)"/>',
   play: '<path d="m8 5 11 7-11 7Z" fill="currentColor"/>',
   download: '<path d="M12 3v12m-5-5 5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
@@ -53,6 +59,11 @@ function avatar(person) {
   return `<span class="ct-avatar" data-initial="${escape([...name][0])}" style="background:${tone}" aria-hidden="true">${
     safe ? `<img alt="" referrerpolicy="no-referrer" src="${escape(src)}">` : escape([...name][0])
   }</span>`;
+}
+
+function memberProfileLink(person, content, className) {
+  return `<a class="${className}" href="${escape(publicProfileHref(person.id))}"
+    aria-label="${escape(nickname(person))} 프로필로 이동">${content}</a>`;
 }
 
 const others = (room, userId) => room.members.filter((p) => p.id !== userId);
@@ -123,7 +134,7 @@ export function shell() {
   return `<section class="ct-inbox" aria-label="채팅 목록">
     <div class="ct-inbox-top">
       <div class="ct-title"><h1><img src="./assets/images/notification-icons/chat.svg" alt="">채팅</h1>
-        <div class="ct-tools"><button type="button" class="ct-self-chat" data-cmd="self">${selfChatName}</button>${control('new', 'compose', '새 채팅')}</div></div>
+        <div class="ct-tools">${control('new', 'compose', '새 채팅')}</div></div>
       ${search('ctQuery', '채팅방, 이름 검색')}
       <div class="ct-filters" role="group" aria-label="채팅 필터">
         <button data-filter="all" aria-pressed="true">전체</button>
@@ -157,6 +168,7 @@ export function shell() {
       <div class="ct-upload" hidden><span role="status"></span><progress data-media-progress max="1"></progress><button type="button" data-cmd="cancel-upload">취소</button></div>
       <form class="ct-compose">
         <input type="file" id="ctFile" hidden>
+        <input type="file" id="ctPhotos" multiple accept="image/*,video/*" hidden>
         ${control('attach', 'clip', '파일 첨부 (영상 10분·사진 20MB·파일 50MB)')}
         ${control('smile', 'smile', '이모티콘')}
         <div id="ctInput" class="ct-input" contenteditable="true" role="textbox" aria-label="메시지" aria-multiline="true" aria-placeholder="메시지 입력" enterkeyhint="send" data-empty></div>
@@ -170,8 +182,12 @@ export function shell() {
 
 export function contact(room, userId) {
   const subtitle = room.kind === 'group' ? `단체 채팅 · ${room.members.length}명` : room.kind === 'self' ? '나만 보기' : '1:1 채팅';
-  return `${roomImage(room, userId)}<div><h2>${escape(roomName(room, userId))}</h2>
+  const label = `${roomImage(room, userId)}<div class="ct-contact-name"><h2>${escape(roomName(room, userId))}</h2>
     <span>${subtitle}</span></div>`;
+  const member = room.kind === 'self'
+    ? room.members.find((person) => person.id === userId)
+    : room.kind === 'direct' ? others(room, userId)[0] : null;
+  return member ? memberProfileLink(member, label, 'ct-contact-profile') : label;
 }
 
 export function memberRow(person, self, select = false) {
@@ -194,6 +210,21 @@ function sameRun(a, b) {
   );
 }
 
+function isVisualMedia(file) {
+  return file && ((file.storage === 'r2' && file.type.startsWith('video/')) || /^image\/(jpeg|png|gif|webp)$/.test(file.type));
+}
+
+function albumButton(message) {
+  const items = message.attachment.items || [message.attachment];
+  const stack = items.length > 1;
+  const count = stack ? `<span class="ct-photo-count">${icon('photos')}${items.length}</span>` : '';
+  const cards = items.slice(0, 3).map((item, index) =>
+    `<span class="ct-photo-card" data-item="${index}">${item.type.startsWith('video/') ? icon('play') : ''}</span>`
+  ).reverse().join('');
+  return `<button type="button" class="ct-photo${stack ? ' is-album' : ''}" data-album="${escape(message.id)}"
+    aria-label="${stack ? '묶음 ' + items.length + '개 보기' : items[0].type.startsWith('video/') ? '동영상 재생' : '사진 보기'}">${cards}${count}</button>`;
+}
+
 function messageBody(message) {
   const file = message.attachment;
   const caption =
@@ -202,11 +233,12 @@ function messageBody(message) {
       : renderTextWithEmoticons(message.body, { imageClass: 'ct-sticker' });
   if (!message.has_attachment) return caption;
   if (!file) return caption + '<span class="ct-file-expired">보관 기간이 지난 첨부파일이야.</span>';
-  const playable = file.storage === 'r2' && file.type.startsWith('video/');
+  if (isVisualMedia(file))
+    return albumButton(message) + (caption ? `<div class="ct-photo-caption">${caption}</div>` : '');
   return (
     caption +
     `<button type="button" class="ct-file" data-download="${escape(message.id)}">
-    <strong>${icon(playable ? 'play' : 'download')}${escape(file.name)}</strong><small>${formatBytes(file.size_bytes)} · ${playable ? '동영상 재생' : '다운로드'}</small>
+    <strong>${icon('download')}${escape(file.name)}</strong><small>${formatBytes(file.size_bytes)} · 다운로드</small>
     <small>${seoulTime(file.expires_at)} 만료 (한국 시간)</small></button>`
   );
 }
@@ -227,13 +259,24 @@ export function timeline(messages, room, userId, boundary) {
       const start = message.id === boundary;
       const joined = sameRun(prev, message) && !start;
       const end = !sameRun(message, next) || next?.id === boundary;
+      const showSender = !own && !joined;
+      let senderAvatar = '';
+      let senderName = '';
+      if (showSender) {
+        senderAvatar = sender ? memberProfileLink(sender, avatar(sender), 'ct-sender-avatar') : avatar();
+        if (room.kind === 'group') {
+          senderName = sender
+            ? memberProfileLink(sender, escape(nickname(sender)), 'ct-sender-name')
+            : '이전 참여자';
+        }
+      }
       return `${newDay ? `<div class="ct-date">${date}</div>` : ''}
       ${start ? '<div class="ct-boundary">여기부터 안 읽은 메시지</div>' : ''}
       <div data-mid="${escape(message.id)}" class="ct-line${own ? ' is-mine' : ''}${joined ? ' is-joined' : ''}">
-        ${!own && !joined ? avatar(sender) : ''}
+        ${senderAvatar}
         <div class="ct-content">
-          ${!own && !joined && room.kind === 'group' ? `<strong>${sender ? escape(nickname(sender)) : '이전 참여자'}</strong>` : ''}
-          <div class="ct-bubble${sticker ? ' is-sticker' : ''}">${messageBody(message)}</div>
+          ${senderName ? `<strong>${senderName}</strong>` : ''}
+          <div class="ct-bubble${sticker ? ' is-sticker' : isVisualMedia(message.attachment) ? ' is-photo' : ''}">${messageBody(message)}</div>
         </div>
         ${receipt || end ? `<div class="ct-message-meta">
           ${receipt ? `<span class="ct-receipt" data-receipt-for="${escape(message.id)}" hidden></span>` : ''}

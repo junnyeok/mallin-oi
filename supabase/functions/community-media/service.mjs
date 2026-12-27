@@ -82,6 +82,10 @@ function checkUpload({ scope, roomId, contentType, size, duration, name }) {
   }
 }
 
+function inlineMedia(type) {
+  return extensions.has(type) && /^(video|image)\//.test(type);
+}
+
 function disposition(name, type, inline) {
   const ext = extensions.get(type);
   const fallback = `attachment.${ext}`;
@@ -212,7 +216,7 @@ export function createR2(client, baseUrl) {
       const headers = {
         'Content-Type': type,
         'Cache-Control': 'private, no-store',
-        'Content-Disposition': disposition(name, type, type.startsWith('video/')),
+        'Content-Disposition': disposition(name, type, inlineMedia(type)),
       };
       const response = await call(path, 'POST', { uploads: '' }, { headers });
       const uploadId = field(await response.text(), 'UploadId');
@@ -273,9 +277,11 @@ export function createR2(client, baseUrl) {
       }
       return new Uint8Array(await response.arrayBuffer());
     },
-    async signRead(path, seconds, forceDownload) {
+    async signRead(path, seconds, forceDownload, inlineImage) {
       const params = { 'X-Amz-Expires': seconds };
       if (forceDownload) params['response-content-disposition'] = 'attachment';
+      // Older photos were stored with a download disposition.
+      else if (inlineImage) params['response-content-disposition'] = 'inline';
       return (await client.sign(url(path, params), { method: 'GET', aws: { signQuery: true } })).url;
     },
     async remove(path) {
@@ -401,11 +407,12 @@ async function cleanup(admin, r2) {
 }
 
 async function read(body, userRpc, r2, now) {
-  const { path, roomId, messageId, secretPassword, download } = body;
+  const { path, roomId, messageId, secretPassword, download, index } = body;
   const chat =
     typeof roomId === 'string' && uuid.test(roomId) && Number.isSafeInteger(messageId) && messageId > 0;
   const privatePost = typeof path === 'string' && privatePath.exec(path)?.[1] === 'private-post';
   check(chat ? path == null : privatePost && roomId == null && messageId == null);
+  check(index === undefined || (chat && Number.isInteger(index) && index >= 0 && index < 10));
   check(
     secretPassword == null ||
       (privatePost && typeof secretPassword === 'string' && secretPassword.length <= 2048),
@@ -414,6 +421,7 @@ async function read(body, userRpc, r2, now) {
     p_room_id: roomId ?? null,
     p_message_id: messageId ?? null,
     p_path: path ?? null,
+    ...(index === undefined ? {} : { p_index: index }),
     ...(secretPassword == null ? {} : { p_secret_password: secretPassword }),
   });
   const match = typeof grant?.path === 'string' && privatePath.exec(grant.path);
@@ -432,7 +440,9 @@ async function read(body, userRpc, r2, now) {
     seconds = Math.min(seconds, Math.floor((Date.parse(grant.expires_at) - now()) / 1000));
     check(seconds > 0, 403, forbidden);
   }
-  return reply({ url: await r2.signRead(grant.path, seconds, video && !!download) });
+  const forceDownload = inlineMedia(grant.type) && !!download;
+  const inlineImage = grant.type.startsWith('image/') && !download;
+  return reply({ url: await r2.signRead(grant.path, seconds, forceDownload, inlineImage) });
 }
 
 export function createCommunityMedia({

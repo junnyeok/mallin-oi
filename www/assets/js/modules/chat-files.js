@@ -1,5 +1,4 @@
 import { prepareClip, uploadMedia, readMedia } from './community-media.js';
-import { seoulTime } from './chat-history.js';
 
 const types = {
   jpg: 'image/jpeg',
@@ -25,7 +24,7 @@ const types = {
 export const acceptedFiles = Object.keys(types)
   .map((ext) => '.' + ext)
   .join(',');
-function typeOf(file) {
+export function typeOf(file) {
   const ext = file.name.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase();
   return Object.hasOwn(types, ext) ? types[ext] : '';
 }
@@ -47,75 +46,59 @@ export function fileError(file) {
   return '';
 }
 
-export async function sendFile(request, args, source, { userId, onProgress, signal, prepared }) {
-  const problem = fileError(source);
-  if (problem) throw Error(problem);
+export const CHAT_ALBUM_LIMIT = 10;
+
+async function uploadOne(source, { userId, roomId, onProgress, signal }) {
+  signal.throwIfAborted();
+  // Read a selected native file only when its turn comes, never the whole album.
+  if (source.read) source = await source.read(signal, onProgress);
   const kind = typeOf(source);
   const { file, duration } = kind.startsWith('video/')
     ? await prepareClip(source, onProgress, signal)
     : { file: source };
-  const roomId = args.p_room_id;
-  if (!prepared.path) {
-    const media = await uploadMedia({
-      file,
-      duration,
-      scope: 'chat',
-      roomId,
+  const media = await uploadMedia({
+    file,
+    duration,
+    scope: 'chat',
+    roomId,
+    userId,
+    signal,
+    onProgress,
+    contentType: duration ? file.type : kind,
+  });
+  return { name: file.name, path: media.path };
+}
+
+export async function sendFile(request, args, source, { userId, onProgress, signal, prepared }) {
+  const files = Array.isArray(source) ? source : [source];
+  if (!files.length || files.length > CHAT_ALBUM_LIMIT) throw Error('한 번에 10개까지 보낼 수 있어.');
+  for (const item of files) {
+    const problem = fileError(item);
+    if (problem) throw Error(problem);
+    if (files.length > 1 && !/^(image|video)\//.test(typeOf(item)))
+      throw Error('사진과 동영상만 묶어서 보낼 수 있어.');
+  }
+  // Commit the message once, after all transfers succeed. Keep completed uploads
+  // for this draft so a failed transfer or RPC can be retried without duplicates.
+  const done = (prepared.files ??= []);
+  for (let i = 0; i < files.length; i++) {
+    if (done[i]) continue;
+    done[i] = await uploadOne(files[i], {
       userId,
+      roomId: args.p_room_id,
       signal,
-      onProgress,
-      contentType: duration ? file.type : kind,
+      onProgress(value, label) {
+        const prefix = files.length > 1 ? `${i + 1}/${files.length} · ` : '';
+        onProgress?.(value === null ? null : (i + value) / files.length, prefix + label);
+      },
     });
-    prepared.path = media.path;
   }
   signal.throwIfAborted();
-  return request('chat_send_media', { ...args, p_name: file.name, p_path: prepared.path });
+  if (done.length > 1) return request('chat_send_album', { ...args, p_files: done });
+  return request('chat_send_media', { ...args, p_name: done[0].name, p_path: done[0].path });
 }
 
-export async function openChatFile(roomId, messageId, file, dialog, isCurrent) {
-  const video = file.type.startsWith('video/');
-  const url = await readMedia({ roomId, messageId, download: !video });
-  if (!isCurrent()) return;
-  if (!video) {
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = file.name;
-    link.rel = 'noopener noreferrer';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    return;
-  }
-  if (dialog.open) return;
-  dialog.innerHTML =
-    '<div class="ct-title"><h2 id="ctSheetTitle">동영상</h2><button class="ct-icon" type="button" aria-label="닫기">✕</button></div><video class="ct-movie" controls playsinline preload="metadata"></video><p class="ct-hint"></p>';
-  dialog.querySelector('button').onclick = () => dialog.close();
-  dialog.querySelector('p').textContent = file.name + ' · ' + seoulTime(file.expires_at) + ' 만료';
-  const player = dialog.querySelector('video');
-  const timer = setTimeout(
-    () => dialog.close(),
-    Math.max(0, Math.min(24 * 3600000, Date.parse(file.expires_at) - Date.now())),
-  );
-  dialog.addEventListener(
-    'close',
-    () => {
-      clearTimeout(timer);
-      player.pause();
-      player.removeAttribute('src');
-      player.load();
-    },
-    { once: true },
-  );
-  player.onerror = () => {
-    if (player.isConnected)
-      dialog.querySelector('p').textContent = '이 기기에서 재생할 수 없어. 창을 닫고 다시 열어줘.';
-  };
-  dialog.showModal();
-  player.src = url;
-  void player.play().catch(() => {});
-}
-
-// Fetch only names and expiry times for one visible page. File bytes are opt-in.
+// Fetch metadata for one page. Images are resolved separately near the viewport.
 export async function addAttachments(request, roomId, messages) {
   const files = messages.filter((m) => m.has_attachment);
   if (!files.length) return;
@@ -127,19 +110,25 @@ export async function addAttachments(request, roomId, messages) {
   for (const m of files) m.attachment = lookup.get(m.id);
 }
 
-function save(blob, name) {
+export async function legacyFile(request, roomId, messageId) {
+  const file = await request('chat_download', { p_room_id: roomId, p_message_id: messageId });
+  const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
+  const type = /^image\/(jpeg|png|gif|webp)$/.test(file.type) ? file.type : 'application/octet-stream';
+  return { blob: new Blob([bytes], { type }), name: file.name };
+}
+
+export async function downloadFile(request, roomId, messageId, file, isCurrent, index = 0) {
+  const cloud = file.storage === 'r2';
+  const url = cloud
+    ? await readMedia({ roomId, messageId, index, download: true })
+    : URL.createObjectURL((await legacyFile(request, roomId, messageId)).blob);
+  if (!cloud) setTimeout(() => URL.revokeObjectURL(url), 30000);
+  if (!isCurrent()) return;
   const link = document.createElement('a');
-  link.download = name;
-  link.href = URL.createObjectURL(blob);
+  link.href = url;
+  link.download = file.name;
+  link.rel = 'noopener noreferrer';
   document.body.append(link);
   link.click();
   link.remove();
-  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-}
-
-export async function downloadFile(request, roomId, messageId, isCurrent) {
-  const file = await request('chat_download', { p_room_id: roomId, p_message_id: messageId });
-  if (!isCurrent()) return;
-  const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
-  save(new Blob([bytes], { type: 'application/octet-stream' }), file.name);
 }
