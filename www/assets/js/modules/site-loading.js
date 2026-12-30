@@ -31,7 +31,7 @@ function loadingScene(href) {
     case 'profile':
       return ['방울토마토리토가 신분증을 뽑아주고 있어', 'profile'];
     case 'profile-setting':
-      return ['오이가 배경을 칠하고 테두리를 달고 있어', 'decorate'];
+      return ['오이소녀가 배경을 칠하고 테두리를 달고 있어', 'decorate-cucumbergirl'];
     case 'saved-articles':
       return ['가지소년이 저장한 글을 찾아주고 있어', 'saved'];
     case 'profile-history':
@@ -55,7 +55,7 @@ function loadingScene(href) {
     case 'mypage':
       return ['방울토마토리토가 내 서랍을 열고 있어', 'mypage'];
     case 'login':
-      return ['오이가 반갑게 문을 열어주고 있어', 'login'];
+      return ['테토당근이 대문을 활짝 열어주고 있어', 'login-carrot'];
     case 'signup':
       return ['파프리카걸이 꽃목걸이를 들고 마중 나왔어', 'signup'];
     case 'find-password':
@@ -63,15 +63,15 @@ function loadingScene(href) {
     case 'reset-password':
       return ['아보카도가 새 열쇠를 준비했어', 'reset-password'];
     case 'prev-mypage':
-      return ['방울토마토리토가 신분증을 확인하고 있어', 'check-id'];
+      return ['브로콜리 알바생이 회원증을 살펴보고 있어', 'check-id-broccoli'];
     case 'mfa':
-      return ['방울토마토리토가 방패를 한 겹 더 들었어', 'mfa'];
+      return ['구운계란 형님이 입구를 든든히 지키고 있어', 'mfa-grilled-egg'];
     case 'verify':
-      return ['방울토마토리토가 인증 편지를 열어보고 있어', 'verify'];
+      return ['오이소년이 우체통에서 인증 편지를 꺼내고 있어', 'verify-cucumberboy'];
     case 'social-callback':
-      return ['방울토마토리토가 로그인 퍼즐을 맞추고 있어', 'social'];
+      return ['브로콜리 알바생이 로그인 퍼즐을 맞추고 있어', 'social-broccoli'];
     case 'privacy':
-      return ['오이가 소중한 정보에 자물쇠를 채우고 있어', 'privacy'];
+      return ['구운계란 형님이 소중한 정보를 금고에 넣고 있어', 'privacy-grilled-egg'];
     case 'community-guidelines':
       return ['알감자 교수님이 말오닷 약속을 짚어주고 있어', 'guidelines'];
     default:
