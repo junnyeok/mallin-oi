@@ -450,15 +450,25 @@ html.bgm-modal-open body {
 
 .bgm-queue-loading {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
+  padding-inline: 12px;
   min-height: 0;
   height: min(560px, calc(var(--bgm-panel-available, 640px) - 68px));
   color: #476527;
   font-size: 16px;
   font-weight: 750;
   letter-spacing: -.035em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  text-align: center;
+}
+.bgm-queue-loading > img {
+  order: -1;
+  flex: none;
 }
 @media (prefers-reduced-motion: no-preference) {
   .bgm-queue-loading img { animation: bgm-queue-lift .62s ease-in-out infinite alternate; }

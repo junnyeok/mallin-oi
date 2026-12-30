@@ -219,28 +219,24 @@
   position: absolute;
   inset: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding-inline: var(--service-menu-gutter);
+  gap: 8px;
+  padding-inline: clamp(12px, 4vw, var(--service-menu-gutter));
   background: #f8fce9;
   color: #476527;
-  font: 750 17px/1.5 system-ui, sans-serif;
+  font: 750 clamp(15px, 4.2vw, 17px)/1.5 system-ui, sans-serif;
   letter-spacing: -.035em;
   word-break: keep-all;
   text-wrap: balance;
-  text-align: end;
+  text-align: center;
 }
 
-.service-menu__loading img {
+.service-menu__loading > img {
+  order: -1;
   flex: none;
   object-fit: contain;
-}
-
-@media (max-width: 28rem) {
-  .service-menu__panel.is-loading > .service-menu__loading {
-    padding-inline: max(12px, 50% - 8.5em) clamp(24px, 50% - 6em, 76px);
-  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
