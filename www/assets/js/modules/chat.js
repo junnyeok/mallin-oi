@@ -17,7 +17,7 @@ import { getCurrentUser, getNicknameValue, loginHref, saveRedirect } from './aut
 import { withAssetVersion } from './site-version.js';
 import { supabase } from './supabase-client.js';
 import { switchEmoticonPickerPack } from './emoticons.js';
-import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js?v=20261230-02';
+import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js?v=20261230-08';
 import { initChatSheet } from './chat-sheet.js?v=20261228-04';
 
 const CHAT_MEDIA_WAIT_MS = 10_000;

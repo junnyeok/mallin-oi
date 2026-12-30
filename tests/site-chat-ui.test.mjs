@@ -151,7 +151,7 @@ test('chat avatar and nickname links target the displayed member profile', async
   assert.doesNotMatch(departedMessage, /href=/);
 });
 
-test('read receipt badges support received and sent messages and stay off in self chat', async () => {
+test('received receipts follow the timestamp, sent receipts precede it, and self chat has none', async () => {
   const timeline = runInNewContext(withoutImports(await source('chat-view')) + '\ntimeline', {
     renderTextWithEmoticons: String,
   });
@@ -160,8 +160,12 @@ test('read receipt badges support received and sent messages and stay off in sel
 
   for (const kind of ['group', 'direct']) {
     const rows = timeline([incoming, outgoing], { kind, members: [] }, 'me');
-    assert.match(rows, /data-mid="1" class="ct-line"[\s\S]*data-receipt-for="1" hidden/);
-    assert.match(rows, /data-mid="2" class="ct-line is-mine"[\s\S]*data-receipt-for="2" hidden/);
+    const [receivedMeta, sentMeta] = Array.from(
+      rows.matchAll(/<div class="ct-message-meta">(.*?)<\/div>/gs),
+      ([, meta]) => meta,
+    );
+    assert.match(receivedMeta, /<time>.*<\/time>\s*<span class="ct-receipt" data-receipt-for="1" hidden>/);
+    assert.match(sentMeta, /<span class="ct-receipt" data-receipt-for="2" hidden><\/span>\s*<time>/);
   }
   const self = timeline([outgoing], { kind: 'self', members: [] }, 'me');
   assert.doesNotMatch(self, /data-receipt-for=/);
