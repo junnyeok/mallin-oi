@@ -1085,6 +1085,7 @@ export async function initCalendarGroupBar({
     groupLoadId: 0,
     backupStatus: BACKUP_STATUS.IDLE,
     mode: CALENDAR_MODES.PERSONAL,
+    revealTodayOnLoad: false,
     revealTodayOnRender: false,
   };
 
@@ -1123,10 +1124,14 @@ export async function initCalendarGroupBar({
 
   const backupButton = document.createElement('button');
   backupButton.type = 'button';
-  backupButton.className =
-    'calendar-group-bar__backup calendar-group-bar__backup--header';
-  backupButton.textContent = '백업';
+  backupButton.className = 'calendar-group-backup-sticker';
+  backupButton.dataset.calendarType = calendarType;
   backupButton.hidden = true;
+  backupButton.disabled = true;
+
+  const backupFeedback = document.createElement('p');
+  backupFeedback.className = 'sr-only';
+  backupFeedback.setAttribute('role', 'status');
 
   const panel = document.createElement('div');
   panel.className = 'calendar-group-bar__panel';
@@ -1163,11 +1168,11 @@ export async function initCalendarGroupBar({
   `;
 
   if (head) {
-    head.append(bar, backupButton);
+    head.append(bar);
   } else {
     pageRoot.prepend(bar);
-    bar.querySelector('.calendar-group-bar__actions')?.append(backupButton);
   }
+  pageRoot.append(backupButton, backupFeedback);
   bar.append(panel);
 
   let copyPaste = null;
@@ -1455,17 +1460,15 @@ export async function initCalendarGroupBar({
 
   function updateBackupButtonState() {
     const isActive = isCalendarGroupActive(state);
-    backupButton.hidden = !isActive;
-    const canBackup = isActive && !state.backupRunning && state.backupStatus !== BACKUP_STATUS.IDLE;
-    const isHighlighted = canBackup && state.backupNeeded;
-    let label = '백업 완료';
-    if (state.backupRunning) label = '백업 중';
-    else if (isHighlighted) label = '백업 필요: 그룹 캘린더에 변경사항 반영';
-    else if (canBackup) label = '내 일정을 그룹 캘린더에 백업';
+    const needsBackup = isActive && state.backupNeeded;
+    const isRunning = isActive && state.backupRunning && state.backupStatus === BACKUP_STATUS.RUNNING;
+    const canBackup = needsBackup && !state.backupRunning;
+    const label = isRunning ? '그룹 캘린더 백업 중' : '그룹 캘린더에 변경사항 백업';
 
+    backupButton.hidden = !needsBackup && !isRunning;
     backupButton.disabled = !canBackup;
-    backupButton.classList.toggle('is-backup-needed', isHighlighted);
-    backupButton.dataset.backupNeeded = isHighlighted ? 'true' : 'false';
+    backupButton.classList.toggle('is-backup-needed', canBackup);
+    backupButton.dataset.backupNeeded = String(canBackup);
     backupButton.dataset.backupStatus = state.backupStatus;
     backupButton.setAttribute('aria-disabled', canBackup ? 'false' : 'true');
     backupButton.setAttribute('aria-label', label);
@@ -1591,6 +1594,7 @@ export async function initCalendarGroupBar({
     const selectedGroup = state.selectedGroup;
     const isInitialLoad = reason === 'initial-group';
     const isGroupSelection = reason === 'group-selection';
+    const isOpeningGroup = isInitialLoad || isGroupSelection;
     const isCurrentView = () => pageRoot.isConnected && loadId === state.groupLoadId &&
       selectedGroup?.id === state.selectedGroup?.id;
     let groupRowsReady = !selectedGroup;
@@ -1604,6 +1608,7 @@ export async function initCalendarGroupBar({
     }
 
     if (!selectedGroup?.id) {
+      state.revealTodayOnLoad = false;
       setStatus('개인 캘린더에 그룹에서 복사한 일정을 붙여넣을 수 있어요.');
       setBackupNeeded(false);
       if (isGroupSelection) renderAll?.();
@@ -1619,19 +1624,30 @@ export async function initCalendarGroupBar({
 
     const viewDate = getViewDate();
     const range = getMonthRange(viewDate, calendarType);
-    if (isInitialLoad || isGroupSelection) setStatus('그룹 일정을 불러오는 중...');
+    if (isOpeningGroup) {
+      state.revealTodayOnLoad = true;
+      setStatus('그룹 일정을 불러오는 중...');
+    } else if (reason === 'month-navigation') {
+      state.revealTodayOnLoad = false;
+    }
     if (isGroupSelection) renderAll?.();
-    const rows = await (isInitialLoad
+    const groupRows = isInitialLoad
       ? initialGroup.eventsPromise
-      : fetchGroupEvents(selectedGroup.id, calendarType, range));
+      : fetchGroupEvents(selectedGroup.id, calendarType, range);
+    if (isOpeningGroup) void refreshBackupNeeded();
+
+    const rows = await groupRows;
     if (!isCurrent() || !isCurrentView()) return;
 
     state.eventsByDate = groupEventsByDateAndUser(rows || []);
     groupRowsReady = true;
-    if (isInitialLoad || isGroupSelection) {
+    // An early backup can replace the group-entry request before its rows arrive.
+    if (state.revealTodayOnLoad) {
+      state.revealTodayOnLoad = false;
       state.revealTodayOnRender = true;
+    }
+    if (isOpeningGroup) {
       setStatus(`${selectedGroup.name} · ${CALENDAR_LABELS[calendarType]} 그룹 일정 표시 중`);
-      void refreshBackupNeeded();
     }
     if (!isInitialLoad) renderAll?.();
     void preloadAdjacentGroupEvents(selectedGroup.id, viewDate, range, isCurrentView);
@@ -1687,6 +1703,7 @@ export async function initCalendarGroupBar({
 
   async function selectGroup(groupId) {
     closeWidgetOrder();
+    backupFeedback.textContent = '';
     state.selectedGroup = getAllowedGroups(state.groups, calendarType)
       .find((group) => group.id === groupId) || null;
     state.revealTodayOnRender = false;
@@ -1728,7 +1745,7 @@ export async function initCalendarGroupBar({
     state.backupRunning = true;
     state.backupStatus = BACKUP_STATUS.RUNNING;
     updateBackupButtonState();
-    backupButton.textContent = '백업 중';
+    backupFeedback.textContent = '그룹 캘린더에 변경사항을 백업하는 중이에요.';
     setStatus('내 일정을 그룹 공유 데이터로 백업하는 중...');
 
     try {
@@ -1744,6 +1761,7 @@ export async function initCalendarGroupBar({
       state.lastBackupAt = backedUpAt;
 
       setBackupNeeded(false);
+      backupFeedback.textContent = '그룹 캘린더 백업을 완료했어요.';
       setStatus(
         `${CALENDAR_LABELS[calendarType]} ${count}개 백업 완료 · ${new Date(
           backedUpAt,
@@ -1756,11 +1774,12 @@ export async function initCalendarGroupBar({
     } catch (error) {
       console.error('[calendar-groups] backup failed:', error);
       if (backupGroupId === state.selectedGroup?.id) {
+        setBackupNeeded(true);
+        backupFeedback.textContent = '그룹 캘린더 백업에 실패했어요. 다시 시도해 주세요.';
         setStatus('백업에 실패했어. 그룹 권한과 SQL 적용 여부를 확인해줘.');
       }
     } finally {
       state.backupRunning = false;
-      backupButton.textContent = '백업';
       updateBackupButtonState();
       await refreshBackupNeeded({ keepConfirmed: state.backupStatus === BACKUP_STATUS.IDLE });
     }

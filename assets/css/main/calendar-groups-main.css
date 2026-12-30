@@ -288,7 +288,6 @@ body.calendar-group-modal-open {
 
 .calendar-group-bar__copy-paste,
 .calendar-group-bar__widget-order,
-.calendar-group-bar__backup,
 .calendar-group-bar__close {
   min-height: 44px;
   border: 1px solid var(--color-border);
@@ -302,7 +301,6 @@ body.calendar-group-modal-open {
 
 .calendar-group-bar__copy-paste,
 .calendar-group-bar__widget-order,
-.calendar-group-bar__backup,
 .calendar-group-bar__close {
   display: inline-flex;
   align-items: center;
@@ -406,32 +404,72 @@ body.calendar-group-modal-open {
   color: var(--color-surface);
 }
 
-.calendar-group-bar__backup {
-  border-color: var(--color-primary);
-  background: var(--color-primary-sub);
+.calendar-group-backup-sticker {
+  position: fixed;
+  z-index: 900;
+  left: calc(var(--space-12) + env(safe-area-inset-left, 0px));
+  bottom: calc(var(--space-12) + var(--mobile-floating-bottom));
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 66px;
+  height: 66px;
+  padding: 3px;
+  border: 2px solid var(--color-primary);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-primary) 36%, var(--color-surface));
+  box-shadow: 0 3px 10px rgb(24 39 21 / 18%);
+  cursor: pointer;
+  touch-action: manipulation;
 }
 
-.calendar-group-bar__backup--header {
-  min-height: 40px;
-  padding: 0 var(--space-16);
-  border-radius: var(--radius-pill);
-  font-weight: 900;
+.has-site-bottom-nav .calendar-group-backup-sticker {
+  bottom: calc(var(--space-12) + var(--site-bottom-nav-height));
 }
 
-.calendar-group-bar__backup--header[hidden] {
+.calendar-group-backup-sticker[hidden] {
   display: none;
 }
 
-.calendar-group-bar__backup.is-backup-needed:not(:disabled) {
-  animation: calendar-group-backup-needed 1.8s ease-in-out infinite;
+.calendar-group-backup-sticker::before {
+  width: 100%;
+  height: 100%;
+  background: url('../../../images/calendar/group-backup-sticker.webp') center / contain no-repeat;
+  content: '';
 }
 
-.calendar-group-bar__backup:disabled {
-  border-color: var(--color-border);
-  background: var(--color-bg);
-  color: var(--color-text-sub);
+.calendar-group-backup-sticker::after {
+  position: absolute;
+  inset: -4px;
+  border: 2px solid var(--color-primary);
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  content: '';
+}
+
+.calendar-group-backup-sticker.is-backup-needed:not(:disabled)::after {
+  animation: calendar-group-backup-needed 1.8s ease-out infinite;
+}
+
+.calendar-group-backup-sticker[data-backup-status='running'] {
+  cursor: progress;
+}
+
+.calendar-group-backup-sticker[data-backup-status='running']::before {
   opacity: 0.55;
-  cursor: not-allowed;
+}
+
+.calendar-group-backup-sticker[data-backup-status='running']::after {
+  border-color: transparent;
+  border-top-color: var(--color-primary);
+  opacity: 1;
+  animation: calendar-group-backup-running 1s linear infinite;
+}
+
+.calendar-group-backup-sticker:focus-visible {
+  outline: 2px solid var(--color-text);
+  outline-offset: 4px;
 }
 
 .calendar-group-bar__copy-paste:disabled {
@@ -444,30 +482,31 @@ body.calendar-group-modal-open {
 
 .calendar-group-bar__copy-paste:focus-visible,
 .calendar-group-bar__widget-order:focus-visible,
-.calendar-group-bar__backup:focus-visible,
 .calendar-group-bar__close:focus-visible {
   outline: 3px solid var(--color-primary-sub);
   outline-offset: 2px;
 }
 
 @keyframes calendar-group-backup-needed {
-  0%,
-  100% {
-    background-color: var(--color-primary-sub);
-    color: var(--color-text);
+  0% {
+    opacity: 1;
+    transform: scale(0.95);
   }
-
-  50% {
-    background-color: var(--color-primary);
-    color: var(--color-bg);
+  72%,
+  100% {
+    opacity: 0;
+    transform: scale(1.22);
   }
 }
 
+@keyframes calendar-group-backup-running {
+  to { transform: rotate(1turn); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .calendar-group-bar__backup.is-backup-needed:not(:disabled) {
+  .calendar-group-backup-sticker.is-backup-needed:not(:disabled)::after,
+  .calendar-group-backup-sticker[data-backup-status='running']::after {
     animation: none;
-    background-color: var(--color-primary);
-    color: var(--color-bg);
   }
 }
 

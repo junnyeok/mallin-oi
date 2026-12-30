@@ -657,6 +657,7 @@ async function createCalendarViewFixture(groups, { legacyGroupId, native = true 
     groupName: {},
     groupSwitch: { classList: { toggle() {} } },
     widgetOrderButton: {},
+    backupFeedback: {},
     copyPaste: { setGroup(group) { this.group = group; } },
     SELECTED_GROUP_KEY: selectedGroupKey,
     BACKUP_STATUS: { IDLE: 'idle', UNVERIFIED: 'unverified' },
@@ -873,6 +874,8 @@ test('그룹 일정 표시는 개인 일정 및 백업 비교가 끝날 때까�
   const firstView = deferred();
   const nextView = deferred();
   const selectedView = deferred();
+  const earlySelectedView = deferred();
+  const backedUpView = deferred();
   const replacedView = deferred();
   const personal = deferred();
   const backup = deferred();
@@ -909,7 +912,7 @@ test('그룹 일정 표시는 개인 일정 및 백업 비교가 끝날 때까�
       getMonthRange: date => ({ startDate: date.getMonth(), endDate: date.getMonth() + 2 }),
       fetchGroupEvents(groupId, type, range) {
         rpcCalls.push([groupId, type, range.startDate, range.endDate]);
-        return [nextView.promise, selectedView.promise, replacedView.promise][rpcCalls.length - 1];
+        return [nextView.promise, selectedView.promise, earlySelectedView.promise, backedUpView.promise, replacedView.promise][rpcCalls.length - 1];
       },
       preloadAdjacentGroupEvents() {},
       groupEventsByDateAndUser: rows => ({ '2026-11-21': rows }),
@@ -935,6 +938,7 @@ test('그룹 일정 표시는 개인 일정 및 백업 비교가 끝날 때까�
   assert.equal(state.revealTodayOnRender, false);
   assert.equal(loaderCount, 0);
   assert.equal(state.backupStatus, 'unverified');
+  assert.equal(comparisonCount, 1, '첫 화면 일정 대기 중에도 백업 필요 상태를 비교한다');
   assert.equal(rpcCalls.length, 0);
 
   const firstRows = [{ title: '첫 일정' }];
@@ -963,6 +967,7 @@ test('그룹 일정 표시는 개인 일정 및 백업 비교가 끝날 때까�
   assert.equal(personalReloadCount, 1);
   assert.deepEqual(revealFlags, [false, false]);
   assert.deepEqual(rpcCalls, [[group.id, 'work', 11, 13], ['new-group', 'work', 11, 13]]);
+  assert.equal(comparisonCount, 2, '그룹 선택 직후에도 백업 필요 상태를 비교한다');
   const selectedRows = [{ title: '새 그룹 일정' }];
   selectedView.resolve(selectedRows);
   await selecting;
@@ -975,10 +980,21 @@ test('그룹 일정 표시는 개인 일정 및 백업 비교가 끝날 때까�
   assert.equal(renderCount, 4);
   assert.deepEqual(revealFlags, [false, false, true, false]);
 
+  state.selectedGroup = { id: 'early-backup-group', name: '즉시 백업한 그룹', allow_work: true };
+  const openingForBackup = refreshCalendar({ reason: 'group-selection' });
+  const backedUp = refreshCalendar({ reason: 'group-backup' });
+  const backedUpRows = [{ title: '백업한 일정' }];
+  backedUpView.resolve(backedUpRows);
+  await backedUp;
+  earlySelectedView.resolve([{ title: '백업 전 그룹 일정' }]);
+  await openingForBackup;
+  assert.equal(state.eventsByDate['2026-11-21'], backedUpRows);
+  assert.deepEqual(revealFlags.slice(-2), [false, true], '백업이 첫 조회를 대체해도 오늘을 표시한다');
+
   state.selectedGroup = null;
   await refreshCalendar({ reason: 'month-navigation' });
-  assert.equal(rpcCalls.length, 2);
-  assert.equal(loaderCount, 2);
+  assert.equal(rpcCalls.length, 4);
+  assert.equal(loaderCount, 3);
 
   state.selectedGroup = group;
   const replaced = refreshCalendar({ reason: 'group-selection' });

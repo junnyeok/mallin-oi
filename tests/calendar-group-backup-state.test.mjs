@@ -96,7 +96,7 @@ test('캘린더 그룹 코드와 배포 번들이 순수 비교 모듈을 함께
   }
 });
 
-test('백업 버튼은 그룹 팝업 밖의 캘린더 상단에 두고 그룹 연동 중에만 표시한다', () => {
+test('백업 스티커는 캘린더 본문에 두고 그룹 팝업의 복사 메뉴와 분리한다', () => {
   const groupsSource = fs.readFileSync(
     path.join(rootDir, 'assets/js/modules/calendar-groups.js'),
     'utf8',
@@ -105,43 +105,29 @@ test('백업 버튼은 그룹 팝업 밖의 캘린더 상단에 두고 그룹 �
     path.join(rootDir, 'assets/js/modules/calendar-group-copy-paste.js'),
     'utf8',
   );
-  const entrySheetCss = fs.readFileSync(
-    path.join(rootDir, 'assets/css/components/calendar-entry-sheet.css'),
-    'utf8',
-  );
   const groupsCss = fs.readFileSync(
     path.join(rootDir, 'assets/css/main/calendar-groups-main.css'),
     'utf8',
   );
-
   assert.match(
     groupsSource,
-    /head\.append\(bar, backupButton\)/,
+    /backupButton\.className = 'calendar-group-backup-sticker'/,
   );
   assert.match(
     groupsSource,
-    /backupButton\.hidden = !isActive/,
+    /pageRoot\.append\(backupButton, backupFeedback\)/,
   );
   assert.doesNotMatch(
     groupsSource,
-    /<button class="calendar-group-bar__backup" type="button">백업<\/button>/,
+    /backupButton\.textContent\s*=/,
   );
   assert.match(
     copyPasteSource,
     /closeButton\.insertAdjacentElement\('beforebegin', button\)/,
   );
-  assert.match(
-    entrySheetCss,
-    /calendar-group-bar__backup--header[\s\S]*order: 4;[\s\S]*margin-left: auto;/,
-  );
-  assert.match(
-    groupsCss,
-    /calendar-group-bar__backup--header \{[\s\S]*min-height: 40px;[\s\S]*padding: 0 var\(--space-16\);[\s\S]*border-radius: var\(--radius-pill\);[\s\S]*font-weight: 900;/,
-  );
-  assert.match(
-    groupsCss,
-    /calendar-group-bar__backup\.is-backup-needed:not\(:disabled\) \{[\s\S]*animation: calendar-group-backup-needed 1\.8s ease-in-out infinite;/,
-  );
+  assert.match(groupsCss, /\.calendar-group-backup-sticker\s*\{[^}]*position:\s*fixed;/);
+  assert.match(groupsCss, /\.calendar-group-backup-sticker\s*\{[^}]*safe-area-inset-left/);
+  assert.match(groupsCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*\.calendar-group-backup-sticker/);
 });
 
 
@@ -227,9 +213,9 @@ function deferred() {
 function backupControllerHarness({ check = async () => false, rpc = async () => [], refreshCalendar = async () => {} } = {}) {
   const state = { selectedGroup: { id: 'group' }, userId: 'user', calendarType: 'study',
     backupNeeded: false, backupRunning: false, backupCheckId: 0, backupStatus: 'idle' };
-  const backupButton = { dataset: {}, attributes: {}, classList: { toggle() {} },
+  const backupButton = { dataset: {}, attributes: {}, disabled: true, hidden: true, classList: { toggle() {} },
     setAttribute(key, value) { this.attributes[key] = value; }, addEventListener(_, listener) { this.click = listener; } };
-  const context = vm.createContext({ state, backupButton,
+  const context = vm.createContext({ state, backupButton, backupFeedback: { textContent: '' },
     BACKUP_STATUS: { IDLE: 'idle', UNVERIFIED: 'unverified', PENDING: 'pending', CHECKING: 'checking', RUNNING: 'running' },
     isCalendarGroupActive: value => Boolean(value.selectedGroup?.id), calendarType: 'study',
     CALENDAR_LABELS: { study: '자기개발' }, checkBackupNeeded: check, rpc,
@@ -249,9 +235,11 @@ test('그룹 화면에서 상태 재확인은 즉시 버튼을 갱신하고 백�
   let writes = 0;
   const fixture = backupControllerHarness({ check: async () => needed, rpc: async () => { writes++; return []; } });
   await fixture.refresh();
+  assert.equal(fixture.backupButton.hidden, true);
   assert.equal(fixture.backupButton.disabled, true);
   needed = true;
   await fixture.refresh();
+  assert.equal(fixture.backupButton.hidden, false);
   assert.equal(fixture.backupButton.disabled, false);
   assert.equal(fixture.backupButton.dataset.backupNeeded, 'true');
   assert.equal(writes, 0);
@@ -259,6 +247,7 @@ test('그룹 화면에서 상태 재확인은 즉시 버튼을 갱신하고 백�
   await fixture.backupButton.click();
   assert.equal(writes, 1);
   assert.equal(fixture.backupButton.disabled, true);
+  assert.equal(fixture.backupButton.hidden, true);
 });
 
 test('늦게 완료된 비교가 새 변경 또는 새 그룹의 백업 상태를 덮어쓰지 않는다', async () => {
@@ -280,7 +269,7 @@ test('늦게 완료된 비교가 새 변경 또는 새 그룹의 백업 상태�
   assert.equal(switched.state.backupNeeded, true);
 });
 
-test('느린 백업 비교 중에도 버튼을 눌러 현재 그룹에 한 번만 백업한다', async () => {
+test('미확인 상태는 숨기고 변경이 확인되면 현재 그룹을 한 번만 백업한다', async () => {
   const comparison = deferred();
   const write = deferred();
   const groupView = deferred();
@@ -293,17 +282,22 @@ test('느린 백업 비교 중에도 버튼을 눌러 현재 그룹에 한 번�
     refreshCalendar: () => groupView.promise,
   });
   const checking = fixture.refresh();
-  assert.equal(fixture.backupButton.disabled, false);
+  assert.equal(fixture.backupButton.hidden, true);
+  await fixture.backupButton.click();
+  assert.deepEqual(calls, []);
+  comparison.resolve(true);
+  await checking;
+  assert.equal(fixture.backupButton.hidden, false);
   const backingUp = fixture.backupButton.click();
   assert.deepEqual(calls, [['backup_my_calendar_to_group', 'group']]);
-  comparison.resolve(false);
-  await checking;
+  assert.equal(fixture.backupButton.hidden, false);
+  assert.equal(fixture.backupButton.dataset.backupStatus, 'running');
   assert.equal(fixture.backupButton.disabled, true);
   await fixture.backupButton.click();
   write.resolve([{ event_count: 1 }]);
   await new Promise(setImmediate);
   assert.equal(fixture.state.backupRunning, false);
-  assert.equal(fixture.backupButton.textContent, '백업');
+  assert.equal(fixture.backupButton.hidden, true);
   assert.equal(fixture.backupButton.disabled, true);
   await fixture.backupButton.click();
   assert.equal(calls.length, 1);
@@ -319,11 +313,15 @@ test('개인 일정 등록 완료를 알리면 이전 비교가 끝나기 전에
   fixture.markNeeded('another-group');
   assert.equal(fixture.state.backupNeeded, false);
   fixture.markNeeded();
+  assert.equal(fixture.backupButton.hidden, false);
   assert.equal(fixture.backupButton.dataset.backupNeeded, 'true');
   assert.equal(fixture.backupButton.disabled, false);
   comparison.resolve(false);
   await checking;
   assert.equal(fixture.state.backupNeeded, true);
+  fixture.state.selectedGroup = null;
+  await fixture.refresh();
+  assert.equal(fixture.backupButton.hidden, true);
 });
 
 test('백업 중 수정·새로고침은 중복 백업을 열지 않으며 완료 뒤 새 변경을 다시 비교한다', async () => {
@@ -345,6 +343,7 @@ test('백업 중 수정·새로고침은 중복 백업을 열지 않으며 완�
   assert.equal(fixture.state.backupRunning, false);
   assert.equal(fixture.state.backupNeeded, true);
   assert.equal(fixture.backupButton.disabled, false);
+  assert.equal(fixture.backupButton.hidden, false);
 });
 
 test('백업 실패 뒤에도 변경은 남아 다시 시도할 수 있다', async () => {
@@ -354,6 +353,7 @@ test('백업 실패 뒤에도 변경은 남아 다시 시도할 수 있다', asy
   assert.equal(fixture.state.backupRunning, false);
   assert.equal(fixture.state.backupNeeded, true);
   assert.equal(fixture.backupButton.disabled, false);
+  assert.equal(fixture.backupButton.hidden, false);
 });
 
 test('업무 개별 시간 지정·변경·익일·해제는 백업 버튼으로만 반영할 변경이다', async () => {

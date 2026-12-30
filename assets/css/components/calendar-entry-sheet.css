@@ -1010,14 +1010,6 @@ body.theme-event[data-page='calendar-event'] .calendar-add-button {
   order: 3;
 }
 
-.study-calendar-page__head > .calendar-group-bar__backup--header,
-.work-calendar-page__head > .calendar-group-bar__backup--header,
-.event-calendar-page__head > .calendar-group-bar__backup--header {
-  flex: 0 0 auto;
-  order: 4;
-  margin-left: auto;
-}
-
 .work-calendar-page__head > .work-repeat .work-repeat__trigger {
   min-height: 40px;
   padding: 0 var(--space-16);
@@ -1165,15 +1157,6 @@ body.theme-work[data-page='calendar-work']
   white-space: nowrap;
 }
 
-/* Match the calendar column above the desktop two-column layout. */
-@media (min-width: 901px) {
-  .study-calendar-page__head > .calendar-group-bar__backup--header,
-  .work-calendar-page__head > .calendar-group-bar__backup--header,
-  .event-calendar-page__head > .calendar-group-bar__backup--header {
-    margin-right: calc(max(300px, (100% - var(--space-16)) * 0.3) + var(--space-16));
-  }
-}
-
 @media (max-width: 640px) {
   .calendar-entry-sheet {
     align-items: flex-end;
@@ -1249,13 +1232,6 @@ body.theme-work[data-page='calendar-work']
     order: 3;
   }
 
-  .study-calendar-page__head > .calendar-group-bar__backup--header,
-  .work-calendar-page__head > .calendar-group-bar__backup--header,
-  .event-calendar-page__head > .calendar-group-bar__backup--header {
-    order: 4;
-    margin-left: auto;
-  }
-
   .work-calendar-page__head {
     margin-bottom: var(--space-4);
   }
@@ -1265,7 +1241,7 @@ body.theme-work[data-page='calendar-work']
   }
 }
 
-/* The work toolbar also contains the repeat and backup actions. */
+/* The work toolbar also contains the repeat action. */
 @media (max-width: 440px) {
   .work-calendar-page__head,
   .work-calendar-page__head .calendar-group-bar__actions {
@@ -1277,8 +1253,7 @@ body.theme-work[data-page='calendar-work']
   }
 
   .work-calendar-page__head .calendar-group-bar__list,
-  .work-calendar-page__head > .work-repeat .work-repeat__trigger,
-  .work-calendar-page__head > .calendar-group-bar__backup--header {
+  .work-calendar-page__head > .work-repeat .work-repeat__trigger {
     padding-inline: var(--space-8);
     font-size: 13px;
   }
@@ -1296,8 +1271,7 @@ body.theme-work[data-page='calendar-work']
   }
 
   .work-calendar-page__head .calendar-group-bar__list,
-  .work-calendar-page__head > .work-repeat .work-repeat__trigger,
-  .work-calendar-page__head > .calendar-group-bar__backup--header {
+  .work-calendar-page__head > .work-repeat .work-repeat__trigger {
     padding-inline: var(--space-6);
     font-size: 12px;
   }
