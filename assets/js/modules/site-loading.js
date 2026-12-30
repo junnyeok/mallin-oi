@@ -1,4 +1,6 @@
 const IMAGE_WAIT_MS = 10_000;
+const UPDATED_STICKER_VERSION = '20261230-15';
+const UPDATED_STICKERS = new Set(['activity', 'check-id-broccoli', 'social-broccoli', 'friends']);
 
 // While a transition is pending the current document still belongs to the
 // previous page. Resolve the message and sticker from the destination together.
@@ -89,7 +91,9 @@ export function showSiteLoadingScreen(href) {
   const mascot = document.createElement('img');
   mascot.alt = '';
   mascot.fetchPriority = 'high';
-  mascot.src = new URL(`../../../images/loading/${sticker}.webp`, import.meta.url).href;
+  const artwork = new URL(`../../../images/loading/${sticker}.webp`, import.meta.url);
+  if (UPDATED_STICKERS.has(sticker)) artwork.searchParams.set('v', UPDATED_STICKER_VERSION);
+  mascot.src = artwork.href;
   mascot.width = 64;
   mascot.height = 64;
 

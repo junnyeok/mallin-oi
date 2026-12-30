@@ -1,6 +1,6 @@
 // sw.js
 
-const SITE_VERSION = '20261230-14';
+const SITE_VERSION = '20261230-15';
 
 const STATIC_CACHE = `mallin-static-${SITE_VERSION}`;
 const HTML_CACHE = `mallin-html-${SITE_VERSION}`;
@@ -58,7 +58,7 @@ const APP_SHELL_FILES = [
   './assets/js/boot.js?v=20261230-11',
   './assets/js/boot.js?v=20261230-13',
   './assets/js/main.js',
-  './assets/js/modules/site-loading.js?v=20261230-13',
+  './assets/js/modules/site-loading.js?v=20261230-15',
   './assets/js/modules/app-update-popup.js',
   './assets/js/modules/mypage.js',
   './assets/js/modules/floating-panel-motion.js',
@@ -75,7 +75,7 @@ const APP_SHELL_FILES = [
   './images/apple-touch-icon.png',
   './images/android-chrome-192x192.png',
   './images/android-chrome-512x512.png',
-  './images/home-village-welcome.webp',
+  './images/home-village-welcome.webp?v=20261230-15',
   './images/logo-home.png',
   './images/logo-word.png',
   './images/logo-study.png',
