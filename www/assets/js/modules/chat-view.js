@@ -249,12 +249,12 @@ function messageBody(message) {
 export function timeline(messages, room, userId, boundary) {
   if (!messages.length) return '<p class="chat-state">아직 메시지가 없어. 먼저 인사를 건네봐!</p>';
   const members = new Map(room.members.map((person) => [person.id, person]));
+  const showReceipts = room.kind !== 'self';
   return messages
     .map((message, i) => {
       const prev = messages[i - 1],
         next = messages[i + 1];
       const own = message.sender_id === userId;
-      const receipt = own && room.kind !== 'self';
       const sticker = !message.has_attachment && /^\[emo:[a-z0-9-]+\]$/i.test(message.body);
       const sender = members.get(message.sender_id);
       const date = dayFormat.format(new Date(message.created_at));
@@ -281,8 +281,8 @@ export function timeline(messages, room, userId, boundary) {
           ${senderName ? `<strong>${senderName}</strong>` : ''}
           <div class="ct-bubble${sticker ? ' is-sticker' : isVisualMedia(message.attachment) ? ' is-photo' : ''}">${messageBody(message)}</div>
         </div>
-        ${receipt || end ? `<div class="ct-message-meta">
-          ${receipt ? `<span class="ct-receipt" data-receipt-for="${escape(message.id)}" hidden></span>` : ''}
+        ${showReceipts || end ? `<div class="ct-message-meta">
+          ${showReceipts ? `<span class="ct-receipt" data-receipt-for="${escape(message.id)}" hidden></span>` : ''}
           ${end ? `<time>${clock.format(new Date(message.created_at))}</time>` : ''}
         </div>` : ''}
       </div>`;

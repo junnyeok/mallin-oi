@@ -222,9 +222,14 @@ test('the authenticated bell cannot change server timestamps to skip retention',
   assert.equal((await maintain()).alerts, 0);
 });
 
-test('receipt counts follow each sent message and exclude histories a recipient cannot see', async (t) => {
+test('receipt counts follow sent and received messages and respect history boundaries', async (t) => {
   const { db, asUser, rpc, send } = await database(t);
-  await db.exec(await sql('../supabase/migrations/20261227060000_site_chat_read_receipts.sql'));
+  for (const name of [
+    '20261227060000_site_chat_read_receipts',
+    '20261227080000_site_chat_inbox_leave',
+    '20261227090000_site_chat_self',
+    '20261230160000_site_chat_visible_receipts',
+  ]) await db.exec(await sql(`../supabase/migrations/${name}.sql`));
   const david = randomUUID();
   await db.query('insert into auth.users values ($1)', [david]);
   await db.query("insert into public.profiles (id, nickname) values ($1, 'David')", [david]);
@@ -232,8 +237,14 @@ test('receipt counts follow each sent message and exclude histories a recipient 
   const direct = await rpc(alice, 'create', [bob]);
   const directMessage = await send(alice, direct, '일대일');
   assert.deepEqual(await rpc(alice, 'receipt_counts', direct, [directMessage]), { [directMessage]: 1 });
+  assert.deepEqual(await rpc(bob, 'receipt_counts', direct, [directMessage]), { [directMessage]: 1 });
   await rpc(bob, 'read', direct, directMessage);
   assert.deepEqual(await rpc(alice, 'receipt_counts', direct, [directMessage]), { [directMessage]: 0 });
+  assert.deepEqual(await rpc(bob, 'receipt_counts', direct, [directMessage]), { [directMessage]: 0 });
+
+  const self = await rpc(alice, 'create_self');
+  const note = await send(alice, self, '내 메모');
+  assert.deepEqual(await rpc(alice, 'receipt_counts', self, [note]), { [note]: 0 });
 
   const group = await rpc(alice, 'create', [bob, carol]);
   const first = await send(alice, group, '첫 메시지');
@@ -242,31 +253,42 @@ test('receipt counts follow each sent message and exclude histories a recipient 
   const receipts = (...ids) => rpc(alice, 'receipt_counts', group, ids);
   await assert.rejects(rpc(david, 'receipt_counts', group, [first]), denied);
   await assert.rejects(asUser(alice, 'select public.chat_receipt_counts($1,$2)', [group, [first]], 'anon'), denied);
-  assert.deepEqual(await rpc(bob, 'receipt_counts', group, [first, second]), {});
-  assert.deepEqual(await receipts(first, second, reply, directMessage, 99999, first), { [first]: 2, [second]: 2 });
+  assert.deepEqual(await rpc(bob, 'receipt_counts', group, [first, second]), { [first]: 2, [second]: 2 });
+  assert.deepEqual(await receipts(first, second, reply, directMessage, 99999, first),
+    { [first]: 2, [second]: 2, [reply]: 2 });
   await assert.rejects(receipts(...Array(151).fill(first)), { code: '22023' });
   await assert.rejects(rpc(alice, 'receipt_counts', group, null), { code: '22023' });
 
   await rpc(bob, 'read', group, first);
   assert.deepEqual(await receipts(first, second), { [first]: 1, [second]: 2 });
+  assert.deepEqual(await rpc(bob, 'receipt_counts', group, [first]), { [first]: 1 });
   await rpc(carol, 'read', group, first);
   assert.deepEqual(await receipts(first, second), { [first]: 0, [second]: 2 });
   await rpc(alice, 'invite', group, [david]);
   assert.deepEqual(await receipts(first, second), { [first]: 0, [second]: 2 });
+  assert.deepEqual(await rpc(david, 'receipt_counts', group, [first, second, reply]), {});
 
   const recent = await send(alice, group, '초대 후 메시지');
   assert.deepEqual(await receipts(recent), { [recent]: 3 });
+  assert.deepEqual(await rpc(bob, 'receipt_counts', group, [recent]), { [recent]: 3 });
   await rpc(carol, 'clear', group, recent, 0);
   assert.deepEqual(await receipts(recent), { [recent]: 2 });
+  assert.deepEqual(await rpc(carol, 'receipt_counts', group, [recent]), {});
   assert.equal((await rpc(alice, 'list')).find((room) => room.id === group)
     .members.find((member) => member.id === carol).last_read_id, first);
   await db.query('insert into public.community_member_blocks values ($1,$2)', [david, alice]);
   assert.deepEqual(await receipts(recent), { [recent]: 1 });
+  assert.deepEqual(await rpc(bob, 'receipt_counts', group, [recent]), { [recent]: 1 });
+  assert.deepEqual(await rpc(david, 'receipt_counts', group, [recent]), {});
+  await db.query('insert into public.community_member_blocks values ($1,$2)', [david, bob]);
+  const fromCarol = await send(carol, group, '차단한 회원은 집계 제외');
+  assert.deepEqual(await rpc(bob, 'receipt_counts', group, [fromCarol]), { [fromCarol]: 2 });
   await rpc(bob, 'leave', group);
   assert.deepEqual(await receipts(recent), { [recent]: 0 });
+  await assert.rejects(rpc(bob, 'receipt_counts', group, [recent]), denied);
 
   await db.query("update private.chat_messages set created_at=now() - interval '2 years' where id=$1",[first]);
   assert.deepEqual(await receipts(first, recent), { [recent]: 0 });
-  await rpc(alice, 'clear', group, recent, 0);
+  await rpc(alice, 'clear', group, fromCarol, 0);
   assert.deepEqual(await receipts(recent), {});
 });

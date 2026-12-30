@@ -17,7 +17,7 @@ import { getCurrentUser, getNicknameValue, loginHref, saveRedirect } from './aut
 import { withAssetVersion } from './site-version.js';
 import { supabase } from './supabase-client.js';
 import { switchEmoticonPickerPack } from './emoticons.js';
-import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js?v=20261228-01';
+import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js?v=20261230-02';
 import { initChatSheet } from './chat-sheet.js?v=20261228-04';
 
 const CHAT_MEDIA_WAIT_MS = 10_000;
@@ -311,6 +311,11 @@ export async function initChat() {
       if (view.room.last_message?.id === latest) view.room.unread_count = 0;
       inbox();
       window.dispatchEvent(new Event('mallin:chat-read'));
+      if (active === view) {
+        // An in-flight receipt request may still count this viewer as unread.
+        view.receiptRequest = null;
+        void syncReceipts(view);
+      }
     } catch {
       // Retried on the next synchronization while this thread is visible.
     } finally {
@@ -359,10 +364,8 @@ export async function initChat() {
   }
 
   async function syncReceipts(view) {
-    if (view.room.kind === 'self') return;
-    const ids = view.messages
-      .filter((message) => message.sender_id === user.id)
-      .map((message) => message.id);
+    if (active !== view || view.room.kind === 'self') return;
+    const ids = view.messages.map((message) => message.id);
     if (!ids.length) return;
     const receiptRequest = { key: ids.join(',') };
     if (view.receiptRequest?.key === receiptRequest.key) return;

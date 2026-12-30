@@ -151,6 +151,22 @@ test('chat avatar and nickname links target the displayed member profile', async
   assert.doesNotMatch(departedMessage, /href=/);
 });
 
+test('read receipt badges support received and sent messages and stay off in self chat', async () => {
+  const timeline = runInNewContext(withoutImports(await source('chat-view')) + '\ntimeline', {
+    renderTextWithEmoticons: String,
+  });
+  const incoming = { id: 1, sender_id: 'friend', created_at: '2026-12-27T11:00:00Z', body: '안녕' };
+  const outgoing = { ...incoming, id: 2, sender_id: 'me' };
+
+  for (const kind of ['group', 'direct']) {
+    const rows = timeline([incoming, outgoing], { kind, members: [] }, 'me');
+    assert.match(rows, /data-mid="1" class="ct-line"[\s\S]*data-receipt-for="1" hidden/);
+    assert.match(rows, /data-mid="2" class="ct-line is-mine"[\s\S]*data-receipt-for="2" hidden/);
+  }
+  const self = timeline([outgoing], { kind: 'self', members: [] }, 'me');
+  assert.doesNotMatch(self, /data-receipt-for=/);
+});
+
 const { addPage, formatBytes } = runInNewContext(
   withoutImports(await source('chat-history')) + '\n({addPage, formatBytes})',
 );
