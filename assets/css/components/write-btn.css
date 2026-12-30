@@ -239,7 +239,7 @@
 
 @media (max-width: 28rem) {
   .service-menu__panel.is-loading > .service-menu__loading {
-    padding-inline: max(8px, var(--service-menu-gutter) - 12px) calc(var(--service-menu-gutter) + 12px);
+    padding-inline: max(12px, 50% - 8.5em) clamp(24px, 50% - 6em, 76px);
   }
 }
 
