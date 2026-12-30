@@ -14,7 +14,7 @@ function loadingScene(href) {
     case 'work':
     case 'posts-all':
       return url.searchParams.get('q')?.trim()
-        ? ['오이가 돋보기로 글을 찾고 있어', 'search']
+        ? ['오이가 돋보기로 글을 찾고 있어', 'search-cucumber']
         : ['오이가 게시물들을 모아오고 있어', 'posts'];
     case 'post':
       return ['오이가 게시물을 살짝 펼치고 있어', 'post'];
@@ -45,7 +45,7 @@ function loadingScene(href) {
     case 'mallin-plus':
       return ['오이소년이 말오닷플러스를 즐기는 중이야', 'plus'];
     case 'suggestion':
-      return ['테토당근이 화를 내는 중이야', 'suggestion'];
+      return ['테토당근이 화를 내는 중이야', 'suggestion-teto-carrot'];
     case 'qna':
       return ['알감자 교수님이 강의하는 중이야', 'qna'];
     case 'chat':
