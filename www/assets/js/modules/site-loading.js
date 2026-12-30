@@ -49,7 +49,7 @@ function loadingScene(href) {
     case 'qna':
       return ['알감자 교수님이 강의하는 중이야', 'qna'];
     case 'chat':
-      return ['말오닷 캐릭터들이 수다를 떠는 중이야', 'chat'];
+      return ['말오닷 캐릭터들이 수다를 떠는 중이야', 'chat-paprika'];
     case 'notifications':
       return ['오이가 새 소식을 방울방울 모으고 있어', 'notifications'];
     case 'mypage':

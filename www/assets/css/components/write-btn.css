@@ -221,7 +221,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 6px;
   padding-inline: var(--service-menu-gutter);
   background: #f8fce9;
   color: #476527;
@@ -229,12 +229,18 @@
   letter-spacing: -.035em;
   word-break: keep-all;
   text-wrap: balance;
-  text-align: center;
+  text-align: end;
 }
 
 .service-menu__loading img {
   flex: none;
   object-fit: contain;
+}
+
+@media (max-width: 28rem) {
+  .service-menu__panel.is-loading > .service-menu__loading {
+    padding-inline: max(8px, var(--service-menu-gutter) - 12px) calc(var(--service-menu-gutter) + 12px);
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
