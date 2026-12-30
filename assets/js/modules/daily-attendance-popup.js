@@ -1,7 +1,8 @@
 // assets/js/modules/daily-attendance-popup.js
 import { supabase } from './supabase-client.js';
-import { getCurrentUser, resolveSitePath } from './auth-store.js';
+import { getCurrentUser } from './auth-store.js';
 import { playPickleBurst } from './pickle-burst.js';
+import { withAssetVersion } from './site-version.js';
 
 const POPUP_ID = 'dailyAttendancePopup';
 const CAREER_AWARD_POPUP_ID = 'careerAwardPopup';
@@ -135,7 +136,7 @@ function createPopup() {
         <img
           class="attendance-popup__image"
           id="attendancePopupImage"
-          src="${resolveSitePath('./images/emoticons/carrot-9.png')}"
+          src="${withAssetVersion('./images/emoticons/carrot-9.png')}"
           alt="출석체크 안내 이미지"
         />
         <h2 class="attendance-popup__title" id="attendancePopupTitle">오늘 출석 체크</h2>
@@ -207,7 +208,7 @@ function getBonusMessage(result = {}) {
 function renderCompletedState(popup, result = {}) {
   if (!popup) return;
 
-  popup.imageEl.src = resolveSitePath('./images/emoticons/heart-6.png');
+  popup.imageEl.src = withAssetVersion('./images/emoticons/heart-6.png');
   popup.imageEl.alt = '출석 완료 이미지';
   popup.titleEl.textContent = '출석 완료';
   popup.descEl.textContent =
@@ -248,7 +249,7 @@ function renderCompletedState(popup, result = {}) {
 function renderFailedState(popup, result = {}) {
   if (!popup) return;
 
-  popup.imageEl.src = resolveSitePath('./images/emoticons/carrot-9.png');
+  popup.imageEl.src = withAssetVersion('./images/emoticons/carrot-9.png');
   popup.imageEl.alt = '출석 오류 이미지';
   popup.titleEl.textContent = '출석 오류';
   popup.descEl.textContent =

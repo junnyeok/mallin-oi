@@ -89,6 +89,20 @@ export function withAssetVersion(path = '') {
   return `${url.pathname}${url.search}${hash}`;
 }
 
+// Saved post HTML can point to an earlier version of the sticker artwork.
+export function withCurrentEmoticonVersion(src) {
+  try {
+    const url = new URL(src, window.location.href);
+    if (url.origin === window.location.origin &&
+        url.pathname.startsWith(`${getSiteBasePath()}images/emoticons/`)) {
+      return withAssetVersion(`${url.pathname}${url.search}${url.hash}`);
+    }
+  } catch {
+    // Leave invalid URLs for the caller to handle.
+  }
+  return src;
+}
+
 const versionManifest = new URL('../../version.json?check', import.meta.url);
 
 export async function fetchLatestSiteVersion(signal) {

@@ -12,6 +12,7 @@ import { bindInlineEmoticonDeletion, placeCaretAfterEmoticon, stripEmoticonCaret
 import { playPickleBurst } from './pickle-burst.js';
 import { captureVideoPoster, isVideoPosterDataUrl } from './video-upload-poster.js';
 import { bindWriteMediaLifecycle, cloneWriteEditorContent, getWriteEditorHtml } from './write-media-lifecycle.js';
+import { withCurrentEmoticonVersion } from './site-version.js';
 
 const STORAGE_BUCKET = 'post-assets';
 const R2_VIDEO_EXTENSION_TYPES = {
@@ -1218,12 +1219,12 @@ function bodyToEditorHtml(body = '') {
   if (!trimmed) return '';
 
   const looksLikeHtml = /<([a-z][a-z0-9]*)\b[^>]*>/i.test(trimmed);
-  if (looksLikeHtml) return removeStoredAttachmentMetaHtml(raw);
+  if (looksLikeHtml) return prepareStoredEditorHtml(raw);
 
   return plainTextToEditorHtml(raw);
 }
 
-function removeStoredAttachmentMetaHtml(html = '') {
+function prepareStoredEditorHtml(html = '') {
   const parser = new DOMParser();
   const doc = parser.parseFromString(String(html || ''), 'text/html');
 
@@ -1232,6 +1233,10 @@ function removeStoredAttachmentMetaHtml(html = '') {
     .forEach((node) => node.remove());
 
   removeEmptyNodesAroundAttachments(doc.body);
+
+  doc.querySelectorAll('img[src*="images/emoticons/"]').forEach((image) => {
+    image.setAttribute('src', withCurrentEmoticonVersion(image.getAttribute('src')));
+  });
 
   return doc.body.innerHTML;
 }

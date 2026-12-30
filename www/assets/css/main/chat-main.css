@@ -201,7 +201,7 @@ body[data-page="chat"] > .page {
   white-space: normal;
 }
 .chat .ct-bubble.is-sticker { padding: 0; box-shadow: none; background: transparent; line-height: 1; }
-.chat .ct-bubble.is-sticker img { display: block; mix-blend-mode: multiply; }
+.chat .ct-bubble.is-sticker img { display: block; }
 .is-mine .ct-bubble { background: #d8f5a0; border-radius: 20px 5px 20px 20px; }
 .is-joined .ct-bubble { border-radius: 20px; }
 .chat :is(.ct-bubble .ct-sticker, .ct-input .inline-emoticon) {

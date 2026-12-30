@@ -100,7 +100,7 @@ test('실제 PNG 10종의 경로·원본-www 바이트와 파일 목록이 일�
     assert.equal(source.subarray(1, 4).toString(), 'PNG');
     assert.equal(source.readUInt32BE(16), 1254);
     assert.equal(source.readUInt32BE(20), 1254);
-    assert.equal(source[25], 2, '사용자 RGB 원본을 변경하지 않는다');
+    assert.equal(source[25], 6, '배경 투명도를 포함한 RGBA PNG여야 한다');
     for (const entry of [path, `www/${path}`]) assert.equal(paths.filter((value) => value === `./${entry}`).length, 1);
   }
   for (const path of ['assets/js/modules/store-data.js', 'assets/js/modules/emoticons.js']) assert.deepEqual(await readFile(path), await readFile(`www/${path}`));

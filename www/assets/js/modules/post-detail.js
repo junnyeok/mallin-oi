@@ -9,6 +9,7 @@ import { withVideoFirstFrame } from './video-first-frame.js?v=20261215-01';
 import { isVideoPosterDataUrl } from './video-upload-poster.js';
 import { bindPostVideoPreviews } from './post-video-preview.js';
 import { getReactionPostSecret, rememberReactionPostSecret } from './post-reaction-access.js';
+import { withCurrentEmoticonVersion } from './site-version.js';
 
 const DEFAULT_PROFILE_IMAGE = './images/logo-home.png';
 const DEFAULT_CHARACTER_IMAGE = './images/characters/cucumber.png';
@@ -419,7 +420,7 @@ function sanitizeNode(node) {
 
   if (tag === 'img') {
     const src = node.getAttribute('src') || '';
-    if (isSafeUrl(src)) clean.setAttribute('src', src);
+    if (isSafeUrl(src)) clean.setAttribute('src', withCurrentEmoticonVersion(src));
     clean.setAttribute('alt', node.getAttribute('alt') || '');
     clean.setAttribute('loading', 'eager');
     if (node.className) clean.className = node.className;
