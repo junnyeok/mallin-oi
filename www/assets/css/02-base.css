@@ -78,16 +78,29 @@ small {
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
+  padding-inline: clamp(16px, 5vw, 28px);
   background: #f8fce9;
   color: #476527;
   font: 750 17px/1.5 system-ui, sans-serif;
   letter-spacing: -.035em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  text-align: center;
   touch-action: none;
 }
 
 .site-loading-screen > img {
+  flex: none;
+  width: clamp(54px, 16vw, 72px);
+  height: clamp(54px, 16vw, 72px);
   object-fit: contain;
+}
+
+@media (max-width: 28rem) {
+  /* 두 줄로 나뉜 문구 옆에 스티커가 멀리 떨어지지 않도록 한다. */
+  .site-loading-screen { padding-inline: max(16px, 50% - 7.5em); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -103,7 +116,7 @@ small {
 /* 초기 스크립트나 네트워크가 멈춰도 다시 시도할 수 있게 한다. */
 .site-loading-screen > .site-loading-retry {
   position: absolute;
-  top: calc(50% + 36px);
+  top: calc(50% + 44px);
   padding: 12px 20px;
   text-decoration: underline;
   visibility: hidden;

@@ -97,6 +97,36 @@ function createHarness() {
   };
 }
 
+test('전체서비스는 마지막 이미지까지 기다리고 다시 열 때 실패한 이미지만 받는다', async () => {
+  const h = createHarness();
+  const pending = Promise.withResolvers();
+  const ready = { dataset: { src: 'posts.webp' }, decode: async () => {} };
+  const slow = { dataset: { src: 'shop.webp' }, decode: () => pending.promise };
+  const images = [ready, slow];
+  h.panel.querySelectorAll = () => images.filter(image => image.dataset.src);
+  h.panel.querySelector = () => ({ src: 'mascot.png' });
+  const loading = () => h.panel.classList.contains('is-loading');
+  h.open();
+  await new Promise(setImmediate);
+  assert.equal(loading(), true);
+  h.fire(h.elements.serviceMenuCloseBtn, 'click');
+  h.open();
+  assert.equal(loading(), true);
+  pending.reject(new Error('Image unavailable'));
+  await new Promise(setImmediate);
+  assert.equal(loading(), false);
+  assert.equal(ready.src, 'posts.webp');
+  assert.equal(ready.dataset.src, undefined);
+  assert.equal(slow.src, 'mascot.png');
+  h.fire(h.elements.serviceMenuCloseBtn, 'click');
+  slow.decode = async () => {};
+  h.open();
+  await new Promise(setImmediate);
+  assert.equal(slow.src, 'shop.webp');
+  assert.equal(slow.dataset.src, undefined);
+  assert.equal(loading(), false);
+});
+
 test('열리는 패널은 키프레임을 시작하고 열기 도중에도 현재 위치에서 닫힌다', () => {
   const h = createHarness();
   h.fire(h.button, 'click');

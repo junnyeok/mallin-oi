@@ -159,8 +159,8 @@ test('the loading cover skips fast visits and soft refreshes and stays until the
   timer.fn();
   assert.equal([...active][0].role, 'status');
   assert.equal([...active][0].className, 'site-loading-screen');
-  assert.equal([...active][0].parts[0], '불러오는 중이야');
-  assert.ok([...active][0].parts[1].src.endsWith('.png'));
+  assert.equal([...active][0].parts[0], '오이가 게시물들을 모아오고 있어');
+  assert.equal([...active][0].parts[1].src, 'https://mallin-oi.com/images/loading/posts.webp');
   assert.equal([...active][0].parts[2].href, 'https://mallin-oi.com/posts-all.html');
   assert.equal(timers.size, 1);
   loading(false);

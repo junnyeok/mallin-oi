@@ -61,7 +61,7 @@ test('post preload and initialization share a pending import per version and can
 
 test('게시물은 공통 로딩 화면에서 본문과 첨부 사진을 화면 밖까지 미리 불러온다', async () => {
   const html = await readFile(new URL('../post.html', import.meta.url), 'utf8');
-  assert.match(html, /id="postLoadStatus" class="site-loading-screen" role="status"[^>]*>\s*불러오는 중이야\s*<img/);
+  assert.match(html, /id="postLoadStatus" class="site-loading-screen" role="status"[^>]*>\s*오이가 게시물을 살짝 펼치고 있어\s*<img/);
   assert.doesNotMatch(html, /본문을 불러오는 중|로딩중\.\.\./);
   const source = await readModule('post-detail');
   assert.match(source, /if \(tag === 'img'\)[^}]+setAttribute\('loading', 'eager'\)/);

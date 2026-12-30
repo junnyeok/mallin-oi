@@ -53,19 +53,11 @@
     <link rel="stylesheet" href="./assets/css/main/section-landing.css" />
     <link rel="stylesheet" href="./assets/css/main/home-landing.css" />
     <style>
-      #homeAppLaunch:not([hidden]) {
-        position: fixed;
-        inset: 0;
-        z-index: 2147483647;
-        display: grid;
-        place-items: center;
-        background: #f5fbdd;
-      }
       html.is-home-app-launching { overflow: hidden; }
       html.is-home-app-launching body > :not(#homeAppLaunch) { visibility: hidden; }
-      #homeAppLaunch img { display: block; margin: 0 auto 20px; object-fit: contain; }
       #homeAppLaunch progress {
-        display: block;
+        position: absolute;
+        top: calc(50% + 48px);
         width: min(180px, 64vw);
         height: 6px;
         accent-color: #5d862a;
@@ -88,8 +80,9 @@
 
   <body data-page="home">
     <div id="homeAppLaunch" hidden>
-      <div>
-        <img src="./images/logo-home.png" alt="말린오이닷컴" width="82" height="104" loading="lazy" />
+      <div class="site-loading-screen" role="status">
+        말린오이닷컴에 온 걸 환영해
+        <img src="./images/loading/welcome.webp" alt="" width="64" height="64" loading="lazy" />
         <progress aria-label="홈 화면 불러오는 중" max="100" value="25"></progress>
       </div>
     </div>

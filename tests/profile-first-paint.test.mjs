@@ -262,7 +262,7 @@ test('프로필이 없거나 요청이 실패하면 기본 카드 대신 상태�
 test('첫 화면은 기본 캐릭터 대신 접근 가능한 프로필 로딩 표시를 사용한다', async () => {
   const html = await readFile(new URL('../profile.html', import.meta.url), 'utf8');
   assert.match(html, /<p\b[^>]*\bid="profileLoadStatus"[^>]*\brole="status"/);
-  assert.match(html, /id="profileLoadStatus"[^>]*>\s*<span class="site-loading-screen">\s*불러오는 중이야\s*<img/);
+  assert.match(html, /id="profileLoadStatus"[^>]*>\s*<span class="site-loading-screen">\s*방울토마토리토가 신분증을 뽑아주고 있어\s*<img/);
   assert.doesNotMatch(html, /프로필을 불러오는 중/);
   assert.match(html, /<div\b[^>]*\bclass="profile-card"[^>]*\bhidden\b/);
   for (const id of ['profileAvatar', 'profileCharacterImage']) {

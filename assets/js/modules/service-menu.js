@@ -1,10 +1,34 @@
 // assets/js/modules/service-menu.js
 
-function loadMenuImages(panel) {
-  panel.querySelectorAll('img[data-src]').forEach((image) => {
-    image.src = image.dataset.src;
-    delete image.dataset.src;
-  });
+async function loadMenuImages(panel) {
+  // A quick close and reopen shares the same downloads and deadline.
+  if (panel.classList.contains('is-loading')) return;
+  const images = [...panel.querySelectorAll('img[data-src]')];
+  if (!images.length) return;
+
+  panel.classList.add('is-loading');
+  panel.scrollTop = 0;
+  const waiting = new Set(images);
+  let deadline;
+  try {
+    const downloads = images.map(async (image) => {
+      image.src = image.dataset.src;
+      await image.decode();
+      waiting.delete(image);
+    });
+    await Promise.race([
+      Promise.allSettled(downloads),
+      new Promise((resolve) => { deadline = window.setTimeout(resolve, 10_000); }),
+    ]);
+    for (const image of images) {
+      // Keep failed URLs for the next open and show the header mascot meanwhile.
+      if (waiting.has(image)) image.src = panel.querySelector('.service-menu__mascot').src;
+      else delete image.dataset.src;
+    }
+  } finally {
+    clearTimeout(deadline);
+    panel.classList.remove('is-loading');
+  }
 }
 
 export function initServiceMenu() {
@@ -84,8 +108,8 @@ export function initServiceMenu() {
     suppressClickUntil = 0;
     lockPageScroll();
 
-    loadMenuImages(panel);
     panel.hidden = false;
+    void loadMenuImages(panel);
 
     if (backdrop) {
       backdrop.hidden = false;
