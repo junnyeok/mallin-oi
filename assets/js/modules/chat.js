@@ -1,8 +1,8 @@
 import { mediaProgress } from './community-media.js';
 import { initChatAlbums } from './chat-album.js?v=20261228-02';
 import { initChatGallery, releaseGalleryFiles } from './chat-gallery.js?v=20261227-10';
-import { bindChatComposer, CHAT_MESSAGE_LIMIT } from './chat-composer.js?v=20261228-02';
-import { showChatEmoticons } from './chat-emoticons.js?v=20261227-05';
+import { bindChatComposer, CHAT_MESSAGE_LIMIT } from './chat-composer.js?v=20261230-12';
+import { selectChatEmoticonPack, showChatEmoticons } from './chat-emoticons.js?v=20261230-12';
 import {
   acceptedFiles,
   typeOf,
@@ -16,7 +16,6 @@ import { bindChatRowSwipe } from './chat-row-swipe.js?v=20261227-05';
 import { getCurrentUser, getNicknameValue, loginHref, saveRedirect } from './auth-store.js';
 import { withAssetVersion } from './site-version.js';
 import { supabase } from './supabase-client.js';
-import { switchEmoticonPickerPack } from './emoticons.js';
 import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js?v=20261230-08';
 import { initChatSheet } from './chat-sheet.js?v=20261228-04';
 
@@ -748,13 +747,12 @@ export async function initChat() {
       }
       if (emoticonCode && panel.contains(button)) {
         const bottom = atBottom();
-        if (composer.insertEmoticon(emoticonCode)) {
+        if (composer.insertEmoticon(emoticonCode, button.querySelector('img')?.src)) {
           panel.hidden = true;
           if (bottom && !active.newer) jump();
         }
       } else if (packKey && panel.contains(button)) {
-        switchEmoticonPickerPack(panel, packKey);
-        panel.querySelector('.emoticon-picker__body').scrollTop = 0;
+        selectChatEmoticonPack(panel, packKey);
       } else if (cmd === 'back') closeRoom();
       else if (cmd === 'earlier' || cmd === 'later') void load(active, cmd);
       else if (cmd === 'mute') void toggleMute(button);

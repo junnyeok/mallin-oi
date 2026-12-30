@@ -15,7 +15,7 @@ function loadingScene(href) {
     case 'posts-all':
       return url.searchParams.get('q')?.trim()
         ? ['오이가 돋보기로 글을 찾고 있어', 'search-cucumber']
-        : ['오이가 게시물들을 모아오고 있어', 'posts'];
+        : ['오이가 게시물들을 모아오고 있어', 'posts-cucumber-collecting'];
     case 'post':
       return ['오이가 게시물을 살짝 펼치고 있어', 'post'];
     case 'write':
@@ -31,7 +31,7 @@ function loadingScene(href) {
     case 'profile':
       return ['오이소녀가 배경을 칠하고 테두리를 달고 있어', 'decorate-cucumbergirl'];
     case 'profile-setting':
-      return ['방울토마토리토가 신분증을 뽑고 있어', 'profile'];
+      return ['방울토마토리토가 신분증을 만들고 있어', 'profile'];
     case 'saved-articles':
       return ['가지소년이 저장한 글을 찾아주고 있어', 'saved'];
     case 'profile-history':
@@ -49,7 +49,7 @@ function loadingScene(href) {
     case 'qna':
       return ['알감자 교수님이 강의하는 중이야', 'qna'];
     case 'chat':
-      return ['말오닷 캐릭터들이 수다를 떠는 중이야', 'chat-paprika'];
+      return ['말오닷 캐릭터들이 수다를 떠는 중이야', 'chat-paprika-conversation'];
     case 'notifications':
       return ['오이가 새 소식을 방울방울 모으고 있어', 'notifications'];
     case 'mypage':

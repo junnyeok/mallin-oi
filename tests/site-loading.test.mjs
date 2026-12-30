@@ -45,8 +45,21 @@ test('직접 진입과 페이지 이동의 로딩 문구와 스티커가 같다'
     src: new URL('images/loading/decorate-cucumbergirl.webp', root).href,
   });
   assert.deepEqual(transition('profile-setting.html'), {
-    text: '방울토마토리토가 신분증을 뽑고 있어',
+    text: '방울토마토리토가 신분증을 만들고 있어',
     src: new URL('images/loading/profile.webp', root).href,
+  });
+});
+
+test('전체 글과 글 검색에 각각 맞는 로딩 그림을 표시한다', () => {
+  const posts = {
+    text: '오이가 게시물들을 모아오고 있어',
+    src: new URL('images/loading/posts-cucumber-collecting.webp', root).href,
+  };
+  assert.deepEqual(transition('posts-all.html'), posts);
+  assert.deepEqual(transition('posts-all.html?q=%20'), posts);
+  assert.deepEqual(transition('posts-all.html?q=산책'), {
+    text: '오이가 돋보기로 글을 찾고 있어',
+    src: new URL('images/loading/search-cucumber.webp', root).href,
   });
 });
 

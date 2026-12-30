@@ -403,11 +403,11 @@ export function createInlineEmoticonNode(emoticon) {
   return img;
 }
 
-export function createInlineEmoticonByCode(code) {
+export function createInlineEmoticonByCode(code, previewPath) {
   const item = EMOTICON_MAP.get(code.toLowerCase());
   if (!item) return null;
   return createInlineEmoticonNode({
-    image_path: item.imagePath,
+    image_path: previewPath || item.imagePath,
     emoticon_label: item.label,
     emoticon_code: item.code,
   });
@@ -459,7 +459,7 @@ export function switchEmoticonPickerPack(rootEl, packKey = '') {
 
 export function renderOwnedEmoticonPicker(
   emoticons = [],
-  { emptyText = '보유한 이모티콘이 없어.' } = {},
+  { emptyText = '보유한 이모티콘이 없어.', deferDetailImages = false } = {},
 ) {
   if (!Array.isArray(emoticons) || !emoticons.length) {
     return `<div class="emoticon-picker__empty">${escapeHtml(emptyText)}</div>`;
@@ -520,10 +520,10 @@ export function renderOwnedEmoticonPicker(
                     title="${escapeHtml(item.emoticon_label)}"
                   >
                     <img
-                      src="${escapeHtml(item.image_path)}"
+                      ${deferDetailImages ? 'data-src' : 'src'}="${escapeHtml(item.image_path)}"
                       alt="${escapeHtml(item.emoticon_label)}"
                       class="emoticon-picker__img"
-                      loading="lazy"
+                      loading="${deferDetailImages ? 'eager' : 'lazy'}"
                     />
                   </button>
                 `,

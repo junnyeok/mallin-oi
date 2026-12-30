@@ -295,6 +295,7 @@ body[data-page="chat"] > .page {
 .ct-picker .emoticon-picker__pack-icon { width: 100%; height: 100%; object-fit: contain; }
 .ct-picker .emoticon-picker__pack-tab.is-active { background: #edf6dc; border-radius: 12px; box-shadow: inset 0 0 0 1px #9bc766; }
 .ct-picker .emoticon-picker__body {
+  position: relative;
   min-height: 0;
   overflow: hidden auto;
   touch-action: pan-y;
@@ -303,6 +304,43 @@ body[data-page="chat"] > .page {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
   gap: 4px;
+}
+.ct-picker .emoticon-picker__item {
+  position: relative;
+  display: block;
+  min-width: 0;
+  aspect-ratio: 1;
+  border-radius: 10px;
+}
+.ct-picker .emoticon-picker__img {
+  position: absolute;
+  inset: 4px;
+  width: calc(100% - 8px);
+  height: calc(100% - 8px);
+  object-fit: contain;
+}
+.ct-picker .emoticon-picker__body:has(.is-active:is([data-load-state="loading"], [data-load-state="error"])) {
+  overflow: hidden;
+}
+.ct-picker [data-load-state]:not([data-load-state="ready"]) .emoticon-picker__grid {
+  visibility: hidden;
+}
+.ct-emoticon-pack-status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 4px;
+  padding-block: 10px;
+  color: var(--leaf);
+  font-size: 14px;
+  font-weight: 650;
+  text-align: center;
+}
+.chat .ct-emoticon-pack-status button {
+  color: var(--leaf);
+  text-decoration: underline;
 }
 .chat .ct-alert, .chat [data-cmd=jump] {
   position: absolute;

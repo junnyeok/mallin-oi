@@ -121,10 +121,19 @@ test('chat picker filters defaults, respects pack order and refreshes on every o
     url(
       (await module('chat-emoticons.js'))
         .replace('./inventory-order.js', order)
-        .replace('./emoticons.js', icons),
+        .replace('./emoticons.js?v=20261230-12', icons)
+        .replace('./site-version.js', site.href)
+        .replace('./chat-emoticon-previews.js?v=20261230-12',
+          new URL('../assets/js/modules/chat-emoticon-previews.js', import.meta.url).href),
     )
   );
   const panel = {
+    querySelectorAll() {
+      return [];
+    },
+    querySelector() {
+      return null;
+    },
     replaceChildren(status) {
       if (this.status) this.status.isConnected = false;
       this.innerHTML = '';
@@ -147,6 +156,11 @@ test('chat picker filters defaults, respects pack order and refreshes on every o
     ['police-1', 'cheer-1', 'cheer-2'],
   );
   assert.doesNotMatch(panel.innerHTML, /basic|free-|data-char/);
+  assert.deepEqual(
+    [...panel.innerHTML.matchAll(/data-src="\/images\/emoticons\/chat-preview\/([^?]+)\?v=test"/g)]
+      .map((match) => match[1]),
+    ['police-1.webp', 'cheer-1.webp', 'cheer-2.webp'],
+  );
   result = { data: [basic] };
   await showChatEmoticons(panel, user.id);
   assert.equal(panel.innerHTML, '');

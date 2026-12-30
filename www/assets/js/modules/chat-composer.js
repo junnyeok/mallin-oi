@@ -1,4 +1,4 @@
-import { createInlineEmoticonByCode } from './emoticons.js';
+import { createInlineEmoticonByCode } from './emoticons.js?v=20261230-12';
 import {
   bindInlineEmoticonDeletion,
   placeCaretAfterEmoticon,
@@ -78,8 +78,8 @@ export function bindChatComposer(editor, { signal, onChange, onLimit }) {
     return false;
   }
 
-  function insertEmoticon(code) {
-    const image = createInlineEmoticonByCode(code);
+  function insertEmoticon(code, previewPath) {
+    const image = createInlineEmoticonByCode(code, previewPath);
     if (!image) return false;
     const editing = doc.activeElement === editor;
     const range = ((editing && selectedRange()) || savedRange)?.cloneRange() ?? doc.createRange();

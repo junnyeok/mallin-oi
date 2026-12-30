@@ -1,6 +1,15 @@
 import { supabase } from './supabase-client.js';
-import { getEmoticonPackByItemId, renderOwnedEmoticonPicker } from './emoticons.js';
+import {
+  getEmoticonPackByItemId,
+  renderOwnedEmoticonPicker,
+  switchEmoticonPickerPack,
+} from './emoticons.js?v=20261230-12';
+import { CHAT_EMOTICON_PREVIEWS } from './chat-emoticon-previews.js?v=20261230-12';
 import { loadItemOrder, sortByItemOrder } from './inventory-order.js';
+import { withAssetVersion } from './site-version.js';
+
+const IMAGE_WAIT_MS = 15_000;
+const LOADING_TEXT = '이모티콘을 불러오고 있어';
 
 // Use only artwork and labels in the local catalog. The chat RPC supplies
 // the purchased item/code pairs and intentionally includes unequipped packs.
@@ -10,11 +19,14 @@ function pickerRows(owned, order) {
     if (item_id === 'emo-basic-01') continue;
     const item = getEmoticonPackByItemId(item_id).find((entry) => entry.code === emoticon_code);
     if (!item) continue;
+    const imagePath = CHAT_EMOTICON_PREVIEWS.has(item.code)
+      ? withAssetVersion(`./images/emoticons/chat-preview/${item.code}.webp`)
+      : item.imagePath;
     rows.push({
       item_id,
       emoticon_code,
       emoticon_label: item.label,
-      image_path: item.imagePath,
+      image_path: imagePath,
       display_order: item.displayOrder,
     });
   }
@@ -22,11 +34,64 @@ function pickerRows(owned, order) {
   return sortByItemOrder(rows, order, (row) => row.item_id);
 }
 
+async function loadPack(pane) {
+  const grid = pane.querySelector('.emoticon-picker__grid');
+  const status = document.createElement('div');
+  status.className = 'ct-emoticon-pack-status';
+  status.setAttribute('role', 'status');
+  status.textContent = LOADING_TEXT;
+  pane.dataset.loadState = 'loading';
+  grid.setAttribute('aria-busy', 'true');
+  pane.append(status);
+
+  let timeout;
+  try {
+    const images = Array.from(grid.querySelectorAll('img[data-src]'));
+    await Promise.race([
+      Promise.all(images.map((image) => {
+        if (image.complete && image.naturalWidth > 0) return image.decode();
+        image.removeAttribute('src');
+        image.src = image.dataset.src;
+        return image.decode();
+      })),
+      new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('Sticker previews timed out')), IMAGE_WAIT_MS);
+      }),
+    ]);
+    status.remove();
+    pane.dataset.loadState = 'ready';
+  } catch {
+    pane.dataset.loadState = 'error';
+    status.textContent = '이모티콘을 불러오지 못했어';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = '다시 불러오기';
+    retry.addEventListener('click', () => {
+      status.remove();
+      void loadPack(pane);
+    });
+    status.append(retry);
+  } finally {
+    clearTimeout(timeout);
+    grid.removeAttribute('aria-busy');
+  }
+}
+
+export function selectChatEmoticonPack(panel, packKey) {
+  switchEmoticonPickerPack(panel, packKey);
+  const body = panel.querySelector('.emoticon-picker__body');
+  const pane = body?.querySelector('[data-role="emoticon-pack-pane"]:not([hidden])');
+  if (!pane) return;
+  body.scrollTop = 0;
+  // Each request updates its own pane, so finishing a previous selection cannot reveal it.
+  if (!pane.dataset.loadState) void loadPack(pane);
+}
+
 export async function showChatEmoticons(panel, userId) {
   const status = document.createElement('div');
   status.className = 'ct-emoticon-status';
   status.setAttribute('role', 'status');
-  status.textContent = '이모티콘을 불러오고 있어.';
+  status.textContent = LOADING_TEXT;
   panel.replaceChildren(status);
   try {
     const [{ data, error }, order] = await Promise.all([
@@ -37,7 +102,8 @@ export async function showChatEmoticons(panel, userId) {
     if (!status.isConnected || panel.hidden) return;
     const rows = pickerRows(data || [], order);
     if (rows.length) {
-      panel.innerHTML = renderOwnedEmoticonPicker(rows);
+      panel.innerHTML = renderOwnedEmoticonPicker(rows, { deferDetailImages: true });
+      selectChatEmoticonPack(panel);
       return;
     }
     status.textContent = '아직 구매한 이모티콘이 없어. ';
