@@ -45,7 +45,7 @@ function loadingScene(href) {
     case 'mallin-plus':
       return ['오이소년이 말오닷플러스를 즐기는 중이야', 'plus'];
     case 'suggestion':
-      return ['테토당근이 화를 내는 중이야', 'suggestion-teto-carrot'];
+      return ['테토당근이 화를 내는 중이야', 'suggestion-teto-carrot-protest'];
     case 'qna':
       return ['알감자 교수님이 강의하는 중이야', 'qna'];
     case 'chat':
