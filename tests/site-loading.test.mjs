@@ -35,11 +35,19 @@ async function inline(href, className = 'site-loading-screen') {
 
 test('직접 진입과 페이지 이동의 로딩 문구와 스티커가 같다', async () => {
   for (const href of [
-    'index.html?_app_launch=android', 'post.html', 'profile.html', 'inventory.html', 'chat.html',
+    'index.html?_app_launch=android', 'post.html', 'profile.html', 'profile.html?user=sample', 'inventory.html', 'chat.html',
     'account/mfa.html', 'account/verify.html', 'account/social-callback.html',
   ]) {
     assert.deepEqual(await inline(href), transition(href), href);
   }
+  assert.deepEqual(transition('profile.html?user=sample'), {
+    text: '오이소녀가 배경을 칠하고 테두리를 달고 있어',
+    src: new URL('images/loading/decorate-cucumbergirl.webp', root).href,
+  });
+  assert.deepEqual(transition('profile-setting.html'), {
+    text: '방울토마토리토가 신분증을 뽑고 있어',
+    src: new URL('images/loading/profile.webp', root).href,
+  });
 });
 
 test('서로 다른 페이지와 전체서비스는 각각 다른 스티커 파일과 이미지를 쓴다', async () => {

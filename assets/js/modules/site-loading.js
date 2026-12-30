@@ -29,9 +29,9 @@ function loadingScene(href) {
     case 'post-reaction-members':
       return ['파프리카걸이 친구들의 마음을 모으고 있어', 'reactions'];
     case 'profile':
-      return ['방울토마토리토가 신분증을 뽑아주고 있어', 'profile'];
-    case 'profile-setting':
       return ['오이소녀가 배경을 칠하고 테두리를 달고 있어', 'decorate-cucumbergirl'];
+    case 'profile-setting':
+      return ['방울토마토리토가 신분증을 뽑고 있어', 'profile'];
     case 'saved-articles':
       return ['가지소년이 저장한 글을 찾아주고 있어', 'saved'];
     case 'profile-history':

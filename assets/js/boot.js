@@ -1,6 +1,6 @@
 // assets/js/boot.js
 
-import { showSiteLoadingScreen, waitForSiteImages } from './modules/site-loading.js?v=20261230-10';
+import { showSiteLoadingScreen, waitForSiteImages } from './modules/site-loading.js?v=20261230-11';
 
 const FALLBACK_SITE_VERSION = 'dev';
 
