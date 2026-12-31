@@ -10,6 +10,7 @@ import { isVideoPosterDataUrl } from './video-upload-poster.js';
 import { bindPostVideoPreviews } from './post-video-preview.js';
 import { getReactionPostSecret, rememberReactionPostSecret } from './post-reaction-access.js';
 import { withCurrentEmoticonVersion } from './site-version.js';
+import { acknowledgeRelatedPage } from './notification-visit.js';
 
 const DEFAULT_PROFILE_IMAGE = './images/logo-home.png';
 const DEFAULT_CHARACTER_IMAGE = './images/characters/cucumber.png';
@@ -969,6 +970,13 @@ function applyPost(post, secretPassword = null) {
   const currentActions = previousActions?.cloneNode(false);
   if (currentActions) previousActions.replaceWith(currentActions);
   void revealPostAfterImages(post);
+  const params = new URLSearchParams(window.location.search);
+  // A comment deep link acknowledges its exact target after the comment is visible.
+  if ((!post.isPrivate || post.isUnlocked) &&
+      !params.has('comment') && !params.has('pushBatch') &&
+      !Object.hasOwn(window.history.state || {}, 'mallinoiOpenedPushComment')) {
+    acknowledgeRelatedPage({ page: 'post', id: post.id }, $('postBody'));
+  }
   void Promise.all([bindOwnerActions(post), mountCommunityActions(currentActions, {
     authorId: post.authorId,
     kind: 'post',

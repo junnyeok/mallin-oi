@@ -570,6 +570,14 @@ body[data-page="chat"] > .page {
 .ct-storage th { color: #65715a; }
 .ct-storage .ct-hint { color: #646e60; }
 .ct-emoticon-status { text-align: center; padding: 22px 0; font-size: 14px; }
+.ct-emoticon-status--loading {
+  display: grid;
+  place-items: center;
+  min-height: min(232px, calc(45dvh - 8px));
+  padding: 0 8px;
+  color: var(--leaf);
+  font-weight: 650;
+}
 .chat .ct-emoticon-status a { display: inline-block; color: var(--leaf); font-weight: 700; padding: 8px; text-decoration: underline; }
 .ct-file-draft { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding-left: 14px; border-radius: 12px; font-size: 13px; background: #f1f7e8; color: var(--leaf); }
 .ct-file-draft span { flex: 1; overflow-wrap: anywhere; max-height: 5.8em; overflow: auto; }

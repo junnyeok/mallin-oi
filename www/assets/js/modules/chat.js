@@ -2,7 +2,7 @@ import { mediaProgress } from './community-media.js';
 import { initChatAlbums } from './chat-album.js?v=20261228-02';
 import { initChatGallery, releaseGalleryFiles } from './chat-gallery.js?v=20261227-10';
 import { bindChatComposer, CHAT_MESSAGE_LIMIT } from './chat-composer.js?v=20261230-12';
-import { selectChatEmoticonPack, showChatEmoticons } from './chat-emoticons.js?v=20261230-12';
+import { selectChatEmoticonPack, showChatEmoticons } from './chat-emoticons.js?v=20261231-08';
 import {
   acceptedFiles,
   typeOf,
@@ -18,6 +18,7 @@ import { withAssetVersion } from './site-version.js';
 import { supabase } from './supabase-client.js';
 import { contact, control, escape, roomName, roomRow, shell, timeline } from './chat-view.js?v=20261230-08';
 import { initChatSheet } from './chat-sheet.js?v=20261228-04';
+import { acknowledgeRelatedPage } from './notification-visit.js';
 
 const CHAT_MEDIA_WAIT_MS = 10_000;
 
@@ -334,6 +335,27 @@ export async function initChat() {
     button.querySelector('span').textContent = view.arrived ? '새 메시지' : '최신으로';
   }
 
+  function showReceiptText(image) {
+    const receipt = image.parentElement;
+    if (receipt) receipt.replaceChildren(receipt.textContent);
+  }
+
+  function receiptDigitSource(digit) {
+    return withAssetVersion(`./assets/images/chat-receipts/${digit}.webp`);
+  }
+
+  async function prepareReceiptDigits(view) {
+    if (!view.initialUnread || view.room.kind === 'self') return;
+    // Marking the room as read after reveal can change the displayed digits.
+    const images = view.receiptDigitImages = new Map();
+    await Promise.allSettled(Array.from('0123456789', async (digit) => {
+      const image = document.createElement('img');
+      image.src = receiptDigitSource(digit);
+      await image.decode();
+      images.set(digit, image);
+    }));
+  }
+
   function paintReceipts(view) {
     for (const receipt of feed.querySelectorAll('[data-receipt-for]')) {
       const count = view.receipts?.[receipt.dataset.receiptFor] || 0;
@@ -343,6 +365,11 @@ export async function initChat() {
       receipt.title = count ? `아직 읽지 않은 사람 ${count}명` : '';
       receipt.replaceChildren();
       if (!count) continue;
+      if (view.loaded && view.receiptDigitImages &&
+          [...label].some((digit) => !view.receiptDigitImages.has(digit))) {
+        receipt.append(label);
+        continue;
+      }
 
       const accessibleCount = document.createElement('span');
       accessibleCount.className = 'sr-only';
@@ -353,10 +380,8 @@ export async function initChat() {
         image.alt = '';
         image.width = 11;
         image.height = 15;
-        image.addEventListener('error', () => {
-          if (image.parentElement === receipt) receipt.textContent = label;
-        }, { once: true });
-        image.src = withAssetVersion(`./assets/images/chat-receipts/${digit}.webp`);
+        image.addEventListener('error', () => showReceiptText(image), { once: true });
+        image.src = receiptDigitSource(digit);
         receipt.append(image);
       }
     }
@@ -403,6 +428,34 @@ export async function initChat() {
     }
   }
 
+  async function prepareFirstReceipts(view, deadline) {
+    const syncing = syncReceipts(view);
+    const pendingRequest = view.receiptRequest;
+    const timedOut = await Promise.race([syncing.then(() => false), deadline]);
+    if (!current() || active !== view) return;
+    if (timedOut) {
+      // The timed-out response must not paint badges after this view is revealed.
+      if (view.receiptRequest === pendingRequest) view.receiptRequest = null;
+      return;
+    }
+
+    const pendingImages = new Set(feed.querySelectorAll('.ct-receipt img'));
+    await Promise.race([
+      Promise.all([...pendingImages].map(async (image) => {
+        try {
+          await image.decode();
+        } catch {
+          showReceiptText(image);
+        } finally {
+          pendingImages.delete(image);
+        }
+      })),
+      deadline,
+    ]);
+    if (!current() || active !== view) return;
+    for (const image of pendingImages) showReceiptText(image);
+  }
+
   async function prepareFirstView(view) {
     const inspected = new Set();
     let timeout;
@@ -410,13 +463,19 @@ export async function initChat() {
       timeout = setTimeout(() => resolve(true), CHAT_MEDIA_WAIT_MS);
     });
     try {
+      const receipts = prepareFirstReceipts(view, deadline);
+      let requests = [receipts, prepareReceiptDigits(view)];
       while (current() && active === view) {
         // Resizing a card can bring an earlier message into view.
         feed.scrollTop = feed.scrollHeight;
-        const requests = albums.prepareMedia(view, inspected);
+        requests.push(...albums.prepareMedia(view, inspected));
         if (!requests.length) return;
         const timedOut = await Promise.race([Promise.allSettled(requests).then(() => false), deadline]);
-        if (timedOut) return;
+        if (timedOut) {
+          await receipts;
+          return;
+        }
+        requests = [];
       }
     } finally {
       clearTimeout(timeout);
@@ -450,8 +509,9 @@ export async function initChat() {
         view.loaded = true;
         setThreadLoading(false);
         jump();
+      } else {
+        void syncReceipts(view);
       }
-      void syncReceipts(view);
     } catch (error) {
       if (!current() || view !== active) return;
       if (error.code === '42501') {
@@ -649,15 +709,14 @@ export async function initChat() {
     }
   }
 
-  async function picker() {
+  function picker() {
     const bottom = atBottom();
-    const view = active;
     panel.hidden = !panel.hidden;
     if (!panel.hidden) {
+      void showChatEmoticons(panel, user.id);
       input.blur();
-      await showChatEmoticons(panel, user.id);
     }
-    if (current() && active === view && !active?.newer && bottom) jump();
+    if (current() && !active?.newer && bottom) jump();
   }
   let attachingTo;
   fileInput.onchange = () => {
@@ -709,7 +768,7 @@ export async function initChat() {
   root.addEventListener(
     'click',
     (event) => {
-      if (!panel.hidden && event.target.closest('.ct-feed, .ct-top, .ct-incoming')) void picker();
+      if (!panel.hidden && event.target.closest('.ct-feed, .ct-top, .ct-incoming')) picker();
       const button = event.target.closest('button');
       if (!button || dialog.contains(button)) return;
       const { cmd, room, leaveRoom, filter: next, emoticonCode, packKey } = button.dataset;
@@ -758,7 +817,7 @@ export async function initChat() {
       else if (cmd === 'mute') void toggleMute(button);
       else if (cmd === 'info') sheet.info(active.room);
       else if (cmd === 'jump') jump();
-      else if (cmd === 'smile') void picker();
+      else if (cmd === 'smile') picker();
     },
     { signal },
   );
@@ -904,7 +963,9 @@ export async function initChat() {
   if (new URLSearchParams(location.search).get('storage') === '1') {
     void request('chat_capacity_summary')
       .then((data) => {
-        if (data && current() && !dialog.open) sheet.admin(data);
+        if (!data || !current() || dialog.open) return;
+        sheet.admin(data);
+        acknowledgeRelatedPage({ page: 'announcement', actionUrl: '/chat.html?storage=1' }, root, current);
       })
       .catch(() => {});
   }

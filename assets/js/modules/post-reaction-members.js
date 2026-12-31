@@ -6,6 +6,7 @@ import { syncListSwipe } from './list-swipe.js';
 import { getReactionPostSecret, rememberReactionPostSecret } from './post-reaction-access.js';
 import { loadPostById } from './posts-repo.js';
 import { supabase } from './supabase-client.js';
+import { acknowledgeRelatedPage } from './notification-visit.js';
 
 const PAGE_SIZE = 24;
 const RPC_ROW_LIMIT = 100;
@@ -229,6 +230,7 @@ export async function initPostReactionMembers() {
       status.textContent = cards.length
         ? `${cards.length.toLocaleString('ko-KR')}명의 회원을 표시했어.`
         : (type === 'all' ? '아직 반응한 회원이 없어.' : `아직 ‘${REACTION_LABELS.get(type)}’를 누른 회원이 없어.`);
+      acknowledgeRelatedPage({ page: 'post-reaction-members', id, reaction: type }, list, () => isCurrent(request));
     } catch {
       if (!isCurrent(request)) return;
       status.textContent = '회원 목록을 불러오지 못했어. 잠시 후 다시 시도해줘.';

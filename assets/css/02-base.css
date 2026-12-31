@@ -71,6 +71,20 @@ small {
 }
 
 /* 페이지 전환과 첫 화면의 데이터 대기 중에 같은 화면을 표시한다. */
+:root {
+  --site-loading-background: #f8fce9;
+}
+
+html:is(.is-site-loading, :has(.site-loading-screen:not([hidden], [hidden] *))),
+html:is(.is-site-loading, :has(.site-loading-screen:not([hidden], [hidden] *))) body,
+html:is(.is-site-loading, :has(.site-loading-screen:not([hidden], [hidden] *))) body .site-header {
+  background-color: var(--site-loading-background);
+}
+
+html.is-site-loading body {
+  --color-primary: var(--site-loading-background);
+}
+
 .site-loading-screen {
   position: fixed;
   inset: 0;
@@ -81,7 +95,7 @@ small {
   align-items: center;
   gap: 8px;
   padding-inline: clamp(12px, 4vw, 28px);
-  background: #f8fce9;
+  background: var(--site-loading-background);
   color: #476527;
   font: 750 clamp(15px, 4.2vw, 17px)/1.5 system-ui, sans-serif;
   letter-spacing: -.035em;

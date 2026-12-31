@@ -66,9 +66,6 @@ function renderNotificationItem(item) {
   const unreadBadge = notification.isRead
     ? ''
     : '<span class="notifications-list__state" data-notification-state title="안 읽음"><span class="sr-only">안 읽음</span></span>';
-  const actor = notification.actorNickname
-    ? `<span class="notifications-list__actor">관련 이용자 <strong>${escapeNotificationHtml(notification.actorNickname)}</strong></span>`
-    : '';
   const action = item.action_url || item.item_id || item.post_id
     ? `<a class="notifications-list__action" data-notification-action href="${escapeNotificationHtml(notification.href)}">관련 페이지 보기 <span aria-hidden="true">↗</span></a>`
     : '';
@@ -94,7 +91,6 @@ function renderNotificationItem(item) {
       </summary>
       <div class="notifications-list__expanded">
         <p class="notifications-list__message">${notification.messageHtml}</p>
-        ${actor}
         ${action}
       </div>
     </details>
@@ -434,9 +430,9 @@ function bindLifecycleEvents() {
   window.addEventListener('mallin:notifications-read', (event) => {
     const state = getActiveState();
     if (!state) return;
+    if (event.detail?.userId && event.detail.userId !== state.userId) return;
 
     if (event.detail?.all === true) {
-      if (event.detail.userId !== state.userId) return;
       state.unreadRefreshPending = false;
       for (const section of Object.values(state.sections)) section.previewPages?.clear();
       loadSection(state, 'unread', { force: true, page: 1 });
@@ -451,6 +447,9 @@ function bindLifecycleEvents() {
     const hasExternalRead = ids.some((id) => !state.readingIds.has(id));
     if (hasExternalRead) {
       refreshUnreadWhenClosed(state);
+      if (state.sections.all.loading) {
+        void loadSection(state, 'all', { force: true });
+      }
     }
   });
 

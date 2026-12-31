@@ -607,7 +607,7 @@ function parseVideoLink(rawInput = '') {
   }
 }
 
-function pushExternalVideoLink(rawUrl) {
+function pushExternalVideoLink(rawUrl, insertionRange) {
   const parsed = parseVideoLink(rawUrl);
 
   if (!parsed) {
@@ -630,7 +630,7 @@ function pushExternalVideoLink(rawUrl) {
 
   attachmentState.push(item);
   renderAttachmentList();
-  insertAttachmentIntoEditor(item);
+  insertAttachmentIntoEditor(item, insertionRange);
   return '';
 }
 
@@ -821,6 +821,7 @@ function saveCurrentSelectionRange() {
   if (!isRangeInsideBodyEditor(range)) return;
 
   savedSelectionRange = range.cloneRange();
+  return savedSelectionRange;
 }
 
 function restoreSavedSelectionRange() {
@@ -1788,56 +1789,40 @@ function insertInlineNodeAtCaret(node) {
   refreshEditorToolbarState();
 }
 
-function insertNodeAtCaret(node) {
+function insertNodeAtCaret(node, insertionRange = savedSelectionRange) {
   const editor = getBodyEditor();
   if (!editor || !node) return;
 
+  // Native focus can restore an older caret and fire focusin before insertion.
   editor.focus();
 
-  if (!restoreSavedSelectionRange()) {
-    placeCaretAtEnd(editor);
-  }
-
   const sel = window.getSelection();
-  if (!sel || !sel.rangeCount) return;
-
-  const range = sel.getRangeAt(0);
-
-  if (!editor.contains(range.commonAncestorContainer)) {
-    placeCaretAtEnd(editor);
+  if (!sel) return;
+  let range;
+  if (isRangeInsideBodyEditor(insertionRange)) {
+    range = insertionRange.cloneRange();
+  } else {
+    range = document.createRange();
+    range.selectNodeContents(editor);
+    range.collapse(false);
   }
-
-  const sel2 = window.getSelection();
-  if (!sel2 || !sel2.rangeCount) return;
-
-  const safeRange = sel2.getRangeAt(0);
 
   if (isAttachmentEmbedNode(node)) {
-    const attachmentRange = insertBlockAttachmentAtRange(
-      editor,
-      safeRange,
-      node,
-    );
-
-    if (attachmentRange) {
-      savedSelectionRange = attachmentRange.cloneRange();
-    } else {
-      saveCurrentSelectionRange();
-    }
-
+    const afterRange = insertBlockAttachmentAtRange(editor, range, node)?.cloneRange() ?? null;
+    savedSelectionRange = afterRange;
     syncBodyFromEditor({ normalize: false });
-    return;
+    return afterRange;
   }
 
-  safeRange.deleteContents();
-  safeRange.insertNode(node);
+  range.deleteContents();
+  range.insertNode(node);
 
   const afterRange = document.createRange();
   afterRange.setStartAfter(node);
   afterRange.collapse(true);
 
-  sel2.removeAllRanges();
-  sel2.addRange(afterRange);
+  sel.removeAllRanges();
+  sel.addRange(afterRange);
 
   saveCurrentSelectionRange();
   syncBodyFromEditor();
@@ -2082,18 +2067,18 @@ function removeEmbedById(id) {
   removeAttachmentById(id);
 }
 
-function insertAttachmentIntoEditor(item) {
+function insertAttachmentIntoEditor(item, insertionRange) {
   const node = createInlineEmbedNode(item);
   if (!node) return;
 
-  insertNodeAtCaret(node);
+  return insertNodeAtCaret(node, insertionRange);
 }
 
 function renderAttachmentList() {
   return;
 }
 
-function pushAttachment(file, type) {
+function pushAttachment(file, type, insertionRange) {
   const item = {
     id: createLocalId(),
     type,
@@ -2110,7 +2095,7 @@ function pushAttachment(file, type) {
 
   attachmentState.push(item);
   renderAttachmentList();
-  insertAttachmentIntoEditor(item);
+  return insertAttachmentIntoEditor(item, insertionRange);
 }
 
 function validateAttachment(file, type) {
@@ -2135,20 +2120,32 @@ function bindAttachmentInputs(note) {
   const videoLinkInput = $('#writeVideoLink');
   const videoLinkAddBtn = $('#writeVideoLinkAddBtn');
   const editor = getBodyEditor();
-  const uploadTiles = document.querySelectorAll('.write-upload-tile');
+  let attachmentSelection = null;
+
+  function rememberAttachmentSelection() {
+    if (!editor?.contains(document.activeElement)) return;
+    const range = saveCurrentSelectionRange();
+    if (range) attachmentSelection = range;
+  }
 
   function setAttachPanelOpen(open) {
     if (!attachToggle || !attachPanel) return;
+    attachmentSelection = open
+      ? attachmentSelection ?? savedSelectionRange?.cloneRange() ?? null
+      : null;
     attachPanel.hidden = !open;
     attachToggle.setAttribute('aria-expanded', String(open));
   }
 
   if (attachToggle && attachPanel) {
-    attachToggle.addEventListener('pointerdown', saveCurrentSelectionRange);
-    attachToggle.addEventListener('mousedown', saveCurrentSelectionRange);
+    attachToggle.addEventListener('pointerdown', rememberAttachmentSelection);
+    attachToggle.addEventListener('mousedown', rememberAttachmentSelection);
     attachToggle.addEventListener('click', () => {
       const open = attachPanel.hidden;
-      if (open && editor?.contains(document.activeElement)) editor.blur();
+      if (open) {
+        rememberAttachmentSelection();
+        if (editor?.contains(document.activeElement)) editor.blur();
+      }
       setAttachPanelOpen(open);
     });
 
@@ -2172,8 +2169,8 @@ function bindAttachmentInputs(note) {
   let preparing;
   cancel.onclick = () => preparing?.abort();
   window.addEventListener('mallin:before-pjax-swap', () => preparing?.abort(), { once: true });
-  const handleSelectedFiles = async (files, type, input) => {
-    if (preparing || form.dataset.writeSaving === 'true') return;
+  const handleSelectedFiles = async (files, type, input, insertionRange) => {
+    if (!form.isConnected || preparing || form.dataset.writeSaving === 'true') return;
     const selected = Array.from(files || []);
     const blockedMessages = [];
     const warningMessages = [];
@@ -2182,7 +2179,7 @@ function bindAttachmentInputs(note) {
     if (!selected.length) return;
 
     ensureEditorHasParagraph();
-    restoreSavedSelectionRange();
+    let nextRange = insertionRange;
 
     preparing = new AbortController();
     form.dataset.preparing = 'true';
@@ -2219,8 +2216,10 @@ function bindAttachmentInputs(note) {
                 `압축 완료 · ${formatBytes(file.size)} → ${formatBytes(result.file.size)}`,
               );
             else if (last.includes('원본')) warningMessages.push(last);
-            pushAttachment(result.file, 'video');
-          } else pushAttachment(file, kind);
+            nextRange = pushAttachment(result.file, 'video', nextRange) ?? nextRange;
+          } else {
+            nextRange = pushAttachment(file, kind, nextRange) ?? nextRange;
+          }
           addedCount += 1;
         } catch (error) {
           blockedMessages.push(
@@ -2237,8 +2236,6 @@ function bindAttachmentInputs(note) {
       for (const control of [imageInput, videoInput, fileInput]) control.disabled = false;
       if (input) input.value = '';
     }
-    saveCurrentSelectionRange();
-
     const messages = [];
     if (blockedMessages.length) {
       messages.push(`업로드하지 않은 파일:\n${blockedMessages.join('\n')}`);
@@ -2247,6 +2244,7 @@ function bindAttachmentInputs(note) {
       messages.push(`확인 안내:\n${warningMessages.join('\n')}`);
     }
     if (addedCount > 0) {
+      if (attachPanel?.hidden === false) attachmentSelection = nextRange;
       messages.push(`${addedCount}개 파일을 본문에 넣었어.`);
     }
 
@@ -2261,22 +2259,34 @@ function bindAttachmentInputs(note) {
     }
   };
 
-  uploadTiles.forEach((tile) => {
-    tile.addEventListener('mousedown', () => {
-      saveCurrentSelectionRange();
+  for (const [input, type] of [
+    [imageInput, 'image'],
+    [videoInput, 'video'],
+    [fileInput, 'file'],
+  ]) {
+    if (!input) continue;
+    let pickerSelection;
+    const tile = attachPanel?.querySelector(`label[for="${input.id}"]`);
+    tile?.addEventListener('pointerdown', rememberAttachmentSelection);
+    tile?.addEventListener('mousedown', rememberAttachmentSelection);
+    input.addEventListener('click', () => {
+      rememberAttachmentSelection();
+      // Keep this snapshot while the system picker or video preparation is open.
+      pickerSelection = attachmentSelection?.cloneRange() ?? null;
     });
-  });
-
-  if (imageInput) {
-    imageInput.addEventListener('change', async () => {
-      await handleSelectedFiles(imageInput.files, 'image', imageInput);
+    input.addEventListener('cancel', () => {
+      pickerSelection = undefined;
+    });
+    input.addEventListener('change', async () => {
+      const range = pickerSelection === undefined ? attachmentSelection : pickerSelection;
+      pickerSelection = undefined;
+      await handleSelectedFiles(input.files, type, input, range);
     });
   }
 
   if (videoLinkAddBtn) {
-    videoLinkAddBtn.addEventListener('mousedown', () => {
-      saveCurrentSelectionRange();
-    });
+    videoLinkAddBtn.addEventListener('pointerdown', rememberAttachmentSelection);
+    videoLinkAddBtn.addEventListener('mousedown', rememberAttachmentSelection);
 
     videoLinkAddBtn.addEventListener('click', () => {
       const raw = videoLinkInput?.value?.trim() || '';
@@ -2286,10 +2296,10 @@ function bindAttachmentInputs(note) {
         return;
       }
 
+      rememberAttachmentSelection();
       ensureEditorHasParagraph();
-      restoreSavedSelectionRange();
 
-      const errorMsg = pushExternalVideoLink(raw);
+      const errorMsg = pushExternalVideoLink(raw, attachmentSelection);
       if (errorMsg) {
         syncAttachNoticeToNote(errorMsg, 'error', note);
         return;
@@ -2297,7 +2307,6 @@ function bindAttachmentInputs(note) {
 
       syncAttachNoticeToNote('동영상 링크를 본문에 넣었어.', 'success', note);
       if (videoLinkInput) videoLinkInput.value = '';
-      saveCurrentSelectionRange();
       setAttachPanelOpen(false);
     });
   }
@@ -2310,19 +2319,12 @@ function bindAttachmentInputs(note) {
     });
   }
 
-  if (videoInput) {
-    videoInput.addEventListener('change', async () => {
-      await handleSelectedFiles(videoInput.files, 'video', videoInput);
-    });
-  }
-
-  if (fileInput) {
-    fileInput.addEventListener('change', async () => {
-      await handleSelectedFiles(fileInput.files, 'file', fileInput);
-    });
-  }
-
   if (!editor) return;
+
+  const trackAttachmentSelection = () => {
+    if (attachPanel?.hidden === false && !isEditorComposing) rememberAttachmentSelection();
+  };
+  document.addEventListener('selectionchange', trackAttachmentSelection);
 
   const reconcileEditorAttachmentsSoon = () => {
     requestAnimationFrame(() => {
@@ -2346,12 +2348,15 @@ function bindAttachmentInputs(note) {
 
   const disposeEditorObserver = () => {
     editorObserver.disconnect();
+    document.removeEventListener('selectionchange', trackAttachmentSelection);
+    window.removeEventListener('mallin:before-pjax-swap', disposeEditorObserver);
     if (window.__mallinDisposeWriteEditorObserver === disposeEditorObserver) {
       delete window.__mallinDisposeWriteEditorObserver;
     }
   };
 
   window.__mallinDisposeWriteEditorObserver = disposeEditorObserver;
+  window.addEventListener('mallin:before-pjax-swap', disposeEditorObserver, { once: true });
 
   bindInlineEmoticonDeletion(editor);
 

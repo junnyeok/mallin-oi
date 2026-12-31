@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
+import { getRelatedNotificationFilter } from '../assets/js/modules/notification-visit.js';
 
 const moduleUrl = new URL('../assets/js/modules/notifications.js', import.meta.url);
 const source = (await readFile(moduleUrl, 'utf8'))
@@ -10,11 +11,12 @@ const script = `const DEFAULT_NOTIFICATION_LIMIT =${source}`
   .replaceAll('import.meta.url', JSON.stringify(moduleUrl.href))
   .replace(/^export /gm, '');
 
-function setup() {
+function setup(extraRecords = []) {
   const records = [
     { id: '1', recipient_user_id: 'member', notification_type: 'chat_message', is_read: false },
     { id: '2', recipient_user_id: 'member', notification_type: 'post_reaction_like', is_read: false },
     { id: '3', recipient_user_id: 'other', notification_type: 'post_comment', is_read: false },
+    ...extraRecords,
   ];
   let onChange;
   let countReads = 0;
@@ -45,7 +47,7 @@ function setup() {
           } else {
             countReads += 1;
           }
-          resolve({ count: matches.length, error: null });
+          resolve({ count: matches.length, data: matches, error: null });
         },
       };
     },
@@ -58,7 +60,8 @@ function setup() {
   };
   const timers = new Set();
   const module = runInNewContext(script + `
-    ({ buildNotificationHref, fetchUnreadNotificationCount, initNotifications, markNotificationsRead, markAllNotificationsRead })
+    ({ buildNotificationHref, fetchUnreadNotificationCount, initNotifications, markNotificationsRead,
+       markAllNotificationsRead, markRelatedNotificationsRead })
   `, {
     AbortController, CustomEvent, Event, URL, URLSearchParams, console, supabase, window,
     resolveSitePath: (path) => '/' + path,
@@ -113,4 +116,54 @@ test('reaction alerts open the matching member filter without changing comment d
   }), '/notifications.html');
   assert.equal(buildNotificationHref({ notification_type: 'post_comment', post_id: 525, comment_id: 28 }),
     '/post.html?id=525&comment=28');
+});
+
+test('opening Slow Brew directly clears just its unread alert and reconciles the bell', async () => {
+  const release = { recipient_user_id: 'member', notification_type: 'store_new_item', is_read: false };
+  const target = { ...release, id: '4', item_id: 'bgm-avocado-02' };
+  const secondItem = { ...release, id: '5', item_id: 'bgm-eggplant-02' };
+  const otherUser = { ...target, id: '6', recipient_user_id: 'other' };
+  const { badge, window, initNotifications, markRelatedNotificationsRead } = setup([target, secondItem, otherUser]);
+  const events = [];
+  window.addEventListener('mallin:notifications-read', event => events.push(event.detail));
+  await initNotifications();
+  assert.equal(badge.textContent, '3');
+
+  const filter = getRelatedNotificationFilter({ page: 'store-item', id: target.item_id });
+  await markRelatedNotificationsRead(filter, () => false);
+  assert.equal(target.is_read, false);
+  await markRelatedNotificationsRead(filter, () => true);
+  await markRelatedNotificationsRead(filter, () => true);
+  assert.equal(target.is_read, true);
+  assert.ok(target.read_at);
+  assert.equal(secondItem.is_read, false);
+  assert.equal(otherUser.is_read, false);
+  assert.equal(badge.textContent, '2');
+  assert.equal(events.length, 1);
+  assert.equal(events[0].userId, 'member');
+  assert.equal(events[0].ids.join(), '4');
+});
+
+test('related targets preserve post, reaction, board and announcement scope', () => {
+  const filter = getRelatedNotificationFilter;
+  assert.deepEqual(filter({ page: 'post-reaction-members', id: '525', reaction: 'like' }), {
+    types: ['post_reaction_like'], column: 'post_id', values: ['525'],
+  });
+  assert.deepEqual(filter({ page: 'post', id: 525 }), {
+    types: ['post_comment', 'post_participant_comment', 'post_reaction_like', 'post_reaction_dislike'],
+    column: 'post_id', values: ['525'],
+  });
+  assert.deepEqual(filter({ page: 'qna', threadIds: [12, '12', 13, 'x'] }), {
+    types: ['qna_new', 'qna_reply'], column: 'action_url', values: ['/qna.html?thread=12', '/qna.html?thread=13'],
+  });
+  assert.deepEqual(filter({ page: 'suggestion', threadIds: [12] }), {
+    types: ['suggestion_new', 'suggestion_reply'], column: 'action_url', values: ['/suggestion.html?thread=12'],
+  });
+  assert.deepEqual(filter({ page: 'announcement', actionUrl: '/profile-history.html' }), {
+    types: ['admin_announcement'], column: 'action_url', values: ['/profile-history.html'],
+  });
+  assert.equal(filter({ page: 'announcement', actionUrl: '/chat.html' }), null);
+  assert.equal(filter({ page: 'chat', id: 'room' }), null);
+  assert.deepEqual(filter({ page: 'store-item', id: 'bgm-cucumbergirl&grilledegg-01' })?.values,
+    ['bgm-cucumbergirl&grilledegg-01']);
 });

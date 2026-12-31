@@ -18,6 +18,7 @@ async function harness(search = '') {
   const state = {pjax: true, unrelated: 42};
   let replacements = 0;
   let swipe;
+  const relatedPages = [];
   window.history = { state, replaceState(s,_,href) { assert.equal(s,state); replacements++; window.location = new URL(href,window.location); } };
   const items = Array.from({length: 12},(_,i)=>({id:'char'+i,category:'character',price:i,releaseDate:'2026-11-10'}));
   items.push({id:'skin',category:'skin',price:99,releaseDate:'2026-11-10'});
@@ -25,6 +26,7 @@ async function harness(search = '') {
     $: s => s==='#storeGrid'?grid:s==='[data-store-sort-direction]'?direction:null,
     $all:s=>s==='[data-store-filter]'?filters:sorts,
     prepareCharacterEffects(){}, loadMyPickles:async()=>null,
+    acknowledgeRelatedPage(target, root) { assert.equal(root, grid); relatedPages.push(target.actionUrl); },
     syncListSwipe(target, options) { assert.equal(target, grid); swipe = options; },
     loadStoreAccount:async()=>({loginHref: () => './login.html'}),
     getStoreItemDetailHref:id=>'./store-item.html?id='+id,
@@ -32,12 +34,13 @@ async function harness(search = '') {
   });
   vm.runInContext(code,ctx);
   await ctx.initStorePage();
-  return {ctx,grid,filters,sorts,direction,window,replacements:()=>replacements,get swipe(){return swipe;}};
+  return {ctx,grid,filters,sorts,direction,window,relatedPages,replacements:()=>replacements,get swipe(){return swipe;}};
 }
 
 test('직접 상점 방문은 전체·출시일 내림차순이며 불필요한 history 기록이 없다', async()=>{
   const h=await harness(); assert.equal(h.filters[0].attrs['aria-pressed'],'true');
   assert.equal(h.replacements(),0); assert.equal(h.direction.textContent,'내림차순');
+  assert.deepEqual(h.relatedPages, ['/store.html']);
 });
 test('뒤로가기 재초기화 시 카테고리·정렬·페이지와 상품 링크가 복원된다',async()=>{
   const h=await harness('?category=character&sort=price&direction=asc&page=2');

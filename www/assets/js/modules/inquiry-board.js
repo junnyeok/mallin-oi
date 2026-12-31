@@ -19,6 +19,7 @@ import {
 } from './inquiry-board-repo.js';
 import { renderListPagination } from './list-pagination.js';
 import { syncListSwipe } from './list-swipe.js';
+import { acknowledgeRelatedPage } from './notification-visit.js';
 
 function $(id) {
   return document.getElementById(id);
@@ -283,9 +284,13 @@ export async function initInquiryBoard(config) {
     }
 
     const pageItems = itemsOnPage(state.page);
+    const visibleThreadIds = pageItems
+      .filter(item => item.can_view_full || state.unlockedMap.has(Number(item.id)))
+      .map(item => item.id);
     listEl.innerHTML = pageItems.length
       ? pageItems.map(renderThread).join('')
       : `<div class="suggestion-empty">${escapeHtml(config.emptyText)}</div>`;
+    acknowledgeRelatedPage({ page: config.boardType, threadIds: visibleThreadIds }, listEl);
 
     renderListPagination(pagerEl, { page: state.page, totalPages, onPageChange: changePage });
     syncListSwipe(listEl, {
@@ -507,13 +512,17 @@ export async function initInquiryBoard(config) {
     }
   });
 
-  await refreshAll({ keepPage: false });
+  await syncUserState();
+  await refreshData();
+  if (!listEl.isConnected) return;
 
   // 알림에서 들어온 글이 뒤쪽 페이지에 있어도 해당 글로 이동한다.
   const targetIndex = state.threads.findIndex((item) => String(item.id) === targetThread);
   if (targetIndex >= 0) {
     state.page = Math.floor(targetIndex / PER_PAGE) + 1;
-    render();
+  }
+  render();
+  if (targetIndex >= 0) {
     const target = listEl.querySelector(`[data-thread-id="${state.threads[targetIndex].id}"]`);
     target?.scrollIntoView({ block: 'center', behavior: 'instant' });
   }

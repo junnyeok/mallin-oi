@@ -92,12 +92,17 @@ function harness({ session = {}, local = {}, playing = true, audioSession, media
     bindPanelGlobalEvents();
     bindPageLifecycleSave();
     bindStorePreviewWatcher();
+    bindSelectionWatcher();
     if (enableVideoWatcher) bindPostVideoWatcher();
     ({pauseTrack, handleTrackAction, playAdjacentTrack, playNextTrack, togglePlaybackMode, seekTrack, previewSeek, renderRows,
       bindRetryOnUserGesture, resumeAfterNavigation, waitForBgmResumeCheck, setAuthenticatedUser,
       getPreferredIndex, syncPlaylistWithSelection,
       setCurrentTrackId: id => {currentTrackId=id;},
-      setOwnedBgmList: tracks => {loadOwnedBgmList=async()=>tracks;},
+      setOwnedBgmList: (selectedTracks, ownedTracks = selectedTracks) => {
+        loadOwnedBgmList = async () => ({ selectedTracks, ownedTracks });
+      },
+      setPlaylistLoader: load => { loadOwnedBgmList = load; },
+      getQueue: () => playlist.map(track => track.id).join(','),
       openPanel, closePanel, closeOnBgmBackdropClick, showBgmQueue,
       getAdjacentTrackIndex, getBgmPlaybackState, updateMiniPlayer, syncNowPlaying, mode: () => playbackMode, setIndex: i => {currentIndex=i;currentTrackId=playlist[i].id;},
       reorder: () => { const id=getCurrentTrack().id; playlist.reverse(); currentIndex=playlist.findIndex(t=>t.id===id); }});
@@ -144,12 +149,20 @@ test('BGM queue waits for all covers and ignores completions after going back', 
   assert.equal(elements.bgmQueueView.hidden, false);
   assert.equal(elements.bgmQueueLoading.hidden, true);
   assert.ok(covers.every(image => !image.hidden));
+  covers.push({
+    dataset: { cover: '/missing-thumbnail', fullCover: '/original-cover' },
+    async decode() {
+      if (this.src !== '/original-cover') throw Error('missing thumbnail');
+    },
+  });
   covers.push({ dataset: { cover: '/missing' }, decode: async () => { throw Error(); } });
   covers.push({ dataset: { cover: '/stalled' }, decode: () => new Promise(() => {}) });
   api.showBgmQueue(true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(covers[2].src, '/original-cover');
   await flushVideoResume();
   assert.equal(elements.bgmQueueView.hidden, false);
-  assert.deepEqual(covers.map(image => image.hidden), [false, false, true, true]);
+  assert.deepEqual(covers.map(image => image.hidden), [false, false, false, true, true]);
 });
 
 test('pause preserves time and same-track play resumes', async () => {
@@ -472,6 +485,117 @@ test('retired BGM playback and paused-position state cannot resume after a catal
   assert.equal(active.player.paused, true);
   assert.equal(active.player.src, '');
   assert.equal(active.api.getBgmPlaybackState().trackId, 'track-1');
+});
+
+const testTrack = number => ({ id: `track-${number}`, title: `Track ${number}`, coverPath: '/cover.webp' });
+
+test('playlist edits and BGM purchases leave the current media and playhead untouched', async () => {
+  const {api, player, windowHandlers} = harness({
+    local: { mallin_bgm_selected_track_id_v1: 'track-1' },
+  });
+  api.setIndex(1);
+  player.src = 'track-2.mp3';
+  const audioCalls = [];
+  player.play = async () => { audioCalls.push('play'); };
+  player.load = () => { audioCalls.push('load'); };
+  player.pause = () => { audioCalls.push('pause'); };
+  for (const songs of [[3, 1, 2, 4], [2, 4], [2, 4]]) {
+    api.setOwnedBgmList(songs.map(testTrack));
+    await windowHandlers['bgm-selection-changed']();
+    assert.equal(api.getQueue(), songs.map(number => `track-${number}`).join(','));
+    assert.equal(api.getBgmPlaybackState().trackId, 'track-2');
+    assert.equal(player.src, 'track-2.mp3');
+    assert.equal(player.currentTime, 37.5);
+    assert.equal(player.paused, false);
+  }
+  assert.deepEqual(audioCalls, []);
+});
+
+test('removing the playing song lets it finish without keeping it in the queue', async () => {
+  const {api, player, stored, windowHandlers} = harness();
+  api.setOwnedBgmList([testTrack(2), testTrack(3)], [1, 2, 3].map(testTrack));
+  await windowHandlers['bgm-selection-changed']();
+  assert.equal(api.getQueue(), 'track-2,track-3');
+  assert.equal(api.getBgmPlaybackState().trackId, 'track-1');
+  assert.equal(player.currentTime, 37.5);
+  assert.equal(player.paused, false);
+  assert.equal(JSON.parse(stored.get(playbackKey)).finishing, true);
+  await api.playNextTrack({ userInitiated: false });
+  assert.equal(api.getBgmPlaybackState().trackId, 'track-2');
+  assert.equal(player.currentTime, 0);
+
+  const last = harness();
+  last.api.setOwnedBgmList([], [testTrack(1)]);
+  await last.windowHandlers['bgm-selection-changed']();
+  assert.equal(last.player.currentTime, 37.5);
+  assert.equal(last.player.paused, false);
+  await last.api.playNextTrack({ userInitiated: false });
+  assert.equal(last.player.paused, true);
+  assert.equal(last.player.src, '');
+});
+
+test('a paused track retains its position until deliberately removed', async () => {
+  const {api, player, windowHandlers} = harness({playing: false});
+  player.currentTime = 37.5;
+  api.setOwnedBgmList([testTrack(2), testTrack(1)]);
+  await windowHandlers['bgm-selection-changed']();
+  assert.equal(player.currentTime, 37.5);
+  assert.equal(player.paused, true);
+
+  api.setOwnedBgmList([testTrack(2)], [testTrack(1), testTrack(2)]);
+  await windowHandlers['bgm-selection-changed']();
+  assert.equal(api.getBgmPlaybackState().trackId, 'track-2');
+  assert.equal(player.src, '');
+  assert.equal(player.paused, true);
+});
+
+test('late ownership results and purchase or equipment events outside BGM cannot rewind it', async () => {
+  const {api, player, windowHandlers} = harness();
+  const late = Promise.withResolvers();
+  api.setPlaylistLoader(() => late.promise);
+  const first = windowHandlers['bgm-selection-changed']();
+  api.setOwnedBgmList([testTrack(1), testTrack(3)]);
+  await windowHandlers['bgm-selection-changed']();
+  late.resolve({ selectedTracks: [], ownedTracks: [] });
+  await first;
+
+  for (const event of ['pickle-balance-changed', 'mallinoi:equipment-changed']) {
+    await windowHandlers[event]?.(new Event(event));
+  }
+  assert.equal(api.getQueue(), 'track-1,track-3');
+  assert.equal(player.currentTime, 37.5);
+  assert.equal(player.paused, false);
+});
+
+test('a manual track change wins over an inventory refresh already in flight', async () => {
+  const {api, player, windowHandlers} = harness();
+  const waiting = Promise.withResolvers();
+  api.setPlaylistLoader(() => waiting.promise);
+  const refresh = windowHandlers['bgm-selection-changed']();
+  await api.handleTrackAction(1);
+  player.currentTime = 13;
+  const tracks = [testTrack(3), testTrack(2), testTrack(1)];
+  waiting.resolve({ selectedTracks: tracks, ownedTracks: tracks });
+  await refresh;
+  assert.equal(api.getBgmPlaybackState().trackId, 'track-2');
+  assert.equal(player.currentTime, 13);
+  assert.equal(player.paused, false);
+});
+
+test('a finishing song resumes at its saved position on same-account navigation', async () => {
+  const {api, player} = harness({
+    playing: false,
+    session: { [playbackKey]: playbackSnapshot({ trackId: 'track-1', index: -1, finishing: true }) },
+  });
+  api.setCurrentTrackId('');
+  player.src = '';
+  api.setOwnedBgmList([testTrack(2)], [testTrack(1), testTrack(2)]);
+  await api.syncPlaylistWithSelection();
+  await api.resumeAfterNavigation();
+  assert.equal(api.getQueue(), 'track-2');
+  assert.equal(api.getBgmPlaybackState().trackId, 'track-1');
+  assert.equal(player.currentTime, 52.25);
+  assert.equal(player.paused, false);
 });
 
 test('autoplay blocked on document navigation keeps the same song until a tap', async () => {

@@ -1,6 +1,6 @@
 // sw.js
 
-const SITE_VERSION = '20261231-07';
+const SITE_VERSION = '20261231-08';
 
 const STATIC_CACHE = `mallin-static-${SITE_VERSION}`;
 const HTML_CACHE = `mallin-html-${SITE_VERSION}`;
@@ -26,7 +26,7 @@ const APP_SHELL_FILES = [
   './assets/css/00-reset.css',
   './assets/css/01-tokens.css',
   './assets/css/02-base.css',
-  './assets/css/02-base.css?v=20261230-07',
+  './assets/css/02-base.css?v=20261231-08',
   './assets/css/03-layout.css',
   './assets/css/utilities.css',
 
@@ -51,16 +51,16 @@ const APP_SHELL_FILES = [
   './assets/css/main/main.css',
   './assets/css/main/section-landing.css',
   './assets/css/main/mypage-main.css',
-  './assets/css/main/notifications-main.css',
+  './assets/css/main/notifications-main.css?v=20261231-08',
   './assets/css/main/privacy-main.css',
-  './assets/css/main/store-main.css',
+  './assets/css/main/store-main.css?v=20261231-08',
 
   './assets/js/boot.js',
   './assets/js/boot.js?v=20261230-05',
   './assets/js/boot.js?v=20261230-11',
   './assets/js/boot.js?v=20261230-13',
   './assets/js/main.js',
-  './assets/js/modules/site-loading.js?v=20261230-15',
+  './assets/js/modules/site-loading.js?v=20261231-08',
   './assets/js/modules/app-update-popup.js',
   './assets/js/modules/mypage.js',
   './assets/js/modules/floating-panel-motion.js',

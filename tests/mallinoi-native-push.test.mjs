@@ -316,7 +316,7 @@ test('queues real catalog releases, announcements and new notification types for
   `);
   const catalog = JSON.stringify({
     version: 1,
-    items: [{ id: 'bgm-eggplant-01', name: 'Where the Streetlights Quit', price: 532 }],
+    items: [{ id: 'winter-edition-box', name: '겨울 에디션 랜덤 박스', price: 1000 }],
   });
   const announce = async () => (await db.query(
     'select private.apply_store_release_catalog($1::jsonb) as delivered', [catalog],
@@ -342,9 +342,11 @@ test('queues real catalog releases, announcements and new notification types for
   const deliveries = await claim();
   for (const platform of ['ios', 'android']) {
     const rows = deliveries.filter((row) => row.platform === platform);
-    const catalogRelease = rows.find((row) => row.path === '/store-item.html?id=bgm-eggplant-01');
+    const winterReleases = rows.filter(row => row.path === '/store-item.html?id=winter-edition-box');
+    assert.equal(winterReleases.length, 1);
+    const [catalogRelease] = winterReleases;
     assert.equal(catalogRelease.title, '새 상품 출시');
-    assert.match(catalogRelease.body, /Where the Streetlights Quit.*532피클/);
+    assert.match(catalogRelease.body, /겨울 에디션 랜덤 박스.*1000피클/);
     assert.equal(rows.find((row) => row.path === '/store-item.html?id=bgm-cucumbergirl%26grilledegg-01').body, '두 번째 상품 출시');
     assert.equal(rows.find((row) => row.body === '상품 안내').path, '/notifications.html');
     assert.equal(rows.filter((row) => row.path === '/store.html').length, 1);

@@ -404,9 +404,41 @@ body[data-page='store'] .store-grid .store-card__body {
 }
 
 #featuredStoreSection .store-card--compact .store-card__thumb {
+  position: relative;
   min-height: 108px;
   padding: 12px;
   font-size: 42px;
+}
+
+.store-card__thumb-status {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px;
+  color: #3f5726;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  word-break: keep-all;
+}
+
+.store-card__thumb-status img {
+  flex: none;
+  object-fit: contain;
+}
+
+.store-card__thumb[data-store-thumb-state="loading"] > :not(.store-card__thumb-status),
+.store-card__thumb[data-store-thumb-state="failed"] > :not(.store-card__thumb-status) {
+  visibility: hidden;
+}
+
+.store-card__thumb[data-store-thumb-state="loading"] > .store-card__thumb-status,
+.store-card__thumb[data-store-thumb-state="failed"] > .store-card__thumb-status {
+  display: flex;
 }
 
 #featuredStoreSection .store-card--compact .store-card__body {
@@ -1661,10 +1693,12 @@ body[data-page='store'] .store-grid .store-card__body {
 }
 .winter-box__dialog::backdrop { background: #102a29a1; }
 .winter-box__dialog p { margin: 8px 0 18px; font-size: 14px; }
+.winter-box__dialog h2[tabindex="-1"]:focus { outline: none; }
 body:has(.winter-box__dialog[open]) { overflow: hidden; }
 .winter-box__choices { display: flex; gap: 10px; }
 .winter-box__choices [data-no] { background: #edf1ef; color: #394b40; }
 .winter-box__choices [data-no]:hover { background: #e2e9e6; }
+.winter-box__choices [data-no]:focus-visible { outline-color: #59645e; }
 .winter-box__confirm-gift {
   width: min(33dvh, 155px);
   margin: 22px auto;

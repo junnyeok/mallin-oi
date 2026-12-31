@@ -146,6 +146,66 @@ test('한글 조합 시작과 첫 입력에서 안내 문구를 즉시 숨기고
   assert.equal(empty, true);
 });
 
+test('사진 선택기를 닫은 뒤 본문 포커스가 이전 커서로 돌아가도 지정한 위치에 첨부한다', () => {
+  const document = {};
+  const text = '첫 문장. 다음 문장';
+  const textNode = { nodeType: 3, getRootNode: () => document };
+  const rangeAt = (offset) => ({
+    startContainer: textNode,
+    endContainer: textNode,
+    commonAncestorContainer: textNode,
+    startOffset: offset,
+    cloneRange: () => rangeAt(offset),
+  });
+  let liveRange = rangeAt(1);
+  let placedAt;
+  const selection = {
+    get rangeCount() { return liveRange ? 1 : 0; },
+    getRangeAt: () => liveRange,
+    removeAllRanges() { liveRange = null; },
+    addRange(range) { liveRange = range; },
+  };
+  const editor = {
+    contains: (node) => node === textNode,
+    focus() {
+      liveRange = rangeAt(1);
+      vm.runInContext(`(() => {${listener('focusin', '')}})()`, context);
+    },
+  };
+  const context = vm.createContext({
+    $: (selector) => selector === '#bodyEditor' ? editor : null,
+    document,
+    Node: { DOCUMENT_NODE: 9 },
+    window: { getSelection: () => selection },
+    attachmentState: [],
+    savedSelectionRange: liveRange,
+    createLocalId: () => 'photo',
+    createPreviewUrl: () => 'blob:photo',
+    createInlineEmbedNode: (item) => ({ dataset: { mediaType: item.type } }),
+    isAttachmentEmbedNode: (node) => node.dataset.mediaType === 'image',
+    insertBlockAttachmentAtRange(root, range) {
+      assert.equal(root, editor);
+      placedAt = range.startOffset;
+      return range;
+    },
+    refreshEditorToolbarState() {},
+    syncBodyFromEditor() {},
+  });
+  const attachPhoto = vm.runInContext([
+    source.slice(source.indexOf('function getBodyEditor('), source.indexOf('function initWriteEmoticonPicker(')),
+    source.slice(source.indexOf('function saveCurrentSelectionRange('), source.indexOf('function getSelectionContainerElement(')),
+    source.slice(source.indexOf('function insertNodeAtCaret('), source.indexOf('function createPreviewUrl(')),
+    source.slice(source.indexOf('function insertAttachmentIntoEditor('), source.indexOf('function validateAttachment(')),
+    '(file, range) => pushAttachment(file, "image", range)',
+  ].join('\n'), context);
+  const photo = { name: 'photo.jpg', type: 'image/jpeg', size: 200 };
+  for (const beforePhoto of ['첫 문장.', '첫 문장. 다']) {
+    attachPhoto(photo, rangeAt(beforePhoto.length));
+    assert.equal(placedAt, beforePhoto.length);
+    assert.equal(text.slice(0, placedAt), beforePhoto);
+  }
+});
+
 test('게시글 첨부 사진 20MB, 파일 50MB, 영상 1GB 경계에서 1바이트 초과만 차단한다', () => {
   const validate = vm.runInNewContext([
     source.slice(source.indexOf('const IMAGE_MAX_BYTES'), source.indexOf('let attachmentState')),

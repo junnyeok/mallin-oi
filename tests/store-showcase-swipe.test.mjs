@@ -5,11 +5,11 @@ import test from 'node:test';
 
 const source = await readFile('assets/js/modules/store.js', 'utf8');
 const initSource = source.slice(
-  source.indexOf('function initHomeStoreSection()'),
+  source.indexOf('async function decodeStoreThumbnail('),
   source.indexOf('\nasync function loadMyPickles('),
 );
 
-function createHarness({ width = 390, count = 15, reduced = false } = {}) {
+function createHarness({ width = 390, count = 15, reduced = false, loadThumbnail } = {}) {
   class Element extends EventTarget {
     style = {};
     textContent = '';
@@ -55,13 +55,40 @@ function createHarness({ width = 390, count = 15, reduced = false } = {}) {
   const offset = () => Number(track.style.transform?.match(/translate3d\(([-\d.]+)/)?.[1]) || 0;
   // 첫 렌더링에서 offsetParent가 body인 경우도 재현한다.
   track.getBoundingClientRect = () => ({ left: 8 - viewport.scrollLeft + (renderedOffset ?? offset()) });
-  const cards = Array.from({ length: count }, (_, index) => ({
-    getBoundingClientRect() {
-      const stride = strideOverride ?? (window.innerWidth <= 768 ? 272 : 203.2);
-      return { left: track.getBoundingClientRect().left + index * stride };
-    },
-    get offsetLeft() { return 8 + index * 272; },
-  }));
+  const thumbnailRequests = [];
+  const thumbnails = loadThumbnail ? Array.from({ length: count }, (_, index) => {
+    const image = {
+      src: `thumb-${index}.webp`,
+      loading: 'lazy',
+      async decode() {
+        thumbnailRequests.push({ index, src: this.src, loading: this.loading });
+        this.naturalWidth = await loadThumbnail(index, this.src);
+      },
+    };
+    const status = { textContent: '상품을 불러오는 중이야' };
+    return {
+      dataset: { storeThumbState: 'loading', storeThumbOriginal: `original-${index}.png` },
+      status,
+      querySelector: (selector) => selector === '.store-card__thumb-status span' ? status : null,
+      querySelectorAll: (selector) => selector === 'img[src]:not(.store-card__thumb-status img)' ? [image] : [],
+    };
+  }) : [];
+  const cards = Array.from({ length: count }, (_, index) => {
+    const thumbnail = thumbnails[index];
+    return {
+      getBoundingClientRect() {
+        const stride = strideOverride ?? (window.innerWidth <= 768 ? 272 : 203.2);
+        return { left: track.getBoundingClientRect().left + index * stride };
+      },
+      get offsetLeft() { return 8 + index * 272; },
+      querySelector(selector) {
+        if (selector === '[data-store-thumb-state="loading"]' && thumbnail?.dataset.storeThumbState === 'loading') {
+          return thumbnail;
+        }
+        return null;
+      },
+    };
+  });
   track.querySelectorAll = () => cards;
   window.getComputedStyle = () => ({ transform: `matrix(1, 0, 0, 1, ${renderedOffset ?? offset()}, 0)` });
   let timerId = 0;
@@ -110,7 +137,7 @@ function createHarness({ width = 390, count = 15, reduced = false } = {}) {
     touches: [{ identifier: 0, clientX: x, clientY: y }], ...props,
   });
   init();
-  return { window, document, media, elements, track, viewport, timers, offset, pointer, touchMove, click, fire, init, observers, cards,
+  return { window, document, media, elements, track, viewport, timers, offset, pointer, touchMove, click, fire, init, observers, cards, thumbnails, thumbnailRequests,
     status: () => elements.storeFeaturedStatus.textContent,
     setRenderedOffset: (value) => { renderedOffset = value; },
     resizeLayout(width, stride) {
@@ -132,6 +159,53 @@ test('첫 화면은 문서 좌표와 무관하게 정확히 정렬하고 네이�
   h.fire(h.window, 'pageshow');
   assert.equal(h.viewport.scrollLeft, 0);
   assert.equal(h.offset(), 0);
+});
+
+test('모바일은 현재·다음·이전 상품의 이미지를 한 번씩 준비하고 양 끝에서 순환한다', () => {
+  const h = createHarness({ count: 7, loadThumbnail: () => 160 });
+  const requestedCards = () => h.thumbnailRequests.map(({ index }) => index);
+  assert.deepEqual(requestedCards(), [0, 1, 6]);
+  h.click('next');
+  assert.equal(h.status(), '2 / 7');
+  assert.deepEqual(requestedCards(), [0, 1, 6, 2]);
+  h.click('prev');
+  h.click('prev');
+  assert.equal(h.status(), '7 / 7');
+  assert.deepEqual(requestedCards(), [0, 1, 6, 2, 5]);
+  h.click('next');
+  h.fire(h.window, 'pageshow');
+  assert.equal(h.status(), '1 / 7');
+  assert.deepEqual(requestedCards(), [0, 1, 6, 2, 5]);
+  assert.ok(h.thumbnailRequests.every(({ loading }) => loading === 'eager'));
+});
+
+test('데스크톱은 현재·다음 페이지와 순환하는 마지막 페이지의 이미지를 준비한다', () => {
+  const h = createHarness({ width: 1200, count: 17, loadThumbnail: () => 160 });
+  const requestedCards = () => h.thumbnailRequests.map(({ index }) => index);
+  assert.deepEqual(requestedCards(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16]);
+  h.click('prev');
+  assert.equal(h.status(), '4 / 4');
+  assert.deepEqual(requestedCards(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 10, 11, 12, 13, 14]);
+  h.click('next');
+  assert.equal(h.status(), '1 / 4');
+  assert.equal(h.thumbnailRequests.length, 17);
+});
+
+test('상품 이미지는 디코드 뒤에 표시하고 원본도 불러올 수 없으면 실패를 표시한다', async () => {
+  const h = createHarness({
+    count: 4,
+    loadThumbnail(index, src) {
+      if (index === 0 || src === 'original-1.png') return 160;
+      throw Error('이미지 디코드 실패');
+    },
+  });
+  assert.ok(h.thumbnails.every(({ dataset }) => dataset.storeThumbState === 'loading'));
+  await new Promise(setImmediate);
+  assert.deepEqual(h.thumbnails.map(({ dataset }) => dataset.storeThumbState), ['ready', 'ready', 'loading', 'failed']);
+  assert.deepEqual(h.thumbnailRequests.map(({ src }) => src), [
+    'thumb-0.webp', 'thumb-1.webp', 'thumb-3.webp', 'original-1.png', 'original-3.png',
+  ]);
+  assert.equal(h.thumbnails[3].status.textContent, '상품 이미지를 불러오지 못했어');
 });
 
 test('첫 진입 중 늦게 적용된 스타일로 카드 폭이 달라져도 현재 상품 위치를 다시 맞춘다', () => {

@@ -1,6 +1,6 @@
 // assets/js/boot.js
 
-import { showSiteLoadingScreen, waitForSiteImages } from './modules/site-loading.js?v=20261230-15';
+import { bindSiteLoadingSurface, showSiteLoadingScreen, waitForSiteImages } from './modules/site-loading.js?v=20261231-08';
 
 const FALLBACK_SITE_VERSION = 'dev';
 
@@ -50,6 +50,7 @@ async function loadSiteVersion() {
 }
 
 (async () => {
+  bindSiteLoadingSurface();
   const main = document.querySelector('main');
   const page = document.body?.dataset.page || '';
   const ownCover = main?.querySelector('.site-loading-screen');

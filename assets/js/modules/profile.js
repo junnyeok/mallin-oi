@@ -1495,7 +1495,7 @@ const INVENTORY_VISIBLE_LIMITS = {
   profileCharacterSkinList: 6,
   profileBackgroundList: 4,
   profileFrameList: 4,
-  profileBgmList: 3,
+  profileBgmList: 6,
   profileEmoticonList: 6,
 };
 
@@ -2471,8 +2471,9 @@ function renderBgmSection({
 }) {
   const wrapEl = $('profileBgmWrap');
   const listEl = $('profileBgmList');
+  const heading = wrapEl?.querySelector('.profile-bgm-heading');
 
-  if (!wrapEl || !listEl) return;
+  if (!heading || !listEl) return;
 
   wrapEl.hidden = !isOwnProfile;
   if (!isOwnProfile) return;
@@ -2518,7 +2519,6 @@ function renderBgmSection({
 
   function renderList(movedTrackId = '') {
     const selectedTrackIds = pendingSelectedTrackIds ?? getNormalizedSelectedTrackIds();
-
 
     const sortedBgmRows = sortByItemOrder(bgmRows, getItemOrder(bgmPreferenceUserId, 'bgm'));
 
@@ -2604,9 +2604,7 @@ function renderBgmSection({
 
   // Keep representative-song management separate from playlist cards.
   wrapEl.querySelector('.profile-bgm-manager')?.remove();
-  const heading = wrapEl.querySelector('.profile-character-inventory__title');
   heading.querySelector('.profile-bgm-manage-button')?.remove();
-  heading.classList.add('profile-bgm-heading');
   const manageButton = document.createElement('button');
   manageButton.type = 'button';
   manageButton.className = 'profile-bgm-manage-button';
@@ -2615,20 +2613,38 @@ function renderBgmSection({
   manageButton.setAttribute('aria-controls', 'profileBgmManager');
   heading.append(manageButton);
 
-  const manager = document.createElement('div');
+  const featuredChoices = new Map(bgmRows
+    .filter(track => track.is_owned && (track.isDefault || track.storeItemId))
+    .map(track => [track.isDefault ? '' : track.storeItemId, track]));
+  const manager = document.createElement('section');
   manager.id = 'profileBgmManager';
   manager.className = 'profile-bgm-manager';
+  manager.setAttribute('aria-labelledby', 'profileBgmManagerTitle');
   manager.hidden = true;
   manager.innerHTML = `
-    <label for="profileFeaturedBgmSelect">프로필 대표 BGM</label>
-    <select id="profileFeaturedBgmSelect">
-      ${bgmRows.filter(track => track.is_owned && (track.isDefault || track.storeItemId)).map(track => `
-        <option value="${escapeHtml(track.isDefault ? '' : track.storeItemId)}">${escapeHtml(track.title)}${track.isDefault ? ' (기본곡 · 대표 설정 해제)' : ''}</option>
-      `).join('')}
-    </select>
+    <h4 id="profileBgmManagerTitle">프로필 대표 BGM</h4>
+    <div class="profile-bgm-manager__track" aria-live="polite" aria-atomic="true">
+      <span class="profile-bgm-card__thumb profile-bgm-manager__record" aria-hidden="true">
+        <img class="profile-bgm-card__thumb-image" alt="" data-featured-art hidden />
+      </span>
+      <div class="profile-bgm-manager__track-info">
+        <span class="profile-bgm-manager__track-state" data-featured-state></span>
+        <strong class="profile-bgm-manager__track-title" data-featured-title></strong>
+      </div>
+    </div>
+    <div class="profile-bgm-manager__field">
+      <label for="profileFeaturedBgmSelect">대표곡 선택</label>
+      <div class="profile-bgm-manager__select-wrap">
+        <select id="profileFeaturedBgmSelect">
+          ${Array.from(featuredChoices, ([itemId, track]) => `
+            <option value="${escapeHtml(itemId)}">${escapeHtml(track.title)}${track.isDefault ? ' (기본곡)' : ''}</option>
+          `).join('')}
+        </select>
+      </div>
+    </div>
     <div class="profile-bgm-manager__actions">
-      <button type="button" class="profile-bgm-manage-button" data-featured-save>저장</button>
-      <button type="button" class="profile-bgm-manage-button" data-featured-cancel>취소</button>
+      <button type="button" class="profile-bgm-manager__button" data-featured-cancel>취소</button>
+      <button type="button" class="profile-bgm-manager__button" data-featured-save disabled>대표곡 저장</button>
     </div>
     <p role="status" class="profile-bgm-manager__status"></p>
   `;
@@ -2637,6 +2653,29 @@ function renderBgmSection({
   const saveButton = manager.querySelector('[data-featured-save]');
   const cancelButton = manager.querySelector('[data-featured-cancel]');
   const status = manager.querySelector('[role="status"]');
+  const art = manager.querySelector('[data-featured-art]');
+  const trackState = manager.querySelector('[data-featured-state]');
+  const trackTitle = manager.querySelector('[data-featured-title]');
+
+  function renderFeaturedChoice() {
+    const track = featuredChoices.get(select.value);
+    const changed = select.value !== featuredBgmItemId;
+    trackState.textContent = changed ? '선택한 곡' : '현재 대표곡';
+    trackState.classList.toggle('is-draft', changed);
+    trackTitle.textContent = track?.title || '기본 환영 BGM';
+    art.hidden = !track?.coverPath;
+    if (track?.coverPath) art.src = track.coverPath;
+    else art.removeAttribute('src');
+    saveButton.disabled = !track || !changed || isFeaturedBgmSaving;
+  }
+
+  art.addEventListener('error', () => { art.hidden = true; });
+  select.addEventListener('change', () => {
+    status.textContent = '';
+    status.classList.remove('is-error');
+    renderFeaturedChoice();
+  });
+
   function closeManager() {
     manager.hidden = true;
     manageButton.setAttribute('aria-expanded', 'false');
@@ -2646,6 +2685,8 @@ function renderBgmSection({
     if (!manager.hidden) { closeManager(); return; }
     select.value = featuredBgmItemId;
     status.textContent = '';
+    status.classList.remove('is-error');
+    renderFeaturedChoice();
     manager.hidden = false;
     manageButton.setAttribute('aria-expanded', 'true');
     select.focus();
@@ -2655,12 +2696,13 @@ function renderBgmSection({
     if (event.key === 'Escape' && !isFeaturedBgmSaving) closeManager();
   });
   saveButton.onclick = async () => {
-    if (isFeaturedBgmSaving) return;
+    if (isFeaturedBgmSaving || saveButton.disabled) return;
     const nextItemId = select.value || null;
     if (nextItemId && !ownedStoreItemIds.has(nextItemId)) return;
     if ((nextItemId || '') === featuredBgmItemId) { closeManager(); return; }
     isFeaturedBgmSaving = true;
     [select, saveButton, cancelButton, manageButton].forEach(control => { control.disabled = true; });
+    status.classList.remove('is-error');
     status.textContent = '대표곡을 저장하고 있어.';
     try {
       const result = await saveMyProfileFeaturedBgm(nextItemId);
@@ -2668,16 +2710,20 @@ function renderBgmSection({
       profileRow = {...profileRow, profile_featured_bgm_item_id: result.itemId};
       setMsg(nextItemId ? result.message || '대표 BGM 설정 완료!' : '기본 환영 BGM으로 변경했어.', 'green');
       emitEquipmentChanged({userId: bgmPreferenceUserId, source: 'profile-featured-bgm', changed: ['profileFeaturedBgm']});
-      renderList();
+      if (listEl.isConnected) renderList();
       manager.hidden = true;
       manageButton.setAttribute('aria-expanded', 'false');
     } catch (error) {
       console.error('[profile] save featured BGM failed:', error);
       status.textContent = error?.message || '대표 BGM 저장 중 오류가 발생했어.';
+      status.classList.add('is-error');
     } finally {
       isFeaturedBgmSaving = false;
-      [select, saveButton, cancelButton, manageButton].forEach(control => { control.disabled = false; });
-      if (manager.hidden) manageButton.focus();
+      if (manager.isConnected) {
+        [select, cancelButton, manageButton].forEach(control => { control.disabled = false; });
+        renderFeaturedChoice();
+        if (manager.hidden) manageButton.focus();
+      }
     }
   };
 

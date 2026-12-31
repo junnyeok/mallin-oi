@@ -222,7 +222,7 @@ test('Stay a Little uses a new product and track ID with the requested price, de
   );
 });
 
-test('Slow Brew shares its LP and preview audio with the purchasable track', async () => {
+test('Slow Brew has a queue cover and shares its full LP and audio with the purchasable track', async () => {
   globalThis.window = { __SITE_VERSION__: 'test', location: new URL('https://mallin-oi.com/') };
   const catalog = await import('../assets/js/modules/store-data.js');
   const id = 'bgm-avocado-02';
@@ -255,7 +255,11 @@ test('Slow Brew shares its LP and preview audio with the purchasable track', asy
   assert.equal(track.audioPath, item.previewAudioPath);
   assert.equal(track.audioPath, '/assets/mp3/Slow%20Brew.mp3?v=test');
   assert.equal(track.isDefault, false);
-  for (const file of ['assets/mp3/Slow Brew.mp3', 'images/BGM/Slow Brew.png']) {
+  for (const file of [
+    'assets/mp3/Slow Brew.mp3',
+    'images/BGM/Slow Brew.png',
+    `images/BGM/queue/${track.id}.webp`,
+  ]) {
     assert.ok((await readFile(file)).length > 0);
   }
 });

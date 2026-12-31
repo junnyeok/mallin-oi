@@ -174,6 +174,179 @@ test('received receipts follow the timestamp, sent receipts precede it, and self
 const { addPage, formatBytes } = runInNewContext(
   withoutImports(await source('chat-history')) + '\n({addPage, formatBytes})',
 );
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+async function firstChatView(initialUnread = 0) {
+  const receiptData = deferred();
+  const media = deferred();
+  const digits = [];
+  const requested = [];
+  const view = {
+    room: { id: 'room', kind: 'group', members: [{ id: 'me', last_read_id: 41 }] },
+    initialUnread, messages: [], loaded: false,
+  };
+  const attributes = new Map();
+  const loadingScreen = { hidden: false };
+  const messages = { setAttribute: (name, value) => attributes.set(name, value), removeAttribute: (name) => attributes.delete(name) };
+  const receipt = {
+    dataset: { receiptFor: '42' },
+    hidden: true,
+    children: [],
+    get textContent() { return this.children.map((child) => typeof child === 'string' ? child : child.textContent).join(''); },
+    append(child) { child.parentElement = this; this.children.push(child); },
+    replaceChildren(...children) {
+      for (const child of this.children) if (typeof child !== 'string') child.parentElement = null;
+      this.children = children;
+    },
+  };
+  const feed = {
+    scrollHeight: 100,
+    getBoundingClientRect: () => ({ top: 0 }),
+    querySelectorAll(selector) {
+      if (selector === '[data-receipt-for]') return [receipt];
+      if (selector === '.ct-receipt img') return receipt.children.filter((child) => child.src);
+      return [];
+    },
+  };
+  let deadline;
+  const script = await source('chat');
+  const load = runInNewContext([
+    script.slice(script.indexOf('function setThreadLoading('), script.indexOf('function openRoom(')),
+    script.slice(script.indexOf('function jump('), script.indexOf('async function refresh(')),
+    'load',
+  ].join('\n'), {
+    active: view, current: () => true, feed, loadingScreen, addPage,
+    user: { id: 'me' },
+    $: (selector) => selector === '#ctMessages' ? messages : { querySelector: () => ({}) },
+    markRead() {},
+    timeline() {},
+    albums: {
+      render() {},
+      prepareMedia(_view, inspected) {
+        if (inspected.has(media)) return [];
+        inspected.add(media);
+        return [media.promise];
+      },
+    },
+    request(name, args) {
+      requested.push(name);
+      if (name === 'chat_messages') return [{ id: 42 }];
+      assert.equal(name, 'chat_receipt_counts');
+      assert.equal(args.p_room_id, 'room');
+      assert.deepEqual([...args.p_message_ids], [42]);
+      return receiptData.promise;
+    },
+    document: {
+      createElement(tag) {
+        if (tag === 'span') return { textContent: '' };
+        return {
+          addEventListener() {},
+          decode() {
+            const decoded = deferred();
+            digits.push({ src: this.src, ...decoded });
+            return decoded.promise;
+          },
+        };
+      },
+    },
+    withAssetVersion: (url) => url,
+    addAttachments() {},
+    notify: (error) => assert.fail(error),
+    CHAT_MEDIA_WAIT_MS: 10_000,
+    setTimeout(callback) { deadline = callback; return 1; },
+    clearTimeout() { deadline = null; },
+  });
+  return {
+    opening: load(view), view, loadingScreen, attributes, receipt, receiptData, media, digits, requested,
+    expire: () => deadline(),
+  };
+}
+
+const nextTurn = () => new Promise(setImmediate);
+
+test('the first chat view waits for unread people counts and every digit to decode', async () => {
+  const h = await firstChatView();
+  await nextTurn();
+  assert.deepEqual(h.requested, ['chat_messages', 'chat_receipt_counts']);
+  h.media.resolve();
+  await nextTurn();
+  assert.equal(h.loadingScreen.hidden, false);
+  assert.equal(h.attributes.get('aria-busy'), 'true');
+  assert.deepEqual(h.digits, []);
+
+  h.receiptData.resolve({ 42: 12 });
+  await nextTurn();
+  assert.deepEqual(h.digits.map(({ src }) => src), [
+    './assets/images/chat-receipts/1.webp', './assets/images/chat-receipts/2.webp',
+  ]);
+  h.digits[0].resolve();
+  await nextTurn();
+  assert.equal(h.loadingScreen.hidden, false);
+  assert.equal(h.view.loaded, false);
+
+  h.digits[1].resolve();
+  await h.opening;
+  assert.equal(h.loadingScreen.hidden, true);
+  assert.equal(h.attributes.has('aria-busy'), false);
+  assert.equal(h.receipt.title, '아직 읽지 않은 사람 12명');
+  assert.equal(h.receipt.children.filter((child) => child.src).length, 2);
+  assert.equal(h.requested.filter((name) => name === 'chat_receipt_counts').length, 1);
+});
+
+test('unread rooms also warm digits that may appear after marking the room read', async () => {
+  const h = await firstChatView(1);
+  h.media.resolve();
+  h.receiptData.resolve({ 42: 3 });
+  await nextTurn();
+
+  assert.deepEqual(h.digits.map(({ src }) => src), [...'01234567893'].map(
+    (digit) => `./assets/images/chat-receipts/${digit}.webp`,
+  ));
+  const newDigit = h.digits[2];
+  h.digits.filter((digit) => digit !== newDigit).forEach((digit) => digit.resolve());
+  await nextTurn();
+  assert.equal(h.loadingScreen.hidden, false);
+
+  newDigit.resolve();
+  await h.opening;
+  assert.equal(h.loadingScreen.hidden, true);
+  assert.ok(h.view.receiptDigitImages.has('2'));
+});
+
+test('unavailable first-view digit art falls back to the full count before reveal', async () => {
+  for (const failure of ['decode', 'deadline']) {
+    const h = await firstChatView();
+    h.media.resolve();
+    h.receiptData.resolve({ 42: 12 });
+    await nextTurn();
+    h.digits[0].resolve();
+    if (failure === 'decode') h.digits[1].reject(new Error('digit unavailable'));
+    else h.expire();
+
+    await h.opening;
+    assert.equal(h.loadingScreen.hidden, true);
+    assert.deepEqual(h.receipt.children, ['12']);
+  }
+});
+
+test('the first chat view ignores a receipt response that arrives after the loading deadline', async () => {
+  const h = await firstChatView();
+  h.media.resolve();
+  await nextTurn();
+  h.expire();
+  await h.opening;
+  assert.equal(h.loadingScreen.hidden, true);
+  h.receiptData.resolve({ 42: 12 });
+  await nextTurn();
+  assert.equal(h.receipt.hidden, true);
+  assert.deepEqual(h.digits, []);
+});
+
 const range = (start, length = 50) => Array.from({ length }, (_, i) => ({ id: (start + i) * 3 }));
 
 test('older and newer pages keep at most 150 messages without assuming consecutive ids', () => {

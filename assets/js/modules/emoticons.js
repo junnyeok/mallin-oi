@@ -459,7 +459,11 @@ export function switchEmoticonPickerPack(rootEl, packKey = '') {
 
 export function renderOwnedEmoticonPicker(
   emoticons = [],
-  { emptyText = '보유한 이모티콘이 없어.', deferDetailImages = false } = {},
+  {
+    emptyText = '보유한 이모티콘이 없어.',
+    deferDetailImages = false,
+    packIconPath = (pack) => pack.iconPath,
+  } = {},
 ) {
   if (!Array.isArray(emoticons) || !emoticons.length) {
     return `<div class="emoticon-picker__empty">${escapeHtml(emptyText)}</div>`;
@@ -487,7 +491,7 @@ export function renderOwnedEmoticonPicker(
           title="${escapeHtml(pack.label)}"
         >
           <img
-            src="${escapeHtml(withAssetVersion(pack.iconPath))}"
+            src="${escapeHtml(withAssetVersion(packIconPath(pack)))}"
             alt="${escapeHtml(pack.label)}"
             class="emoticon-picker__pack-icon"
             loading="lazy"

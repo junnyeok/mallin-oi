@@ -1,6 +1,6 @@
 // assets/js/modules/pjax-router.js
 
-import { showSiteLoadingScreen, waitForSiteImages } from './site-loading.js?v=20261230-15';
+import { showSiteLoadingScreen, waitForSiteImages } from './site-loading.js?v=20261231-08';
 
 const DEFAULT_MAIN_SELECTOR = 'main';
 const LOADING_CLASS = 'is-pjax-loading';

@@ -1,4 +1,5 @@
 const IMAGE_WAIT_MS = 10_000;
+const COVER_SELECTOR = '.site-loading-screen';
 const UPDATED_STICKER_VERSION = '20261230-15';
 const UPDATED_STICKERS = new Set(['activity', 'check-id-broccoli', 'social-broccoli', 'friends']);
 
@@ -79,6 +80,31 @@ function loadingScene(href) {
     default:
       return ['말오닷 친구들이 마중 나왔어', 'friends'];
   }
+}
+
+export function bindSiteLoadingSurface() {
+  const body = document.body;
+  if (!body) return;
+
+  function drivesLoadingSurface(node) {
+    return node instanceof Element &&
+      (node.matches(COVER_SELECTOR) || node.querySelector(COVER_SELECTOR));
+  }
+
+  function sync() {
+    const covers = document.querySelectorAll(COVER_SELECTOR);
+    const visible = [...covers].some(cover =>
+      cover.getClientRects().length > 0 && getComputedStyle(cover).visibility === 'visible');
+    document.documentElement.classList.toggle('is-site-loading', visible);
+  }
+
+  const observer = new MutationObserver((changes) => {
+    if (changes.some(change => change.type === 'attributes'
+      ? drivesLoadingSurface(change.target)
+      : [...change.addedNodes, ...change.removedNodes].some(drivesLoadingSurface))) sync();
+  });
+  observer.observe(body, { subtree: true, childList: true, attributeFilter: ['hidden'] });
+  sync();
 }
 
 export function showSiteLoadingScreen(href) {

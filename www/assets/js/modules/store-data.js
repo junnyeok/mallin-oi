@@ -2863,7 +2863,7 @@ if (winterBoxPreview || winterBoxLive) {
     id: WINTER_BOX_ID,
     name: '겨울 에디션 랜덤 박스',
     category: 'skin',
-    badge: '랜덤 박스',
+    badge: '스킨',
     icon: '🎁',
     thumbImagePath: withAssetVersion('./images/skins/winter-edition-box.png'),
     rewardSoundPath: withAssetVersion('./assets/mp3/mallinoi-reward.mp3'),
@@ -2874,7 +2874,6 @@ if (winterBoxPreview || winterBoxLive) {
     previewImages: winterBoxSkins,
     releaseDate: '2026-12-31',
     isPurchasable: winterBoxLive,
-    notifyRelease: false,
     isRandomBox: true,
     isLocalRandomBox: winterBoxPreview,
   });
@@ -2923,6 +2922,32 @@ const FEATURED_STORE_ITEM_PRIORITY = [
   'bgm-tomato-01',
   'bgm-brocolli-01',
 ];
+
+const HOME_STORE_THUMBNAIL_IDS = new Set([
+  WINTER_BOX_ID,
+  SLOW_BREW_BGM_ITEM_ID,
+  STAY_A_LITTLE_BGM_ITEM_ID,
+  CHRISTMAS_BGM_ITEM_ID,
+  'emo-cristmas-01',
+  christmasFrame.itemId,
+  'BG-08',
+  'skin-broccoli-convenience-01',
+  SHOP_CLOSED_BGM_ITEM_ID,
+  'skin-paprikagirl-01',
+  MUSCLE_FESTIVAL_BGM_ITEM_ID,
+  'emo-sportsday-01',
+  'BF-03',
+  'bgm-boygroup-01',
+]);
+
+export function getHomeStoreThumbImagePath(item) {
+  if (item.category === 'cha-effects') {
+    return withAssetVersion('./images/store-thumbs/cucumber-effect.webp');
+  }
+  return HOME_STORE_THUMBNAIL_IDS.has(item.id)
+    ? withAssetVersion(`./images/store-thumbs/${encodeURIComponent(item.id)}.webp`)
+    : item.thumbImagePath;
+}
 
 export function getFeaturedStoreItems(limit = 15) {
   const featuredIds = new Set(FEATURED_STORE_ITEM_PRIORITY);

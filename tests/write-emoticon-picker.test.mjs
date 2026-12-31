@@ -50,6 +50,11 @@ function makeHarness() {
 test('본문 아래에 오른쪽 이모티콘 버튼이 하나 있고, 선택창은 그 다음 순서로 배치한다', () => {
   const html = read('write.html');
   assert.equal((html.match(/id="writeEmoticonToggle"/g) || []).length, 1);
+  const toggle = html.match(/<button[^>]*id="writeEmoticonToggle"[^>]*>[\s\S]*?<\/button>/)?.[0];
+  assert.match(toggle, /<img src="\.\/images\/good\.webp"/);
+  const icon = readFileSync(new URL('../images/good.webp', import.meta.url));
+  assert.equal(icon.toString('ascii', 8, 12), 'WEBP');
+  assert.deepEqual(icon, readFileSync(new URL('../www/images/good.webp', import.meta.url)));
   assert.ok(html.indexOf('id="bodyEditor"') < html.indexOf('id="writeEmoticonToggle"'));
   assert.ok(html.indexOf('id="writeEmoticonToggle"') < html.indexOf('id="writeEmoticonPanel"'));
   assert.ok(html.indexOf('id="writeEmoticonPanel"') < html.indexOf('for="writeImage"'));

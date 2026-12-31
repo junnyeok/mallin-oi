@@ -282,7 +282,7 @@ function ensureSubscription(userId) {
     .subscribe();
 }
 
-async function updateUnreadNotifications(userId, ids) {
+async function updateUnreadNotifications(userId, filter = request => request) {
   const controller = new AbortController();
   const request = supabase
     .from('user_notifications')
@@ -294,7 +294,7 @@ async function updateUnreadNotifications(userId, ids) {
 
   const timer = setTimeout(() => controller.abort(), NOTIFICATION_READ_TIMEOUT_MS);
   try {
-    return await (ids ? request.in('id', ids) : request);
+    return await filter(request);
   } finally {
     clearTimeout(timer);
   }
@@ -308,7 +308,7 @@ export async function markNotificationsRead(ids = [], userId = currentUserId) {
 
   if (!recipientUserId || !safeIds.length) return true;
 
-  const { error } = await updateUnreadNotifications(recipientUserId, safeIds);
+  const { error } = await updateUnreadNotifications(recipientUserId, request => request.in('id', safeIds));
 
   if (error) {
     console.error('[notifications] mark read failed:', error);
@@ -317,11 +317,26 @@ export async function markNotificationsRead(ids = [], userId = currentUserId) {
 
   window.dispatchEvent(
     new CustomEvent('mallin:notifications-read', {
-      detail: { ids: safeIds },
+      detail: { ids: safeIds, userId: recipientUserId },
     }),
   );
 
   return true;
+}
+
+export async function markRelatedNotificationsRead({ types, column, values }, isCurrent) {
+  if (!isCurrent()) return;
+  const userId = (await getCurrentUser())?.id;
+  if (!userId || !isCurrent()) return;
+
+  const { data, error } = await updateUnreadNotifications(userId, request =>
+    request.in('notification_type', types).in(column, values).select('id'));
+  if (error) throw error;
+
+  const ids = (data || []).map(({ id }) => String(id));
+  if (!ids.length) return;
+  window.dispatchEvent(new CustomEvent('mallin:notifications-read', { detail: { ids, userId } }));
+  await refreshNotifications();
 }
 
 export async function markAllNotificationsRead(userId = currentUserId) {

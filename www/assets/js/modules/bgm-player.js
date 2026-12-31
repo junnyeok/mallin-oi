@@ -53,6 +53,8 @@ const navigationResumeCheck = navigationResumeState
 let audio = null;
 let playlist = [];
 let currentIndex = 0;
+let finishingTrack = null;
+let playlistRefreshRequest = 0;
 let panelOpen = false;
 let queueLoad = null;
 let bgmPageScroll = null;
@@ -157,7 +159,9 @@ async function getSessionUser() {
 }
 
 function setAuthenticatedUser(user) {
-  authenticatedUserId = String(user?.id || '').trim();
+  const nextUserId = String(user?.id || '').trim();
+  if (authenticatedUserId !== nextUserId) playlistRefreshRequest += 1;
+  authenticatedUserId = nextUserId;
   if (authenticatedUserId && navigationResumeState?.userId &&
       navigationResumeState.userId !== authenticatedUserId) {
     clearSavedPlaybackState();
@@ -204,7 +208,17 @@ function saveIndex(index) {
 }
 
 function getCurrentTrack() {
-  return playlist[currentIndex] || null;
+  return finishingTrack || playlist[currentIndex] || null;
+}
+
+function getTrackAtPlaybackIndex(index) {
+  return index === -1 ? finishingTrack : playlist[index];
+}
+
+function findPlaybackIndex(trackId) {
+  if (finishingTrack?.id === trackId && trackId) return -1;
+  const index = playlist.findIndex(track => track.id === trackId);
+  return index >= 0 ? index : null;
 }
 
 function setPanelDesc(text) {
@@ -231,6 +245,7 @@ function getTabPlaybackState({ includeBackgroundPaused = false } = {}) {
       userId: String(parsed.userId || ''),
       pausedByBackground: Boolean(parsed.pausedByBackground && !parsed.wasPlaying),
       resumeOnForeground: Boolean(parsed.resumeOnForeground),
+      finishing: parsed.finishing === true,
       trackId: String(parsed.trackId),
       index: Number.isFinite(Number(parsed.index)) ? Number(parsed.index) : 0,
       currentTime: Number.isFinite(time) ? Math.max(0, time) : 0,
@@ -257,6 +272,7 @@ function savePlaybackState() {
     const payload = {
       userId: authenticatedUserId,
       trackId: suspendedState?.trackId || track?.id || '',
+      finishing: Boolean(finishingTrack),
       index: Number.isFinite(suspendedState?.index)
         ? suspendedState.index
         : currentIndex,
@@ -338,6 +354,7 @@ function stopAndResetPlayback() {
   cancelPostVideoResume();
   postVideoResumeHandle = null;
   releasedTrackPosition = null;
+  finishingTrack = null;
   playbackRequest += 1;
   isPlaybackPending = false;
   shuffleHistory = [];
@@ -572,7 +589,7 @@ function updateMiniPlayer() {
   }
 
   const next = $('bgmMiniNextBtn');
-  if (next) next.disabled = !track;
+  if (next) next.disabled = !track || !playlist.length;
 }
 
 function syncNowPlaying() {
@@ -600,8 +617,9 @@ function updatePanelDesc() {
     toggleBtn.setAttribute('aria-label', label);
     toggleBtn.title = label;
   }
+  if (toggleBtn) toggleBtn.disabled = !hasAuthenticatedUser() || !getCurrentTrack();
   const disabled = !hasAuthenticatedUser() || !playlist.length;
-  ['bgmPlayToggleBtn', 'bgmModeBtn', 'bgmPreviousBtn', 'bgmNextBtn'].forEach((id) => {
+  ['bgmModeBtn', 'bgmPreviousBtn', 'bgmNextBtn'].forEach((id) => {
     const button = $(id);
     if (button) button.disabled = disabled;
   });
@@ -689,6 +707,7 @@ function renderPlaylist() {
             <img
               class="bgm-item__cover-image"
               data-cover="${escapeHtml(thumbnail)}"
+              data-full-cover="${escapeHtml(track.coverPath)}"
               alt=""
             />
           </div>
@@ -740,45 +759,25 @@ function renderPlaylist() {
 }
 
 
-async function loadOwnedBgmList() {
-  const user = await getSessionUser();
-  if (!user?.id) return [];
-
+async function loadOwnedBgmList(userId) {
   const { data, error } = await supabase
     .from('user_store_items')
     .select('item_id')
-    .eq('user_id', user.id);
-
-  const selectedTrackIds = getSavedSelectedTrackIds();
-  const order = await loadItemOrder(user.id, 'bgm');
-
-  if (error) {
-    console.error('[bgm] load owned bgm failed:', error);
-
-    return sortByItemOrder(BGM_CATALOG.filter(
-      (item) =>
-        item.isDefault && selectedTrackIds.has(String(item?.id || '').trim()),
-    ), order);
-  }
+    .eq('user_id', userId);
+  if (error) throw error;
 
   const ownedStoreIds = new Set(
     (data || []).map((row) => String(row?.item_id || '').trim()),
   );
-
-  return sortByItemOrder([...BGM_CATALOG]
-    .filter((item) => {
-      const isOwned =
-        item?.isDefault ||
-        !item?.storeItemId ||
-        ownedStoreIds.has(item.storeItemId);
-
-      if (!isOwned) return false;
-
-      return selectedTrackIds.has(String(item?.id || '').trim());
-    })
-    .sort(
-      (a, b) => Number(a?.displayOrder || 0) - Number(b?.displayOrder || 0),
-    ), order);
+  const ownedTracks = BGM_CATALOG.filter(
+    track => track.isDefault || !track.storeItemId || ownedStoreIds.has(track.storeItemId),
+  );
+  const order = await loadItemOrder(userId, 'bgm');
+  const selectedTrackIds = getSavedSelectedTrackIds();
+  const selectedTracks = ownedTracks
+    .filter(track => selectedTrackIds.has(track.id))
+    .sort((a, b) => Number(a.displayOrder || 0) - Number(b.displayOrder || 0));
+  return { ownedTracks, selectedTracks: sortByItemOrder(selectedTracks, order) };
 }
 
 function waitForSeekable(player) {
@@ -819,72 +818,75 @@ function setTrackSource(track, { waitForMetadata = true } = {}) {
 }
 
 async function syncPlaylistWithSelection({ autoPlay = false } = {}) {
-  const request = playbackRequest;
-  const nextPlaylist = await loadOwnedBgmList();
-  autoPlay = autoPlay && request === playbackRequest && isBgmPlaybackForeground() && !backgroundPaused;
-  const nextTrackIds = new Set(
-    nextPlaylist.map((track) => String(track?.id || '').trim()).filter(Boolean),
-  );
+  const userId = authenticatedUserId;
+  if (!userId) return;
+  const refresh = ++playlistRefreshRequest;
+  let snapshot;
+  try {
+    snapshot = await loadOwnedBgmList(userId);
+  } catch (error) {
+    // A failed refresh does not invalidate a track already loaded for this account.
+    if (userId === authenticatedUserId && refresh === playlistRefreshRequest) {
+      console.warn('[bgm] load owned bgm failed:', error);
+    }
+    return;
+  }
+  if (userId !== authenticatedUserId || refresh !== playlistRefreshRequest) return;
 
-  const savedState = getTabPlaybackState();
-  const restoreTargetTrackId = String(
-    currentTrackId || savedState?.trackId || '',
-  ).trim();
+  const savedState = getTabPlaybackState({ includeBackgroundPaused: true });
+  const savedForUser = savedState?.userId === userId ? savedState : null;
+  const activeId = currentTrackId || savedForUser?.trackId || '';
+  const activeTrack = snapshot.ownedTracks.find(track => track.id === activeId);
+  const wasPlaying = Boolean(isPlaybackPending || (isPlaying && audio && !audio.paused && !audio.ended));
+  const hasPendingResume = [
+    navigationResumeState, releasedTrackPosition?.resumeOnForeground && releasedTrackPosition,
+    externalPlaybackSession?.shouldResume && externalPlaybackSession,
+    storePreviewResumeState?.shouldResume && storePreviewResumeState,
+    storePreviewRestorePending?.shouldResume && storePreviewRestorePending,
+  ].some(state => state?.trackId === activeId);
 
-  const shouldResetTrack = restoreTargetTrackId
-    ? !nextTrackIds.has(restoreTargetTrackId)
-    : false;
-
-  playlist = nextPlaylist;
-
-  if (!playlist.length) {
-    stopAndResetPlayback();
-    updatePanelDesc();
+  playlist = snapshot.selectedTracks;
+  const retainedIndex = playlist.findIndex(track => track.id === activeId);
+  if (retainedIndex >= 0) {
+    // The row can move when the queue changes. The media element stays untouched.
+    finishingTrack = null;
+    currentIndex = retainedIndex;
+    saveIndex(currentIndex);
     renderPlaylist();
+    updatePanelDesc();
     return;
   }
 
+  if (activeTrack && activeId !== RETIRED_BGM_TRACK_ID &&
+      (wasPlaying || hasPendingResume || savedForUser?.finishing)) {
+    // Finish a song that was removed from the queue without putting it back in the queue.
+    finishingTrack = activeTrack;
+    currentIndex = -1;
+    renderPlaylist();
+    updatePanelDesc();
+    if (currentTrackId) savePlaybackState();
+    return;
+  }
+
+  finishingTrack = null;
   const preferredIndex = getPreferredIndex();
   currentIndex =
     preferredIndex >= 0 && preferredIndex < playlist.length
       ? preferredIndex
       : 0;
 
-  saveIndex(currentIndex);
+  if (activeId || !playlist.length) stopAndResetPlayback();
+  if (playlist.length) saveIndex(currentIndex);
   renderPlaylist();
   updatePanelDesc();
 
-  if (shouldResetTrack) {
-    clearSavedPlaybackState();
-
-    if (restoreTargetTrackId === RETIRED_BGM_TRACK_ID) {
-      stopAndResetPlayback();
-      updatePanelDesc();
-      renderPlaylist();
-      if (autoPlay) await playTrack(currentIndex, { startTime: 0, autoPlay: true });
-      return;
-    }
-
-    if (autoPlay) {
-      await playTrack(currentIndex, { startTime: 0, autoPlay: true });
-      return;
-    }
-
-    releasedTrackPosition = null;
-    currentTrackId = '';
-    return;
-  }
-
-  if (autoPlay) {
-    clearSavedPlaybackState();
-    await playTrack(currentIndex, { startTime: 0, autoPlay: true });
-  }
+  if (autoPlay && wasPlaying && playlist.length) await playTrack(currentIndex);
 }
 
 function restoreBackgroundPausedPosition(savedState) {
   if (!savedState || savedState.userId !== authenticatedUserId) return;
-  const index = playlist.findIndex((track) => track.id === savedState.trackId);
-  if (index < 0) {
+  const index = findPlaybackIndex(savedState.trackId);
+  if (index === null) {
     if (savedState.trackId === RETIRED_BGM_TRACK_ID) clearSavedPlaybackState();
     return;
   }
@@ -893,7 +895,7 @@ function restoreBackgroundPausedPosition(savedState) {
   currentTrackId = savedState.trackId;
   releasedTrackPosition = { ...savedState, index };
   if (savedState.duration > 0) trackDurations.set(currentTrackId, savedState.duration);
-  saveIndex(index);
+  if (index >= 0) saveIndex(index);
   releaseBgmAudio({ clearSession: false });
   savePlaybackState();
   renderPlaylist();
@@ -910,15 +912,15 @@ async function resumeAfterNavigation() {
   }
   if (!isBgmPlaybackForeground() || backgroundPaused) return;
 
-  const index = playlist.findIndex((track) => track.id === savedState.trackId);
-  if (index < 0) {
+  const index = findPlaybackIndex(savedState.trackId);
+  if (index === null) {
     clearSavedPlaybackState();
     return;
   }
 
   finishNavigationResumeCheck();
   currentIndex = index;
-  saveIndex(currentIndex);
+  if (index >= 0) saveIndex(currentIndex);
   const track = getCurrentTrack();
   const player = ensureAudio();
 
@@ -997,7 +999,8 @@ async function tryPlayCurrentTrack({ resumeNavigation = false, userInitiated = f
 }
 
 async function playTrack(index = 0, options = {}) {
-  if (!playlist.length) return;
+  const resumeFinishingTrack = index === -1 && finishingTrack;
+  if (!playlist.length && !resumeFinishingTrack) return;
 
   const { startTime = 0, autoPlay = true, userInitiated = false, isPlaybackCurrent = () => true } = options;
   const request = playbackRequest;
@@ -1005,13 +1008,14 @@ async function playTrack(index = 0, options = {}) {
     isBgmPlaybackForeground() && (!backgroundPaused || userInitiated);
   if (!canContinue()) return;
 
-  const safeIndex =
+  const safeIndex = resumeFinishingTrack ? -1 :
     index >= 0 && index < playlist.length ? index : Math.max(0, currentIndex);
 
   cancelForegroundResume();
   releasedTrackPosition = null;
+  if (!resumeFinishingTrack) finishingTrack = null;
   currentIndex = safeIndex;
-  saveIndex(currentIndex);
+  if (safeIndex >= 0) saveIndex(currentIndex);
 
   const track = getCurrentTrack();
   const player = ensureAudio();
@@ -1191,15 +1195,15 @@ export async function restoreBgmAfterExternalAudio(
       return false;
     }
 
-    if (!playlist.length) {
+    if (!getCurrentTrack()) {
       await syncPlaylistWithSelection({ autoPlay: false });
       if (!isPlaybackCurrent()) return false;
     }
 
     const nextIndex = resumeState.trackId
-      ? playlist.findIndex((track) => track.id === resumeState.trackId)
+      ? findPlaybackIndex(resumeState.trackId)
       : resumeState.index;
-    if (nextIndex < 0 || nextIndex >= playlist.length) {
+    if (nextIndex === null || !getTrackAtPlaybackIndex(nextIndex)) {
       discardResumeState();
       return false;
     }
@@ -1292,6 +1296,10 @@ function bindPostVideoWatcher() {
 
 function getAdjacentTrackIndex(direction) {
   if (playlist.length < 2) return 0;
+  if (finishingTrack) {
+    if (direction < 0) return playlist.length - 1;
+    return playbackMode === 'shuffle' ? Math.floor(Math.random() * playlist.length) : 0;
+  }
   if (playbackMode !== 'shuffle') {
     return (currentIndex + direction + playlist.length) % playlist.length;
   }
@@ -1327,7 +1335,15 @@ function togglePlaybackMode() {
 }
 
 async function playAdjacentTrack(direction, { userInitiated = true } = {}) {
-  if (!playlist.length || !isBgmPlaybackForeground() || (backgroundPaused && !userInitiated)) return;
+  if (!isBgmPlaybackForeground() || (backgroundPaused && !userInitiated)) return;
+  if (!playlist.length) {
+    if (finishingTrack && !userInitiated) {
+      stopAndResetPlayback();
+      updatePanelDesc();
+      renderPlaylist();
+    }
+    return;
+  }
   const nextIndex = getAdjacentTrackIndex(direction);
   clearSavedPlaybackState();
   await playTrack(nextIndex, { startTime: 0, autoPlay: true, userInitiated });
@@ -1382,7 +1398,7 @@ function updateSeekControls() {
   inputs.forEach((input) => {
     // Never replace the thumb under a user's finger or keyboard focus.
     if (scrubbingSeek === input) return;
-    const track = hasAuthenticatedUser() ? playlist[getSeekTrackIndex(input)] : null;
+    const track = hasAuthenticatedUser() ? getTrackAtPlaybackIndex(getSeekTrackIndex(input)) : null;
     const { duration, position } = getTrackSeekState(track);
     if (input === nowSeek) input.disabled = !track || duration <= 0;
     const ratio = duration > 0 ? (Number(position) || 0) / duration : 0;
@@ -1392,7 +1408,7 @@ function updateSeekControls() {
 }
 
 function previewSeek(input) {
-  const track = playlist[getSeekTrackIndex(input)];
+  const track = getTrackAtPlaybackIndex(getSeekTrackIndex(input));
   const ratio = Number(input.value) / 1000;
   const { duration, loaded } = getTrackSeekState(track);
   paintSeekControl(input, ratio, duration);
@@ -1406,7 +1422,7 @@ function previewSeek(input) {
 }
 
 async function seekTrack(index, ratio) {
-  const track = playlist[index];
+  const track = getTrackAtPlaybackIndex(index);
   if (!track) return;
   if (releasedTrackPosition?.trackId === track.id) {
     const duration = releasedTrackPosition.duration || trackDurations.get(track.id) || 0;
@@ -1420,8 +1436,9 @@ async function seekTrack(index, ratio) {
   const player = ensureAudio();
   const alreadyLoaded = currentTrackId === track.id && Boolean(player.src);
   if (!alreadyLoaded) {
+    if (index >= 0) finishingTrack = null;
     currentIndex = index;
-    saveIndex(currentIndex);
+    if (index >= 0) saveIndex(currentIndex);
     setTrackSource(track, { waitForMetadata: false });
     // Request playback inside the user's gesture, before awaiting metadata (iOS).
     void tryPlayCurrentTrack({ userInitiated: true });
@@ -1442,7 +1459,7 @@ async function seekTrack(index, ratio) {
 async function togglePlayPause() {
   const player = ensureAudio();
 
-  if (!playlist.length) return;
+  if (!getCurrentTrack()) return;
 
   if (isPlaying && !player.paused) {
     pauseTrack();
@@ -1455,6 +1472,10 @@ async function togglePlayPause() {
 function applyPlaylistOrder() {
   const playingId = playlist[currentIndex]?.id;
   playlist = sortByItemOrder(playlist, getItemOrder(authenticatedUserId, 'bgm'));
+  if (finishingTrack) {
+    renderPlaylist();
+    return;
+  }
   currentIndex = Math.max(0, playlist.findIndex(track => track.id === playingId));
   // Only reorder the list; do not reload audio or reset playback time.
   saveIndex(currentIndex);
@@ -1526,7 +1547,14 @@ function prepareBgmQueue({ retry = false } = {}) {
   job.timer = window.setTimeout(finish, 8000);
   const downloads = pending.map(async image => {
     if (!image.src || (image.complete && !image.naturalWidth)) image.src = image.dataset.cover;
-    await image.decode();
+    try {
+      await image.decode();
+    } catch {
+      const fullCover = image.dataset.fullCover;
+      if (queueLoad !== job || !fullCover || fullCover === image.dataset.cover) return;
+      image.src = fullCover;
+      await image.decode();
+    }
     waiting.delete(image);
   });
   void Promise.allSettled(downloads).then(finish);
@@ -1682,7 +1710,7 @@ function resumeBgmOnForeground({ retry = false } = {}) {
   }
   const position = releasedTrackPosition;
   if (!position?.resumeOnForeground || !hasAuthenticatedUser() ||
-      !playlist.length || isPlaybackPending || isPlaying || foregroundResumeTimer !== null) return;
+      !getCurrentTrack() || isPlaybackPending || isPlaying || foregroundResumeTimer !== null) return;
 
   foregroundResumeTimer = window.setTimeout(async () => {
     foregroundResumeTimer = null;
@@ -1815,11 +1843,7 @@ function bindSelectionWatcher() {
 
 
   window.addEventListener('bgm-selection-changed', async () => {
-    const user = await getSessionUser();
-    if (!user) return;
-
-    const shouldKeepPlaying = Boolean(isPlaying && audio && !audio.paused);
-    await syncPlaylistWithSelection({ autoPlay: shouldKeepPlaying });
+    await syncPlaylistWithSelection({ autoPlay: true });
   });
 }
 
@@ -1888,29 +1912,14 @@ function bindStorePreviewWatcher() {
         return;
       }
 
-      if (!playlist.length) {
+      if (!getCurrentTrack()) {
         await syncPlaylistWithSelection({ autoPlay: false });
         if (!canResume()) return;
       }
 
-      let nextIndex = Number.isFinite(resumeState.index)
-        ? resumeState.index
-        : currentIndex;
-
-      if (resumeState.trackId) {
-        const matchedIndex = playlist.findIndex(
-          (track) => track.id === resumeState.trackId,
-        );
-        if (matchedIndex >= 0) {
-          nextIndex = matchedIndex;
-        }
-      }
-
-      if (nextIndex < 0 || nextIndex >= playlist.length) {
-        nextIndex = 0;
-      }
-
       try {
+        const nextIndex = resumeState.trackId ? findPlaybackIndex(resumeState.trackId) : currentIndex;
+        if (nextIndex === null || !getTrackAtPlaybackIndex(nextIndex)) return;
         await playTrack(nextIndex, {
           startTime: Math.max(0, Number(resumeState.currentTime) || 0),
           autoPlay: true,
@@ -2055,18 +2064,12 @@ async function setupBgmPlayer() {
 
   // Install row handlers even if no songs have been equipped yet. PJAX
   // inventory changes can populate this persistent playlist later.
-  if (!playlist.length) {
+  if (!getCurrentTrack()) {
     updatePanelDesc();
     renderPlaylist();
     return;
   }
 
-  currentIndex = getPreferredIndex();
-  if (currentIndex < 0 || currentIndex >= playlist.length) {
-    currentIndex = 0;
-  }
-
-  saveIndex(currentIndex);
   renderPlaylist();
   updatePanelDesc();
 

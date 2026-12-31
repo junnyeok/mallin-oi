@@ -2,6 +2,7 @@ import { supabase } from './supabase-client.js';
 import { getCurrentUser, loginHref } from './auth-store.js';
 import { renderListPagination } from './list-pagination.js';
 import { syncListSwipe } from './list-swipe.js';
+import { acknowledgeRelatedPage } from './notification-visit.js';
 import { formatPickleChange, formatPickleNumber, getSeoulDateKey, loadPickleWallet } from './pickle-wallet.js';
 
 const MODULE_VERSION = encodeURIComponent(
@@ -720,6 +721,7 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
     await Promise.all([walletReady, reloadHistory()]);
     if (!isCurrent()) return;
     renderAll();
+    acknowledgeRelatedPage({ page: 'announcement', actionUrl: '/profile-history.html' }, pageRoot, isCurrent);
   } catch (error) {
     if (!isCurrent()) return;
     console.error('[profile-history] load failed:', error);

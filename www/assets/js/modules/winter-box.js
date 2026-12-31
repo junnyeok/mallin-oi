@@ -32,7 +32,7 @@ function pickles(amount) {
 }
 
 // Unlock audio in the confirmation gesture. The lid animation cues playback.
-function prepareRewardSound(path, notify) {
+function prepareRewardSound(path) {
   const AudioContext = window.AudioContext || window.webkitAudioContext;
   if (!AudioContext || !path) return null;
   let context;
@@ -44,13 +44,11 @@ function prepareRewardSound(path, notify) {
   const controller = new AbortController();
   const { signal } = controller;
   let triggered = false;
-  let playing = false;
 
   function stop() {
     if (signal.aborted) return;
     controller.abort();
     void context.close().catch(() => {});
-    if (playing) notify('stop');
   }
   for (const event of ['pagehide', 'mallin:before-pjax-swap', 'mallin:app-backgrounded']) {
     window.addEventListener(event, stop, { signal });
@@ -75,8 +73,6 @@ function prepareRewardSound(path, notify) {
       source.buffer = decoded[1];
       source.connect(context.destination);
       source.onended = stop;
-      playing = true;
-      notify('start');
       source.start();
     } catch {
       stop();
@@ -94,7 +90,7 @@ const purchaseErrors = {
   REQUEST_ID_REQUIRED: '구매 정보를 확인하지 못했어. 다시 시도해줘.',
 };
 
-export function renderWinterBox(root, item, storeHref, notify = () => {}, connect = null) {
+export function renderWinterBox(root, item, storeHref, connect = null) {
   const demo = !connect;
   const draw = demo ? createWinterDraw(item, loadDraws()) : null;
   const rewards = item.previewImages;
@@ -164,7 +160,7 @@ export function renderWinterBox(root, item, storeHref, notify = () => {}, connec
           </div>
         </div>
         <div aria-live="polite" aria-atomic="true">
-          <h2 id="winterBoxTitle"></h2>
+          <h2 id="winterBoxTitle" tabindex="-1"></h2>
           <p id="winterBoxMessage"></p>
         </div>
         <div class="winter-box__choices">
@@ -260,11 +256,13 @@ export function renderWinterBox(root, item, storeHref, notify = () => {}, connec
   function show(view, tag, title, message) {
     dialog.dataset.view = view;
     dialog.querySelector('.winter-box__tag').textContent = tag;
-    find('#winterBoxTitle').textContent = title;
+    const heading = find('#winterBoxTitle');
+    heading.textContent = title;
     find('#winterBoxMessage').textContent = message;
     if (!dialog.open) dialog.showModal();
     if (view === 'opening' || view === 'processing') dialog.focus();
-    else find(view === 'confirm' ? '[data-no]' : '[data-close]').focus({ preventScroll: true });
+    else if (view === 'confirm') heading.focus({ preventScroll: true });
+    else find('[data-close]').focus({ preventScroll: true });
   }
 
   find('[data-no]').addEventListener('click', () => dialog.close());
@@ -309,7 +307,7 @@ export function renderWinterBox(root, item, storeHref, notify = () => {}, connec
       return;
     }
     sound?.stop();
-    sound = prepareRewardSound(item.rewardSoundPath, notify);
+    sound = prepareRewardSound(item.rewardSoundPath);
     let skin;
     if (demo) {
       skin = draw.draw();

@@ -1,5 +1,6 @@
 import { renderListPagination } from './list-pagination.js';
 import { syncListSwipe } from './list-swipe.js';
+import { acknowledgeRelatedPage } from './notification-visit.js';
 import {
   configureBgmPlaybackSession,
   isBgmPlaybackForeground,
@@ -8,6 +9,7 @@ import {
 
 let STORE_ITEMS;
 let getFeaturedStoreItems;
+let getHomeStoreThumbImagePath;
 let getStoreItemById;
 let getStoreItemDetailHref;
 let getSkinParentRequirementByStoreItemId;
@@ -27,6 +29,7 @@ async function ensureStoreDeps() {
   if (
     STORE_ITEMS &&
     getFeaturedStoreItems &&
+    getHomeStoreThumbImagePath &&
     getStoreItemById &&
     getStoreItemDetailHref &&
     getCharacterEffectRenderMeta &&
@@ -43,6 +46,7 @@ async function ensureStoreDeps() {
 
   STORE_ITEMS = storeDataModule.STORE_ITEMS;
   getFeaturedStoreItems = storeDataModule.getFeaturedStoreItems;
+  getHomeStoreThumbImagePath = storeDataModule.getHomeStoreThumbImagePath;
   getStoreItemById = storeDataModule.getStoreItemById;
   getStoreItemDetailHref = storeDataModule.getStoreItemDetailHref;
   getSkinParentRequirementByStoreItemId =
@@ -414,7 +418,7 @@ function renderMallinShinyFrameImage({
   `;
 }
 
-function renderStoreThumb(item) {
+function renderStoreThumb(item, imagePath) {
   if (item.thumbImagePath) {
     if (item.category === 'cha-effects') {
       const effect = getCharacterEffectRenderMeta(item.id, 'thumbnail');
@@ -423,7 +427,7 @@ function renderStoreThumb(item) {
         <span class="character-effect-wrap store-card__effect-stage" aria-label="${item.name}">
           <img
             class="store-card__effect-character character-effect-character"
-            src="./images/characters/cucumber.png"
+            src="${escapeAttribute(imagePath)}"
             alt=""
             loading="lazy"
           />
@@ -437,7 +441,7 @@ function renderStoreThumb(item) {
         <div class="store-bgm-thumb" aria-hidden="true">
           <img
             class="store-bgm-thumb__image"
-            src="${item.thumbImagePath}"
+            src="${escapeAttribute(imagePath)}"
             alt="${item.name}"
             loading="lazy"
           />
@@ -447,7 +451,7 @@ function renderStoreThumb(item) {
 
     if (isMallinShinyProfileFrame(item)) {
       return renderMallinShinyFrameImage({
-        src: item.thumbImagePath,
+        src: imagePath,
         alt: item.name,
         imageClass: 'store-card__thumb-image',
         variant: 'thumb',
@@ -457,7 +461,7 @@ function renderStoreThumb(item) {
     return `
       <img
         class="store-card__thumb-image"
-        src="${item.thumbImagePath}"
+        src="${escapeAttribute(imagePath)}"
         alt="${item.name}"
         loading="lazy"
       />
@@ -471,10 +475,24 @@ function renderStoreCard(item, { compact = false, detailHref = getStoreItemDetai
   const cardClassName = compact
     ? 'store-card store-card--compact'
     : 'store-card';
+  const hasHomeThumbnail = compact && Boolean(item.thumbImagePath);
+  const originalImagePath = item.category === 'cha-effects'
+    ? './images/characters/cucumber.png'
+    : item.thumbImagePath;
+  const imagePath = hasHomeThumbnail ? getHomeStoreThumbImagePath(item) : originalImagePath;
+  const thumbState = hasHomeThumbnail ? ' data-store-thumb-state="loading"' : '';
+  const thumbFallback = hasHomeThumbnail && imagePath !== originalImagePath
+    ? ` data-store-thumb-original="${escapeAttribute(originalImagePath)}"`
+    : '';
+  const thumbStatus = hasHomeThumbnail ? `
+        <span class="store-card__thumb-status" aria-hidden="true">
+          <img src="./images/loading/mypage.webp" alt="" width="40" height="40" decoding="async" />
+          <span>방울토마토리토가 상품을 꺼내는 중이야</span>
+        </span>` : '';
 
   return `
     <article class="${cardClassName}" id="item-${item.id}">
-      <a class="store-card__thumb" href="${escapeAttribute(detailHref)}" aria-label="${escapeAttribute(item.name)} 상품 보러가기">${renderStoreThumb(item)}</a>
+      <a class="store-card__thumb" href="${escapeAttribute(detailHref)}" aria-label="${escapeAttribute(item.name)} 상품 보러가기"${thumbState}${thumbFallback}>${renderStoreThumb(item, imagePath)}${thumbStatus}</a>
       <div class="store-card__body">
         <div class="store-card__top">
           <span class="store-card__badge">${item.badge}</span>
@@ -494,6 +512,40 @@ function renderStoreCard(item, { compact = false, detailHref = getStoreItemDetai
       </div>
     </article>
   `;
+}
+
+async function decodeStoreThumbnail(image) {
+  try {
+    await image.decode();
+    return image.naturalWidth > 0;
+  } catch {
+    return false;
+  }
+}
+
+async function prepareHomeStoreThumbnail(thumb, signal) {
+  const [image, ...effectImages] = thumb.querySelectorAll(
+    'img[src]:not(.store-card__thumb-status img)',
+  );
+  if (!image) return;
+
+  image.loading = 'eager';
+  const effects = Promise.all(effectImages.map(async (effectImage) => {
+    effectImage.loading = 'eager';
+    if (!(await decodeStoreThumbnail(effectImage)) && !signal.aborted) effectImage.remove();
+  }));
+  let ready = await decodeStoreThumbnail(image);
+  const originalSrc = thumb.dataset.storeThumbOriginal;
+  if (!ready && originalSrc && !signal.aborted) {
+    image.src = originalSrc;
+    ready = await decodeStoreThumbnail(image);
+  }
+  await effects;
+  if (signal.aborted) return;
+  if (!ready) {
+    thumb.querySelector('.store-card__thumb-status span').textContent = '상품 이미지를 불러오지 못했어';
+  }
+  thumb.dataset.storeThumbState = ready ? 'ready' : 'failed';
 }
 
 function initHomeStoreSection() {
@@ -532,6 +584,7 @@ function initHomeStoreSection() {
   let suppressClickUntil = 0;
   const controller = new AbortController();
   const { signal } = controller;
+  const requestedThumbnails = new WeakSet();
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   function getVisibleCount() {
@@ -569,7 +622,22 @@ function initHomeStoreSection() {
     nextBtn.disabled = disabled;
   }
 
+  function prepareNearbyThumbnails() {
+    const stepCount = getStepCount();
+    for (const offset of [0, 1, -1]) {
+      const step = (currentStep + offset + stepCount) % stepCount;
+      const start = getStartIndex(step);
+      for (const card of cardEls.slice(start, start + visibleCount)) {
+        const thumb = card.querySelector('[data-store-thumb-state="loading"]');
+        if (!thumb || requestedThumbnails.has(thumb)) continue;
+        requestedThumbnails.add(thumb);
+        void prepareHomeStoreThumbnail(thumb, signal);
+      }
+    }
+  }
+
   function updateSlider({ animate = true } = {}) {
+    prepareNearbyThumbnails();
     trackEl.classList.remove('is-dragging');
     trackEl.classList.toggle('is-instant', !animate || reducedMotion.matches);
     viewportEl.scrollLeft = 0;
@@ -823,13 +891,6 @@ function initHomeStoreSection() {
 
   updateSlider({ animate: false });
   startAutoPlay();
-  if (preloadFeaturedImages) {
-    cardEls.slice(0, visibleCount).forEach(card => {
-      card.querySelectorAll('.store-card__thumb img').forEach(image => {
-        image.loading = 'eager';
-      });
-    });
-  }
 }
 
 async function loadMyPickles({ supabase }, userId, signal) {
@@ -1264,6 +1325,7 @@ async function initStorePage() {
     page: currentPage,
     shouldScroll: false,
   });
+  acknowledgeRelatedPage({ page: 'announcement', actionUrl: '/store.html' }, gridEl);
 
   if (!balanceValueEl || !balanceHintEl) return;
   const balance = bindStoreAccount(gridEl, {
@@ -1482,7 +1544,8 @@ async function initStoreItemPage() {
           return { balance: data.balance, codes: data.owned_codes };
         },
       });
-      renderWinterBox(root, item, backHref, notifyStoreItemBgmPreview, connect);
+      renderWinterBox(root, item, backHref, connect);
+      acknowledgeRelatedPage({ page: 'store-item', id: item.id }, root);
     }
     return;
   }
@@ -1532,6 +1595,7 @@ async function initStoreItemPage() {
     `;
 
   prepareCharacterEffects(root);
+  acknowledgeRelatedPage({ page: 'store-item', id: item.id }, root);
   if (item.category === 'bgm') bindStoreItemBgmPreview(item);
 
   const buyBtn = root.querySelector('#storeItemBuyBtn');

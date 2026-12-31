@@ -550,6 +550,7 @@
 ========================= */
 
 .write-editor-tools {
+  --write-emoticon-tile-column: min(70px, calc((100% - 24px) / 5));
   width: 100%;
   min-width: 0;
 }
@@ -726,7 +727,7 @@
 .write-editor-tools .emoticon-picker__packs {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: min(70px, calc((100% - 24px) / 5));
+  grid-auto-columns: var(--write-emoticon-tile-column);
   align-items: center;
   justify-content: start;
   gap: 6px;
@@ -751,43 +752,50 @@
   display: none;
 }
 
-.write-editor-tools .emoticon-picker__pack-tab {
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
+.write-editor-tools :is(.emoticon-picker__pack-tab, .emoticon-picker__item) {
+  position: relative;
+  display: block;
   width: 100%;
+  min-width: 0;
   height: auto;
+  min-height: 0;
   aspect-ratio: 1;
   padding: 0;
   border: 1px solid var(--color-border);
   border-radius: 14px;
   background: #fff;
   cursor: pointer;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.write-editor-tools .emoticon-picker__pack-tab {
   transition:
     transform 0.15s ease,
     border-color 0.15s ease,
     box-shadow 0.15s ease,
     background 0.15s ease;
-  box-sizing: border-box;
 }
 
-.write-editor-tools .emoticon-picker__pack-tab:hover {
-  transform: translateY(-1px);
+@media (hover: hover) {
+  .write-editor-tools :is(.emoticon-picker__pack-tab, .emoticon-picker__item):hover {
+    transform: translateY(-1px);
+  }
 }
 
 .write-editor-tools .emoticon-picker__pack-tab.is-active {
   border-color: var(--color-primary);
   background: var(--color-primary-sub);
-  box-shadow: 0 0 0 2px var(--color-primary-sub);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 24%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 24%, transparent);
 }
 
-.write-editor-tools .emoticon-picker__pack-icon {
+.write-editor-tools :is(.emoticon-picker__pack-icon, .emoticon-picker__img) {
+  position: absolute;
+  inset: 9%;
   display: block;
   width: 82%;
   height: 82%;
   object-fit: contain;
-  flex-shrink: 0;
   pointer-events: none;
 }
 
@@ -801,45 +809,24 @@
 
 .write-editor-tools .emoticon-picker__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(58px, 58px));
-  gap: 15px;
+  grid-template-columns: repeat(auto-fill, 70px);
+  gap: 6px;
   width: 100%;
   max-width: 100%;
   min-width: 0;
 }
 
 .write-editor-tools .emoticon-picker__item {
-  display: grid;
-  place-items: center;
-  width: 70px;
-  height: 70px;
-  padding: 0;
-  border: 1px solid var(--color-border);
-  border-radius: 14px;
-  background: #fff;
-  cursor: pointer;
-  overflow: hidden;
   transition:
     transform 0.15s ease,
     border-color 0.15s ease,
     box-shadow 0.15s ease;
-  box-sizing: border-box;
 }
 
 .write-editor-tools .emoticon-picker__item:hover {
-  transform: translateY(-1px);
   border-color: var(--color-primary);
   box-shadow: 0 0 0 2px var(--color-primary-sub);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 20%, transparent);
-}
-
-.write-editor-tools .emoticon-picker__img {
-  display: block;
-  width: 60px;
-  height: 60px;
-  max-width: 60px;
-  max-height: 60px;
-  object-fit: contain;
 }
 
 .write-editor-tools .emoticon-picker__empty {
@@ -892,58 +879,15 @@
   }
 
   .write-editor-tools .emoticon-picker__packs {
-    grid-auto-columns: min(70px, calc((100% - 24px) / 5));
-    width: 100%;
-    max-width: 100%;
-    min-width: 0;
-    padding-top: 4px;
     margin-bottom: 10px;
-    padding-left: 0;
-    padding-right: 0;
-    box-sizing: border-box;
   }
 
-  .write-editor-tools .emoticon-picker__pack-tab {
-    width: 100%;
-    min-width: 0;
-    max-width: 100%;
-    height: auto;
-  aspect-ratio: 1;
+  .write-editor-tools :is(.emoticon-picker__pack-tab, .emoticon-picker__item) {
     border-radius: 12px;
-    box-sizing: border-box;
-  }
-
-  .write-editor-tools .emoticon-picker__pack-icon {
-    width: 82%;
-    height: 82%;
-    object-fit: contain;
-    flex-shrink: 0;
   }
 
   .write-editor-tools .emoticon-picker__grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
-    justify-items: stretch;
-    align-items: stretch;
-  }
-
-  .write-editor-tools .emoticon-picker__item {
-    display: grid;
-    place-items: center;
-    width: 100%;
-    min-width: 0;
-    height: auto;
-    aspect-ratio: 1 / 1;
-    padding: 4px;
-    box-sizing: border-box;
-  }
-
-  .write-editor-tools .emoticon-picker__img {
-    width: 100%;
-    height: 100%;
-    max-width: 60px;
-    max-height: 60px;
-    object-fit: contain;
+    grid-template-columns: repeat(5, var(--write-emoticon-tile-column));
   }
 }
 
@@ -978,62 +922,6 @@
 
   .write-editor-tools .emoticon-picker {
     padding: 10px;
-  }
-
-  .write-editor-tools .emoticon-picker__packs {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: min(70px, calc((100% - 24px) / 5));
-    gap: 6px;
-    width: 100%;
-    max-width: 100%;
-    min-width: 0;
-    padding: 4px 0 10px;
-    margin-bottom: 10px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    box-sizing: border-box;
-  }
-
-  .write-editor-tools .emoticon-picker__pack-tab {
-    width: 100%;
-    min-width: 0;
-    max-width: 100%;
-    height: auto;
-  aspect-ratio: 1;
-    box-sizing: border-box;
-  }
-
-  .write-editor-tools .emoticon-picker__grid {
-    display: grid !important;
-    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
-    gap: 5px !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    min-width: 0 !important;
-    justify-content: stretch !important;
-    align-content: start;
-  }
-
-  .write-editor-tools .emoticon-picker__item {
-    display: grid !important;
-    place-items: center !important;
-    width: 60px !important;
-    min-width: 0 !important;
-    max-width: 100% !important;
-    height: auto !important;
-    aspect-ratio: 1 / 1 !important;
-    padding: 4px !important;
-    box-sizing: border-box !important;
-  }
-
-  .write-editor-tools .emoticon-picker__img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    max-width: 55px;
-    max-height: 55px;
-    object-fit: contain;
   }
 }
 

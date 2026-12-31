@@ -197,15 +197,6 @@
   word-break: break-word;
 }
 
-.notifications-list__actor {
-  color: var(--color-text-sub);
-  font-size: 12px;
-}
-
-.notifications-list__actor strong {
-  color: var(--color-text);
-}
-
 .notifications-list__arrow {
   grid-column: 4;
   width: 8px;
@@ -224,6 +215,7 @@
 .notifications-list__action {
   display: inline-flex;
   align-items: center;
+  justify-self: end;
   gap: 6px;
   min-height: 34px;
   padding: 4px 10px;
