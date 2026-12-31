@@ -166,7 +166,7 @@
   clip-path: inset(50%);
 }
 
-.write-upload-tile:has(+ .write-hidden-file:focus-visible) {
+:where(:root:not([data-site-focus-input='pointer'])) .write-upload-tile:has(+ .write-hidden-file:focus-visible) {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
@@ -646,7 +646,7 @@
 }
 
 .write-attach-toggle:focus-visible,
-.write-private-toggle:has(:focus-visible),
+:where(:root:not([data-site-focus-input='pointer'])) .write-private-toggle:has(:focus-visible),
 .write-emoticon-toggle:focus-visible,
 .write-emoticon-close:focus-visible,
 .write-emoticon-panel .emoticon-setting-link:focus-visible {
@@ -761,15 +761,16 @@
   min-height: 0;
   aspect-ratio: 1;
   padding: 0;
-  border: 1px solid var(--color-border);
   border-radius: 14px;
-  background: #fff;
   cursor: pointer;
   overflow: hidden;
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .write-editor-tools .emoticon-picker__pack-tab {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
   transition:
     transform 0.15s ease,
     border-color 0.15s ease,
@@ -817,16 +818,9 @@
 }
 
 .write-editor-tools .emoticon-picker__item {
-  transition:
-    transform 0.15s ease,
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-.write-editor-tools .emoticon-picker__item:hover {
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 2px var(--color-primary-sub);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 20%, transparent);
+  border: 0;
+  background: transparent;
+  transition: transform 0.15s ease;
 }
 
 .write-editor-tools .emoticon-picker__empty {

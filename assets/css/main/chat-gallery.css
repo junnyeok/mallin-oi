@@ -16,7 +16,7 @@
 .ct-gallery-sheet::backdrop { background: #121b195f; }
 .ct-gallery-sheet h2 { font-size: 18px; }
 .ct-gallery-sheet h2:focus { outline: none; }
-.chat .ct-gallery-sheet [data-cmd="close"]:focus-visible {
+:where(:root:not([data-site-focus-input='pointer'])) .chat .ct-gallery-sheet [data-cmd="close"]:focus-visible {
   outline: none;
   background: #eee;
 }
@@ -58,7 +58,7 @@
 .ct-grip::after { content: ''; width: 34px; height: 4px; border-radius: 4px; background: #969d93; }
 /* The dialog focuses this full-width button on open. Highlight only the handle. */
 .chat .ct-grip:focus { outline: none; }
-.ct-grip:focus-visible::after { background: #535751; width: 42px; }
+:where(:root:not([data-site-focus-input='pointer'])) .ct-grip:focus-visible::after { background: #535751; width: 42px; }
 .ct-gallery-head, .ct-gallery-footer, .ct-viewer-head {
   display: flex;
   flex: none;

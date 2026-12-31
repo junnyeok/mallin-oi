@@ -933,6 +933,11 @@ html.post-comments-modal-open body {
   overscroll-behavior: none;
 }
 
+/* Blur the post surface while the dialogs render separately in the top layer. */
+html.post-comments-modal-open body[data-page='post'] .site-main {
+  filter: blur(4px);
+}
+
 .post-comments,
 .post-comment-composer {
   --post-comments-safe-top: env(safe-area-inset-top, 0px);
@@ -1957,27 +1962,25 @@ html.post-comments-modal-open body {
 
 .comment-form .emoticon-picker__pack-tab,
 .comment-edit-form .emoticon-picker__pack-tab {
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
+  position: relative;
+  display: block;
   width: 100%;
+  min-width: 0;
   height: auto;
+  min-height: 0;
   aspect-ratio: 1;
   padding: 0;
   border: 1px solid var(--color-border);
   border-radius: 14px;
-  background: #fff;
+  background: var(--color-surface);
   cursor: pointer;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
   transition:
     transform 0.15s ease,
     border-color 0.15s ease,
     box-shadow 0.15s ease,
     background 0.15s ease;
-}
-
-.comment-form .emoticon-picker__pack-tab:hover,
-.comment-edit-form .emoticon-picker__pack-tab:hover {
-  transform: translateY(-1px);
 }
 
 .comment-form .emoticon-picker__pack-tab.is-active,
@@ -1990,10 +1993,13 @@ html.post-comments-modal-open body {
 
 .comment-form .emoticon-picker__pack-icon,
 .comment-edit-form .emoticon-picker__pack-icon {
+  position: absolute;
+  inset: 9%;
   display: block;
   width: 82%;
   height: 82%;
   object-fit: contain;
+  pointer-events: none;
 }
 
 .comment-form .emoticon-picker__grid,
@@ -2011,23 +2017,19 @@ html.post-comments-modal-open body {
   width: 70px;
   height: 70px;
   padding: 0;
-  border: 1px solid var(--color-border);
+  border: 0;
   border-radius: 14px;
-  background: #fff;
+  background: transparent;
   cursor: pointer;
   overflow: hidden;
-  transition:
-    transform 0.15s ease,
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s ease;
 }
 
-.comment-form .emoticon-picker__item:hover,
-.comment-edit-form .emoticon-picker__item:hover {
-  transform: translateY(-1px);
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 2px var(--color-primary-sub);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 20%, transparent);
+@media (hover: hover) {
+  :is(.comment-form, .comment-edit-form) :is(.emoticon-picker__pack-tab, .emoticon-picker__item):hover {
+    transform: translateY(-1px);
+  }
 }
 
 .comment-form .emoticon-picker__img,
@@ -2080,20 +2082,7 @@ html.post-comments-modal-open body {
 
   .comment-form .emoticon-picker__pack-tab,
   .comment-edit-form .emoticon-picker__pack-tab {
-    width: 100%;
-    min-width: 0;
-    max-width: 100%;
-    height: auto;
-  aspect-ratio: 1;
     border-radius: 12px;
-  }
-
-  .comment-form .emoticon-picker__pack-icon,
-  .comment-edit-form .emoticon-picker__pack-icon {
-    width: 82%;
-    height: 82%;
-    object-fit: contain;
-    flex-shrink: 0;
   }
 
   .comment-form .emoticon-picker__grid,

@@ -1,6 +1,6 @@
 // sw.js
 
-const SITE_VERSION = '20261231-08';
+const SITE_VERSION = '20261231-10';
 
 const STATIC_CACHE = `mallin-static-${SITE_VERSION}`;
 const HTML_CACHE = `mallin-html-${SITE_VERSION}`;
@@ -26,17 +26,17 @@ const APP_SHELL_FILES = [
   './assets/css/00-reset.css',
   './assets/css/01-tokens.css',
   './assets/css/02-base.css',
-  './assets/css/02-base.css?v=20261231-08',
+  './assets/css/02-base.css?v=20261231-10',
   './assets/css/03-layout.css',
   './assets/css/utilities.css',
 
   './assets/css/components/forms.css',
   './assets/css/components/cursor-buddy.css',
   './assets/css/components/nav.css',
-  './assets/css/components/nav.css?v=20261230-07',
+  './assets/css/components/nav.css?v=20261231-10',
   './assets/css/components/footer.css',
   './assets/css/components/search-btn.css',
-  './assets/css/components/scroll-buttons.css',
+  './assets/css/components/scroll-buttons.css?v=20261231-10',
   './assets/css/components/write-btn.css',
   './assets/css/components/write-btn.css?v=20261230-07',
   './assets/css/components/auth-links.css',
@@ -53,13 +53,12 @@ const APP_SHELL_FILES = [
   './assets/css/main/mypage-main.css',
   './assets/css/main/notifications-main.css?v=20261231-08',
   './assets/css/main/privacy-main.css',
-  './assets/css/main/store-main.css?v=20261231-08',
+  './assets/css/main/store-main.css?v=20261231-10',
 
   './assets/js/boot.js',
-  './assets/js/boot.js?v=20261230-05',
-  './assets/js/boot.js?v=20261230-11',
-  './assets/js/boot.js?v=20261230-13',
+  './assets/js/boot.js?v=20261231-10',
   './assets/js/main.js',
+  './assets/js/modules/site-focus-input.js',
   './assets/js/modules/site-loading.js?v=20261231-08',
   './assets/js/modules/app-update-popup.js',
   './assets/js/modules/mypage.js',

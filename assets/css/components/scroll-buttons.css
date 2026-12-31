@@ -261,7 +261,7 @@ body.has-site-bottom-nav > .page {
   outline: none;
 }
 
-.site-bottom-nav__item:focus-visible .site-bottom-nav__icon-wrap {
+:where(:root:not([data-site-focus-input='pointer'])) .site-bottom-nav__item:focus-visible .site-bottom-nav__icon-wrap {
   outline: 2px solid #547c32;
   outline-offset: 1px;
 }

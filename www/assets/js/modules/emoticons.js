@@ -554,6 +554,138 @@ export function renderOwnedEmoticonPicker(
   `;
 }
 
+const PICKER_IMAGE_WAIT_MS = 15_000;
+const PICKER_LOADING_TEXT = '이모티콘을 불러오는 중이야';
+const ACTIVE_PICKER_PANE = '[data-role="emoticon-pack-pane"]:not([hidden])';
+
+async function decodePickerImages(images) {
+  if (!images.length) return;
+  let timeout;
+  try {
+    await Promise.race([
+      Promise.all(images.map((image) => {
+        image.loading = 'eager';
+        if (image.dataset.src && !(image.complete && image.naturalWidth > 0)) {
+          image.removeAttribute('src');
+          image.src = image.dataset.src;
+        }
+        return image.decode();
+      })),
+      new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('Sticker previews timed out')), PICKER_IMAGE_WAIT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function prepareEmoticonPicker(content, rows, {
+  beforeMarkup = '',
+  headerImages = [],
+  emptyText,
+  packIconPath,
+} = {}) {
+  content.innerHTML = beforeMarkup + renderOwnedEmoticonPicker(rows, {
+    deferDetailImages: true,
+    emptyText,
+    packIconPath,
+  });
+  const pane = content.querySelector(ACTIVE_PICKER_PANE);
+  await decodePickerImages([
+    ...headerImages,
+    ...(beforeMarkup ? content.querySelectorAll('img[src]:not(.emoticon-picker__pack-icon)') : []),
+    ...content.querySelectorAll('.emoticon-picker__pack-icon[src]'),
+    ...(pane?.querySelectorAll('img[data-src]') ?? []),
+  ]);
+  if (pane) pane.dataset.loadState = 'ready';
+}
+
+function appendPickerRetry(status, retry) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = '다시 불러오기';
+  button.addEventListener('click', (event) => {
+    // Retrying removes this button, so an outside-click handler cannot find its picker.
+    event.stopPropagation();
+    retry();
+  }, { once: true });
+  status.append(button);
+}
+
+async function loadEmoticonPack(pane, statusClass) {
+  const grid = pane.querySelector('.emoticon-picker__grid');
+  const status = document.createElement('div');
+  if (statusClass) status.className = statusClass;
+  status.setAttribute('data-role', 'emoticon-pack-status');
+  status.setAttribute('role', 'status');
+  status.textContent = PICKER_LOADING_TEXT;
+  pane.dataset.loadState = 'loading';
+  grid.setAttribute('aria-busy', 'true');
+  pane.append(status);
+
+  try {
+    await decodePickerImages([...grid.querySelectorAll('img[data-src]')]);
+    status.remove();
+    pane.dataset.loadState = 'ready';
+  } catch {
+    pane.dataset.loadState = 'error';
+    status.textContent = '이모티콘을 불러오지 못했어.';
+    appendPickerRetry(status, () => {
+      status.remove();
+      void loadEmoticonPack(pane, statusClass);
+    });
+  } finally {
+    grid.removeAttribute('aria-busy');
+  }
+}
+
+export function selectLazyEmoticonPickerPack(root, packKey, statusClass) {
+  switchEmoticonPickerPack(root, packKey);
+  const body = root.querySelector('.emoticon-picker__body');
+  const pane = body?.querySelector(ACTIVE_PICKER_PANE);
+  if (!pane) return;
+  body.scrollTop = 0;
+  // A previous request may finish in its own pane, but only the selected pane can show.
+  if (!pane.dataset.loadState) void loadEmoticonPack(pane, statusClass);
+}
+
+export async function showAuthoringEmoticonPicker(content, loadRows, {
+  isCurrent = () => content.isConnected,
+  ...options
+} = {}) {
+  if (!isCurrent()) return false;
+  const status = document.createElement('div');
+  status.dataset.role = 'emoticon-picker-status';
+  status.dataset.loadState = 'loading';
+  status.setAttribute('role', 'status');
+  status.textContent = PICKER_LOADING_TEXT;
+  content.dataset.loadState = 'loading';
+  content.replaceChildren(status);
+  const isLatest = () => isCurrent() && status.parentNode === content;
+
+  try {
+    const rows = await loadRows();
+    if (!isLatest()) return false;
+    const staged = document.createElement('div');
+    await prepareEmoticonPicker(staged, rows, options);
+    if (!isLatest()) return false;
+    content.replaceChildren(...staged.childNodes);
+    content.dataset.loadState = 'ready';
+    return true;
+  } catch (error) {
+    if (!isLatest()) return false;
+    console.warn('[emoticons] picker loading failed:', error);
+    status.dataset.loadState = 'error';
+    content.dataset.loadState = 'error';
+    status.textContent = '이모티콘을 불러오지 못했어.';
+    appendPickerRetry(status, () => {
+      void showAuthoringEmoticonPicker(content, loadRows, { isCurrent, ...options });
+    });
+    return false;
+  }
+}
+
 export function renderTextWithEmoticons(
   text = '',
   { imageClass = 'inline-emoticon inline-emoticon--comment' } = {},

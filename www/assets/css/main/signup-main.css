@@ -71,7 +71,7 @@
 }
 
 .signup-field input:focus,
-.signup-field select:focus {
+:where(:root:not([data-site-focus-input='pointer'])) .signup-field select:focus-visible {
   outline: none;
   border-color: var(--color-primary);
 }

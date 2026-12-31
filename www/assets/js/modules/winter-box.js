@@ -1,3 +1,5 @@
+import { isBgmPlaybackForeground } from './bgm-audio-session.js';
+
 // The local demo derives its balance and ownership from one draw history.
 export function createWinterDraw(item, savedCodes = []) {
   const rewards = item.previewImages;
@@ -44,11 +46,22 @@ function prepareRewardSound(path) {
   const controller = new AbortController();
   const { signal } = controller;
   let triggered = false;
+  let source = null;
+  let bgmPlayer = null;
+  let bgmHandle = null;
 
   function stop() {
     if (signal.aborted) return;
     controller.abort();
+    if (source) {
+      source.onended = null;
+      source.disconnect();
+    }
     void context.close().catch(() => {});
+    if (bgmHandle) {
+      void bgmPlayer.restoreBgmAfterExternalAudio(bgmHandle, { resumeCurrentTrack: true })
+        .catch(error => console.warn('[winter-box] BGM resume failed:', error));
+    }
   }
   for (const event of ['pagehide', 'mallin:before-pjax-swap', 'mallin:app-backgrounded']) {
     window.addEventListener(event, stop, { signal });
@@ -57,22 +70,34 @@ function prepareRewardSound(path) {
     if (document.hidden) stop();
   }, { signal });
 
+  const version = encodeURIComponent(String(window.__SITE_VERSION__ || 'dev').trim());
   const ready = Promise.all([
     context.resume(),
     fetch(path, { signal }).then(response => response.arrayBuffer())
       .then(bytes => context.decodeAudioData(bytes)),
+    import(`./bgm-player.js?v=${version}`).catch(error => {
+      console.warn('[winter-box] BGM module unavailable:', error);
+      return null;
+    }),
   ]).catch(stop);
 
   async function play() {
     if (triggered || signal.aborted) return;
     triggered = true;
-    const decoded = await ready;
-    if (!decoded || signal.aborted || document.hidden) return stop();
+    const prepared = await ready;
+    if (!prepared || signal.aborted || !isBgmPlaybackForeground()) return stop();
+    const [, buffer, player] = prepared;
+    bgmPlayer = player;
     try {
-      const source = context.createBufferSource();
-      source.buffer = decoded[1];
+      source = context.createBufferSource();
+      source.buffer = buffer;
       source.connect(context.destination);
       source.onended = stop;
+      if (bgmPlayer) {
+        const { isPlaying, isStarting } = bgmPlayer.getBgmPlaybackState();
+        if (isPlaying || isStarting) bgmHandle = bgmPlayer.pauseBgmForExternalAudio('winter-box-reward');
+        window.addEventListener(bgmPlayer.PERSONAL_BGM_PLAY_EVENT, stop, { signal });
+      }
       source.start();
     } catch {
       stop();
@@ -248,30 +273,75 @@ export function renderWinterBox(root, item, storeHref, connect = null) {
   const stage = find('.winter-box__stage');
   let sound = null;
   let confirmingUserId = null;
+  let pageScroll = null;
   find('.winter-box__lid').addEventListener('animationstart', event => {
     if (event.animationName === 'winter-pop' && dialog.dataset.view === 'opening') {
       void sound?.play();
     }
   });
-  function show(view, tag, title, message) {
+  function lockPageScroll(trigger) {
+    if (!pageScroll) {
+      pageScroll = { x: window.scrollX, y: window.scrollY, trigger };
+      document.documentElement.classList.add('winter-box-modal-open');
+      window.addEventListener('mallin:before-pjax-swap', closeForNavigation);
+      window.addEventListener('pagehide', closeForNavigation);
+    } else {
+      pageScroll.trigger = trigger;
+    }
+  }
+
+  function unlockPageScroll({ restoreFocus = true } = {}) {
+    if (!pageScroll) return;
+    const { x, y, trigger } = pageScroll;
+    pageScroll = null;
+    window.removeEventListener('mallin:before-pjax-swap', closeForNavigation);
+    window.removeEventListener('pagehide', closeForNavigation);
+    document.documentElement.classList.remove('winter-box-modal-open');
+    if (restoreFocus && trigger?.isConnected) trigger.focus({ preventScroll: true });
+    window.scrollTo({ left: x, top: y, behavior: 'instant' });
+  }
+
+  function closeForNavigation() {
+    if (dialog.open) dialog.close();
+    unlockPageScroll({ restoreFocus: false });
+  }
+
+  function show(view, tag, title, message, trigger) {
     dialog.dataset.view = view;
     dialog.querySelector('.winter-box__tag').textContent = tag;
     const heading = find('#winterBoxTitle');
     heading.textContent = title;
     find('#winterBoxMessage').textContent = message;
-    if (!dialog.open) dialog.showModal();
-    if (view === 'opening' || view === 'processing') dialog.focus();
+    if (!dialog.open) {
+      // Lock the root before WebKit transfers focus, keeping the body in its scroll container.
+      lockPageScroll(trigger);
+      dialog.showModal();
+    }
+    if (view === 'opening' || view === 'processing') dialog.focus({ preventScroll: true });
     else if (view === 'confirm') heading.focus({ preventScroll: true });
     else find('[data-close]').focus({ preventScroll: true });
   }
 
+  dialog.addEventListener('close', () => {
+    if (!dialog.open) unlockPageScroll();
+  });
+  dialog.addEventListener('touchmove', event => {
+    if (event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    const { left, right, top, bottom } = dialog.getBoundingClientRect();
+    // WebKit may send touches on the backdrop to the dialog itself.
+    if (dialog.scrollHeight <= dialog.clientHeight || touch.clientX < left ||
+        touch.clientX > right || touch.clientY < top || touch.clientY > bottom) {
+      event.preventDefault();
+    }
+  }, { passive: false });
   find('[data-no]').addEventListener('click', () => dialog.close());
   find('[data-close]').addEventListener('click', () => dialog.close());
   cards.forEach((card, index) => {
     card.addEventListener('click', () => {
       const skin = rewards[index];
       rewardImage.src = skin.imagePath;
-      show('preview', '착용 미리보기', skin.label, `${skin.character} 전용 스킨이야.`);
+      show('preview', '착용 미리보기', skin.label, `${skin.character} 전용 스킨이야.`, card);
     });
   });
   open.addEventListener('click', () => {
@@ -290,7 +360,7 @@ export function renderWinterBox(root, item, storeHref, connect = null) {
     show('confirm', item.name, '정말 구매할까요?',
       !demo && getPending(confirmingUserId)
         ? '이전에 요청한 구매 결과를 확인해요.'
-        : `${demo ? '체험용 ' : ''}${price}로 겨울 스킨 한 벌을 뽑아요.`);
+        : `${demo ? '체험용 ' : ''}${price}로 겨울 스킨 한 벌을 뽑아요.`, open);
   });
   dialog.addEventListener('cancel', event => {
     if (dialog.dataset.view === 'processing') event.preventDefault();

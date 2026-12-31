@@ -77,7 +77,7 @@
 }
 
 .account-auth-field input:focus,
-.account-auth-field select:focus {
+:where(:root:not([data-site-focus-input='pointer'])) .account-auth-field select:focus-visible {
   outline: none;
   border-color: var(--color-primary);
 }

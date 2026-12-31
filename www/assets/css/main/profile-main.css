@@ -455,13 +455,13 @@ body[data-page='profile']
   border-color: var(--color-primary);
 }
 
-.profile-field input[type='file']:focus {
+:where(:root:not([data-site-focus-input='pointer'])) .profile-field input[type='file']:focus-visible {
   outline: none;
   border-color: var(--color-primary);
   box-shadow: 0 0 0 4px rgba(170, 208, 94, 0.18);
 }
 
-.profile-field input:focus {
+.profile-field input:not([type='file']):focus {
   outline: none;
   border-color: var(--color-primary);
 }

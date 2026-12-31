@@ -751,7 +751,7 @@ html.bgm-modal-open body {
   border-radius: 50%;
   background: var(--color-primary-sub);
   color: var(--bgm-ink);
-  -webkit-tap-highlight-color: var(--bgm-halo);
+  -webkit-tap-highlight-color: transparent;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
@@ -854,7 +854,7 @@ html.bgm-modal-open body {
   background: var(--bgm-ink);
   transform: rotate(35deg);
 }
-.bgm-item__progress:focus-visible + .bgm-item__rail {
+:where(:root:not([data-site-focus-input='pointer'])) .bgm-item__progress:focus-visible + .bgm-item__rail {
   outline: 2px solid var(--bgm-pressed-border);
   outline-offset: 5px;
 }
@@ -880,10 +880,24 @@ html.bgm-modal-open body {
 .bgm-reload-notice {
   position: fixed;
   inset: 0;
-  z-index: 2000;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 20px;
+  border: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+.bgm-reload-notice[open] {
   display: grid;
   place-items: center;
-  padding: 20px;
+}
+
+.bgm-reload-notice::backdrop {
+  background: transparent;
 }
 
 .bgm-reload-notice__backdrop {
@@ -920,11 +934,17 @@ html.bgm-modal-open body {
   word-break: keep-all;
 }
 
-.bgm-reload-notice__hint {
-  margin: 12px 0 0;
-  font-size: 12px;
+.bgm-reload-notice__resume {
+  min-height: 44px;
+  margin-top: 14px;
+  padding: 0 18px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+  color: var(--color-text);
+  font: inherit;
   font-weight: 700;
-  color: var(--color-text-sub);
+  cursor: pointer;
 }
 
 @media (max-width: 700px) {
@@ -1027,7 +1047,8 @@ body:is(.theme-study, .theme-work, .theme-event, .theme-career) .site-stats__ite
   background: color-mix(in srgb, var(--color-primary-sub) 82%, var(--color-surface));
 }
 
-body:is(.theme-study, .theme-work, .theme-event, .theme-career) .site-stats__item:focus-visible {
+:where(:root:not([data-site-focus-input='pointer']))
+  body:is(.theme-study, .theme-work, .theme-event, .theme-career) .site-stats__item:focus-visible {
   outline-color: var(--color-text);
   box-shadow: 0 0 0 5px var(--color-surface);
 }

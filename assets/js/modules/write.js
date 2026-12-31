@@ -6,8 +6,9 @@ import {
   loadOwnedEmoticons,
   renderOwnedEmoticonPicker,
   createInlineEmoticonNode,
-  switchEmoticonPickerPack,
-} from './emoticons.js';
+  showAuthoringEmoticonPicker,
+  selectLazyEmoticonPickerPack,
+} from './emoticons.js?v=20261231-09';
 import { bindInlineEmoticonDeletion, placeCaretAfterEmoticon, stripEmoticonCaretMarkers } from './editor-emoticon.js';
 import { playPickleBurst } from './pickle-burst.js';
 import { captureVideoPoster, isVideoPosterDataUrl } from './video-upload-poster.js';
@@ -691,37 +692,43 @@ function initWriteEmoticonPicker(user) {
 
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
-  let ownedEmoticons = [];
-  let loaded = false;
-  let loading = false;
+  let ownedEmoticons = null;
+  let equipmentRequest = null;
   const isCurrent = () => editor.isConnected && !listeners.signal.aborted;
+  const headerImages = [...panel.querySelectorAll('.write-emoticon-panel__header img[src]')];
 
-  async function refreshEquipment() {
-    if (!isCurrent() || loading) return;
-    loading = true;
-    content.innerHTML = renderOwnedEmoticonPicker([], {
-      emptyText: '이모티콘을 불러오고 있어.',
+  async function loadEquipment() {
+    if (ownedEmoticons) return ownedEmoticons;
+    equipmentRequest ??= loadOwnedEmoticons(user.id, { throwOnError: true })
+      .then((items) => {
+        if (isCurrent()) ownedEmoticons = items;
+        return items;
+      })
+      .finally(() => { equipmentRequest = null; });
+    return equipmentRequest;
+  }
+
+  function showPicker() {
+    if (!isCurrent() || ['loading', 'ready'].includes(content.dataset.loadState)) return;
+    void showAuthoringEmoticonPicker(content, loadEquipment, {
+      emptyText: '장착한 이모티콘팩이 없어. 인벤토리에서 이모티콘팩을 장착해줘.',
+      headerImages,
+      isCurrent,
     });
-    content.setAttribute('aria-busy', 'true');
-    try {
-      ownedEmoticons = await loadOwnedEmoticons(user.id, { throwOnError: true });
-      if (!isCurrent()) return;
-      content.innerHTML = renderOwnedEmoticonPicker(ownedEmoticons, {
-        emptyText: '장착한 이모티콘팩이 없어. 인벤토리에서 이모티콘팩을 장착해줘.',
+  }
+
+  function refreshEquipment() {
+    if (!isCurrent() || equipmentRequest) return;
+    ownedEmoticons = null;
+    delete content.dataset.loadState;
+    if (panel.hidden) {
+      content.replaceChildren();
+      // Fetch ownership ahead of opening, but defer the images until the picker opens.
+      void loadEquipment().catch((error) => {
+        if (isCurrent()) console.warn('[write] emoticon refresh failed', error);
       });
-      switchEmoticonPickerPack(panel);
-      loaded = true;
-    } catch (error) {
-      if (!isCurrent()) return;
-      console.warn('[write] emoticon refresh failed', error);
-      ownedEmoticons = [];
-      loaded = false;
-      content.innerHTML = renderOwnedEmoticonPicker([], {
-        emptyText: '이모티콘을 불러오지 못했어. 선택창을 다시 열어줘.',
-      });
-    } finally {
-      loading = false;
-      if (isCurrent()) content.removeAttribute('aria-busy');
+    } else {
+      showPicker();
     }
   }
 
@@ -729,7 +736,7 @@ function initWriteEmoticonPicker(user) {
     panel.hidden = !open;
     toggleBtn.setAttribute('aria-expanded', String(open));
     toggleBtn.setAttribute('aria-label', open ? '이모티콘 닫기' : '이모티콘 열기');
-    if (open && !loaded) refreshEquipment();
+    if (open) showPicker();
   }
 
   function rememberEditorSelection() {
@@ -767,7 +774,7 @@ function initWriteEmoticonPicker(user) {
     const packBtn = event.target.closest('[data-action="select-emoticon-pack"]');
     if (packBtn) {
       const packKey = String(packBtn.dataset.packKey || '').trim();
-      switchEmoticonPickerPack(panel, packKey);
+      selectLazyEmoticonPickerPack(content, packKey);
       return;
     }
 
@@ -775,7 +782,7 @@ function initWriteEmoticonPicker(user) {
     if (!button) return;
 
     const code = String(button.dataset.emoticonCode || '').trim();
-    const emoticon = ownedEmoticons.find((item) => item.emoticon_code === code);
+    const emoticon = ownedEmoticons?.find((item) => item.emoticon_code === code);
     if (!emoticon) return;
 
     insertInlineNodeAtCaret(createInlineEmoticonNode(emoticon));

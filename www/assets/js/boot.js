@@ -1,5 +1,6 @@
 // assets/js/boot.js
 
+import './modules/site-focus-input.js';
 import { bindSiteLoadingSurface, showSiteLoadingScreen, waitForSiteImages } from './modules/site-loading.js?v=20261231-08';
 
 const FALLBACK_SITE_VERSION = 'dev';

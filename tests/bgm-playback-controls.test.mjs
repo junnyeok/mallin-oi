@@ -12,7 +12,7 @@ const source = (await readFile(new URL('../assets/js/modules/bgm-player.js', imp
 
 const playbackKey = 'mallin_bgm_play_state_v3';
 
-function harness({ session = {}, local = {}, playing = true, audioSession, mediaSession, videos = null, getSession = async () => ({ user: { id: 'test-user' } }), visibility = 'visible' } = {}) {
+function harness({ session = {}, local = {}, playing = true, audioSession, mediaSession, videos = null, getSession = async () => ({ user: { id: 'test-user' } }), visibility = 'visible', nativeMediaLifecycle = false, logger = console } = {}) {
   const stored = new Map(Object.entries(session));
   const localStored = new Map(Object.entries(local));
   const storage = (values) => ({
@@ -44,6 +44,7 @@ function harness({ session = {}, local = {}, playing = true, audioSession, media
   const context = {
     window: {
       __SITE_VERSION__: 'test', navigator: { audioSession, mediaSession },
+      __MALLINOI_SITE_NATIVE_MEDIA_LIFECYCLE__: nativeMediaLifecycle,
       scrollX: 0, scrollY: 340, innerWidth: 375, innerHeight: 720,
       scrollTo: options => scrollRestorations.push(options),
       addEventListener: (type, fn) => { windowHandlers[type] = fn; },
@@ -63,12 +64,17 @@ function harness({ session = {}, local = {}, playing = true, audioSession, media
       querySelector: () => null,
       documentElement: { classList: { add: name => pageClasses.add(name), remove: name => pageClasses.delete(name) } },
       addEventListener: (type, fn) => { handlers[type] = fn; },
-      createElement: () => ({setAttribute() {}, remove() { delete elements[this.id]; }}),
+      createElement: () => ({
+        setAttribute() {}, addEventListener() {},
+        showModal() { this.open = true; },
+        close() { this.open = false; },
+        remove() { delete elements[this.id]; },
+      }),
       body: {style: {setProperty: (key, value) => pageStyles.set(key, value), removeProperty: key => pageStyles.delete(key)}, appendChild: (element) => { elements[element.id] = element; }},
     },
     localStorage: storage(localStored),
     sessionStorage: storage(stored),
-    console, player, playing, setTimeout, clearTimeout, CustomEvent,
+    console: logger, player, playing, setTimeout, clearTimeout, CustomEvent,
     Audio: function () { return player; }, getCurrentSession: getSession, enableVideoWatcher: Boolean(videos),
   };
   context.window.document = context.document;
@@ -96,6 +102,7 @@ function harness({ session = {}, local = {}, playing = true, audioSession, media
     if (enableVideoWatcher) bindPostVideoWatcher();
     ({pauseTrack, handleTrackAction, playAdjacentTrack, playNextTrack, togglePlaybackMode, seekTrack, previewSeek, renderRows,
       bindRetryOnUserGesture, resumeAfterNavigation, waitForBgmResumeCheck, setAuthenticatedUser,
+      pauseBgmForExternalAudio, restoreBgmAfterExternalAudio,
       getPreferredIndex, syncPlaylistWithSelection,
       setCurrentTrackId: id => {currentTrackId=id;},
       setOwnedBgmList: (selectedTracks, ownedTracks = selectedTracks) => {
@@ -613,7 +620,7 @@ test('autoplay blocked on document navigation keeps the same song until a tap', 
 
   player.play = async () => { player.paused = false; };
   api.bindRetryOnUserGesture();
-  handlers.click();
+  handlers.click(new Event('click'));
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(api.getBgmPlaybackState().isStarting, false);
   assert.equal(api.getBgmPlaybackState().isPlaying, true);
@@ -922,6 +929,34 @@ test('네이티브 백그라운드 이벤트는 웹 뷰가 화면을 보인다�
   assert.equal(player.currentTime, 37.5);
 });
 
+test('iOS keeps the media session through transient visibility changes and releases it on actual backgrounding', async () => {
+  const audioSession = { type: 'playback' };
+  const { player, windowHandlers, setVisibility, flushVideoResume } = harness({
+    audioSession, nativeMediaLifecycle: true,
+  });
+
+  setVisibility('hidden');
+  assert.equal(player.paused, false);
+  assert.equal(audioSession.type, 'playback');
+  setVisibility('visible');
+  await flushVideoResume();
+  assert.equal(player.currentTime, 37.5);
+
+  setVisibility('hidden');
+  windowHandlers['mallin:app-backgrounded']();
+  assert.equal(player.paused, true);
+  assert.equal(audioSession.type, 'auto');
+
+  setVisibility('visible');
+  await flushVideoResume();
+  assert.equal(player.paused, true);
+  windowHandlers['mallin:app-foregrounded']();
+  await flushVideoResume();
+  assert.equal(player.paused, false);
+  assert.equal(player.currentTime, 37.5);
+  assert.equal(audioSession.type, 'playback');
+});
+
 test('명시적으로 사이트 문서를 다시 불러오면 재생 중인 곡을 다음 문서에서도 이어간다', async () => {
   const {player, stored, windowHandlers, setVisibility} = harness();
   windowHandlers['mallin:bgm-document-navigation'](new Event('mallin:bgm-document-navigation'));
@@ -996,6 +1031,132 @@ test('백그라운드 일시정지 후 앱이 홈 문서를 다시 열어도 같
   await restarted.flushVideoResume();
   assert.equal(restarted.player.paused, false);
   assert.equal(restarted.player.currentTime, 37.5);
+});
+
+test('blocked playback after a short return or a fresh home document shows the same resume dialog', async () => {
+  for (const reload of [false, true]) {
+    const before = harness();
+    before.windowHandlers['mallin:app-backgrounded']();
+    const current = reload
+      ? harness({ playing: false, session: Object.fromEntries(before.stored) })
+      : before;
+    const { api, elements, handlers, player, windowHandlers, flushVideoResume } = current;
+    api.bindRetryOnUserGesture();
+    player.play = async () => { throw new DOMException('gesture required', 'NotAllowedError'); };
+
+    if (reload) await api.resumeAfterNavigation();
+    else windowHandlers['mallin:app-foregrounded']();
+    await new Promise(setImmediate);
+    await flushVideoResume();
+    await flushVideoResume();
+    const notice = elements.bgmReloadResumeNotice;
+    assert.equal(notice?.open, true);
+    assert.equal(api.getBgmPlaybackState().currentTime, 37.5);
+    assert.equal(api.getBgmPlaybackState().isPlaying, false);
+
+    handlers.keydown(new Event('keydown'));
+    assert.equal(api.getBgmPlaybackState().isPlaying, false);
+    handlers.click(new Event('click'));
+    await new Promise(setImmediate);
+    assert.equal(elements.bgmReloadResumeNotice, notice);
+
+    let starts = 0;
+    player.play = async () => { starts++; player.paused = false; };
+    handlers.click(new Event('click'));
+    assert.equal(starts, 1);
+    await new Promise(setImmediate);
+    await flushVideoResume();
+    assert.equal(starts, 1);
+    assert.equal(elements.bgmReloadResumeNotice, undefined);
+    assert.equal(player.currentTime, 37.5);
+    assert.equal(api.getBgmPlaybackState().isPlaying, true);
+  }
+});
+
+test('recovery of a temporarily suspended WebView starts BGM without showing the dialog', async () => {
+  const { api, elements, player, windowHandlers, flushVideoResume } = harness({ logger: { ...console, warn() {} } });
+  windowHandlers['mallin:app-backgrounded']();
+  let attempts = 0;
+  player.play = async () => {
+    if (++attempts === 1) throw new DOMException('still suspended', 'AbortError');
+    player.paused = false;
+  };
+  windowHandlers['mallin:app-foregrounded']();
+  assert.equal(attempts, 1);
+  await new Promise(setImmediate);
+  await flushVideoResume();
+  assert.equal(attempts, 2);
+  assert.equal(player.currentTime, 37.5);
+  assert.equal(api.getBgmPlaybackState().isPlaying, true);
+  assert.equal(elements.bgmReloadResumeNotice, undefined);
+});
+
+test('a visible resume dialog is cleared when leaving again and can reappear with the same playhead', async () => {
+  const { api, elements, player, windowHandlers, flushVideoResume } = harness();
+  player.play = async () => { throw new DOMException('gesture required', 'NotAllowedError'); };
+  windowHandlers['mallin:app-backgrounded']();
+  windowHandlers['mallin:app-foregrounded']();
+  await new Promise(setImmediate);
+  await flushVideoResume();
+  assert.ok(elements.bgmReloadResumeNotice);
+
+  windowHandlers['mallin:app-backgrounded']();
+  assert.equal(elements.bgmReloadResumeNotice, undefined);
+  windowHandlers['mallin:app-foregrounded']();
+  await new Promise(setImmediate);
+  await flushVideoResume();
+  assert.ok(elements.bgmReloadResumeNotice);
+  assert.equal(api.getBgmPlaybackState().currentTime, 37.5);
+
+  api.pauseTrack();
+  assert.equal(elements.bgmReloadResumeNotice, undefined);
+  windowHandlers['mallin:app-backgrounded']();
+  windowHandlers['mallin:app-foregrounded']();
+  await flushVideoResume();
+  assert.equal(elements.bgmReloadResumeNotice, undefined);
+});
+
+test('the winter box sound resumes the suspended track immediately at its saved playhead', async () => {
+  const { api, player } = harness({ getSession: async () => assert.fail('the loaded track needs no new session') });
+  const handle = api.pauseBgmForExternalAudio('winter-box-reward');
+  assert.equal(player.paused, true);
+  assert.equal(api.getBgmPlaybackState().isSuspendedForExternalAudio, true);
+
+  const resumed = api.restoreBgmAfterExternalAudio(handle, { resumeCurrentTrack: true });
+  assert.equal(player.paused, false);
+  assert.equal(await resumed, true);
+  assert.equal(player.currentTime, 37.5);
+  assert.equal(api.getBgmPlaybackState().isSuspendedForExternalAudio, false);
+});
+
+test('ending the box sound before the native background notification preserves BGM for foreground', async () => {
+  const { api, player, stored, setVisibility, windowHandlers, flushVideoResume } = harness({
+    nativeMediaLifecycle: true,
+  });
+  const handle = api.pauseBgmForExternalAudio('winter-box-reward');
+  setVisibility('hidden');
+  assert.equal(await api.restoreBgmAfterExternalAudio(handle, { resumeCurrentTrack: true }), false);
+  assert.equal(player.paused, true);
+  assert.equal(api.getBgmPlaybackState().isSuspendedForExternalAudio, false);
+  assert.equal(JSON.parse(stored.get(playbackKey)).resumeOnForeground, true);
+
+  windowHandlers['mallin:app-backgrounded']();
+  setVisibility('visible');
+  windowHandlers['mallin:app-foregrounded']();
+  await new Promise(setImmediate);
+  await flushVideoResume();
+  assert.equal(player.paused, false);
+  assert.equal(player.currentTime, 37.5);
+});
+
+test('a stale winter box sound cannot restart BGM after the listener starts a different track', async () => {
+  const { api, player } = harness({ videos: [] });
+  const handle = api.pauseBgmForExternalAudio('winter-box-reward');
+  await api.handleTrackAction(1);
+  player.currentTime = 12;
+  assert.equal(await api.restoreBgmAfterExternalAudio(handle, { resumeCurrentTrack: true }), false);
+  assert.equal(api.getBgmPlaybackState().trackId, 'track-2');
+  assert.equal(player.currentTime, 12);
 });
 
 test('leaving the app removes the system media session until the app returns', async () => {

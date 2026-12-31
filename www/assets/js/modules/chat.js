@@ -2,7 +2,7 @@ import { mediaProgress } from './community-media.js';
 import { initChatAlbums } from './chat-album.js?v=20261228-02';
 import { initChatGallery, releaseGalleryFiles } from './chat-gallery.js?v=20261227-10';
 import { bindChatComposer, CHAT_MESSAGE_LIMIT } from './chat-composer.js?v=20261230-12';
-import { selectChatEmoticonPack, showChatEmoticons } from './chat-emoticons.js?v=20261231-08';
+import { selectChatEmoticonPack, showChatEmoticons } from './chat-emoticons.js?v=20261231-09';
 import {
   acceptedFiles,
   typeOf,

@@ -22,10 +22,10 @@ const [
   { listenEquipmentChanged },
   {
     loadOwnedEmoticons,
-    renderOwnedEmoticonPicker,
     insertEmoticonToken,
     renderTextWithEmoticons,
-    switchEmoticonPickerPack,
+    showAuthoringEmoticonPicker,
+    selectLazyEmoticonPickerPack,
     createInlineEmoticonNode,
   },
   { getPostCommentTargetId, initPostCommentSheet, syncPostCommentCounts, updatePostCommentViewport },
@@ -43,6 +43,7 @@ const commentProfileImageCache = new Map();
 const commentCharacterImageCache = new Map();
 const commentCharacterEffectCache = new Map();
 let ownedCommentEmoticons = [];
+let commentEmoticonRequest = null;
 let commentEmoticonDocumentBound = false;
 let commentEmoticonUserLoggedIn = false;
 async function hasCommentPickleReward(userId, commentId) {
@@ -901,6 +902,7 @@ function setEditMode(commentId, isEditing) {
     return;
   }
 
+  closeCommentEmoticonPanel(formEl.querySelector('[data-role="emoticon-panel"]'));
   viewEl.hidden = false;
   formEl.hidden = true;
 
@@ -921,43 +923,42 @@ function setEditMessage(commentId, text, type = '') {
     : 'comment-edit-form__msg';
 }
 
-function renderCommentEmoticonPicker(emoticons, options) {
-  return `
-    <div class="comment-emoticon-panel__header">
-      <span>이모티콘</span>
-      <a class="emoticon-setting-link" href="./inventory.html#emoticon-inventory"
-        aria-label="이모티콘 설정" title="이모티콘 설정">
-        <img src="./images/emoticons/settings-cucumber-gear.png" alt="" />
-      </a>
-    </div>
-    ${renderOwnedEmoticonPicker(emoticons, options)}
-  `;
+const commentEmoticonHeader = `
+  <div class="comment-emoticon-panel__header">
+    <span>이모티콘</span>
+    <a class="emoticon-setting-link" href="./inventory.html#emoticon-inventory"
+      aria-label="이모티콘 설정" title="이모티콘 설정">
+      <img src="./images/emoticons/settings-cucumber-gear.png" alt="" />
+    </a>
+  </div>
+`;
+
+function closeCommentEmoticonPanel(panel) {
+  if (!panel || panel.hidden) return;
+  panel.hidden = true;
+  panel.replaceChildren();
+  const toggle = panel.closest('.emoticon-picker-box')?.querySelector('[data-action="toggle-emoticon"]');
+  toggle?.setAttribute('aria-expanded', 'false');
+  toggle?.setAttribute('aria-label', '이모티콘 열기');
 }
 
 function closeAllEmoticonPanels() {
   document
-    .querySelectorAll('.emoticon-picker[data-role="emoticon-panel"]')
-    .forEach((panel) => {
-      panel.hidden = true;
-      const toggle = panel.closest('.emoticon-picker-box')?.querySelector('[data-action="toggle-emoticon"]');
-      toggle?.setAttribute('aria-expanded', 'false');
-      toggle?.setAttribute('aria-label', '이모티콘 열기');
-    });
+    .querySelectorAll('.emoticon-picker[data-role="emoticon-panel"]:not([hidden])')
+    .forEach(closeCommentEmoticonPanel);
 }
 
 function renderCommentEmoticonPanel(panel) {
-  panel.innerHTML = renderCommentEmoticonPicker(ownedCommentEmoticons, {
-    emptyText:
-      '장착한 이모티콘팩이 없어. 인벤토리에서 이모티콘팩을 장착해줘.',
+  const form = $('commentForm');
+  if (!form) return;
+  void showAuthoringEmoticonPicker(panel, () => commentEmoticonRequest ?? syncOwnedCommentEmoticons(form), {
+    beforeMarkup: commentEmoticonHeader,
+    emptyText: '장착한 이모티콘팩이 없어. 인벤토리에서 이모티콘팩을 장착해줘.',
+    isCurrent: () => form.isConnected && panel.isConnected && !panel.hidden && !isPrivatePostLocked,
   });
-  switchEmoticonPickerPack(panel);
 }
 
 function refreshCommentEmoticonUi() {
-  document
-    .querySelectorAll('.emoticon-picker[data-role="emoticon-panel"]:not([hidden])')
-    .forEach(renderCommentEmoticonPanel);
-
   document
     .querySelectorAll('.comment-emoticon-toggle[data-action="toggle-emoticon"]')
     .forEach((button) => {
@@ -965,22 +966,24 @@ function refreshCommentEmoticonUi() {
     });
 }
 
-async function syncOwnedCommentEmoticons(form) {
-  const user = await getCurrentUser();
-  if (!form.isConnected) return;
-
-  if (!user?.id) {
-    commentEmoticonUserLoggedIn = false;
-    ownedCommentEmoticons = [];
+function syncOwnedCommentEmoticons(form) {
+  const isCurrent = () => form.isConnected && !isPrivatePostLocked && commentEmoticonRequest === request;
+  const request = (async () => {
+    const user = await getCurrentUser();
+    if (!isCurrent()) return [];
+    commentEmoticonUserLoggedIn = Boolean(user?.id);
     refreshCommentEmoticonUi();
-    return;
-  }
 
-  const emoticons = await loadOwnedEmoticons(user.id);
-  if (!form.isConnected) return;
-  commentEmoticonUserLoggedIn = true;
-  ownedCommentEmoticons = emoticons;
-  refreshCommentEmoticonUi();
+    const rows = user?.id ? await loadOwnedEmoticons(user.id, { throwOnError: true }) : [];
+    if (!isCurrent()) return [];
+    ownedCommentEmoticons = rows;
+    return rows;
+  })().catch((error) => {
+    if (commentEmoticonRequest === request) commentEmoticonRequest = null;
+    throw error;
+  });
+  commentEmoticonRequest = request;
+  return request;
 }
 
 function toggleEmoticonPanel(button) {
@@ -990,10 +993,11 @@ function toggleEmoticonPanel(button) {
 
   const nextOpen = panel.hidden;
   closeAllEmoticonPanels();
-  if (nextOpen) renderCommentEmoticonPanel(panel);
-  panel.hidden = !nextOpen;
-  button.setAttribute('aria-expanded', String(nextOpen));
-  button.setAttribute('aria-label', nextOpen ? '이모티콘 닫기' : '이모티콘 열기');
+  if (!nextOpen) return;
+  panel.hidden = false;
+  button.setAttribute('aria-expanded', 'true');
+  button.setAttribute('aria-label', '이모티콘 닫기');
+  renderCommentEmoticonPanel(panel);
 }
 
 function insertEmoticonToForm(formEl, emoticonCode) {
@@ -1065,7 +1069,7 @@ function bindMainCommentFormExtras() {
     if (action === 'select-emoticon-pack') {
       const panel = button.closest('[data-role="emoticon-panel"]');
       const packKey = String(button.dataset.packKey || '').trim();
-      switchEmoticonPickerPack(panel, packKey);
+      selectLazyEmoticonPickerPack(panel, packKey);
       return;
     }
 
@@ -1078,7 +1082,7 @@ function bindMainCommentFormExtras() {
 
   if (!commentEmoticonDocumentBound) {
     document.addEventListener('click', (event) => {
-      if (event.target.closest('.emoticon-picker-box')) return;
+      if (event.composedPath().some((node) => node.classList?.contains('emoticon-picker-box'))) return;
       closeAllEmoticonPanels();
     });
 
@@ -1452,7 +1456,7 @@ function bindCommentListEvents(postId, startReply) {
     if (action === 'select-emoticon-pack') {
       const panel = btn.closest('[data-role="emoticon-panel"]');
       const packKey = String(btn.dataset.packKey || '').trim();
-      switchEmoticonPickerPack(panel, packKey);
+      selectLazyEmoticonPickerPack(panel, packKey);
       return;
     }
 
@@ -1542,6 +1546,7 @@ export function initPostComments() {
   currentSecretPassword = '';
   isPrivatePostLocked = true;
   ownedCommentEmoticons = [];
+  commentEmoticonRequest = null;
   commentEmoticonUserLoggedIn = false;
   setCommentFormDisabled(true, '댓글 정보를 확인하고 있어.');
   refreshCommentEmoticonUi();
@@ -1554,16 +1559,24 @@ export function initPostComments() {
     isPrivatePostLocked = unavailable || (detail.isPrivate && !detail.isUnlocked);
     if (isPrivatePostLocked) {
       currentSecretPassword = '';
+      ownedCommentEmoticons = [];
+      commentEmoticonRequest = null;
+      commentEmoticonUserLoggedIn = false;
       composer.clearReplyTarget();
+      closeAllEmoticonPanels();
       renderLockedCommentState(unavailable);
       return;
     }
 
     currentSecretPassword = String(detail.secretPassword || '');
+    const equipment = syncOwnedCommentEmoticons(form);
+    document
+      .querySelectorAll('.emoticon-picker[data-role="emoticon-panel"]:not([hidden])')
+      .forEach(renderCommentEmoticonPanel);
     void Promise.all([
       renderComments(postId, currentSecretPassword),
       syncCommentFormUser(),
-      syncOwnedCommentEmoticons(form),
+      equipment,
     ]).catch((error) => console.error('[post-comments] sync form failed:', error));
   }, { signal: controller.signal });
 
@@ -1584,6 +1597,7 @@ export function initPostComments() {
 
   window.addEventListener('mallin:before-pjax-swap', () => {
     controller.abort();
+    closeAllEmoticonPanels();
     disposeEquipmentListener();
   }, { once: true });
 }

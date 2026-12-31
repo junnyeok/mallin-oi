@@ -224,6 +224,7 @@ body[data-page='store'] .store-grid .store-card__body {
   );
   font-size: 56px;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .store-card__thumb:focus-visible {
@@ -1681,7 +1682,17 @@ body[data-page='store'] .store-grid .store-card__body {
   border: none;
   text-decoration: underline;
 }
+html.winter-box-modal-open {
+  overflow: hidden;
+  overscroll-behavior: none;
+  scrollbar-gutter: stable;
+}
 .winter-box__dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border: none;
   border-radius: 24px;
   padding: 24px;
@@ -1691,10 +1702,12 @@ body[data-page='store'] .store-grid .store-card__body {
   background: linear-gradient(#e4f6f5, #fff 66%);
   text-align: center;
 }
-.winter-box__dialog::backdrop { background: #102a29a1; }
+.winter-box__dialog::backdrop {
+  background: #102a29a1;
+  touch-action: none;
+}
 .winter-box__dialog p { margin: 8px 0 18px; font-size: 14px; }
 .winter-box__dialog h2[tabindex="-1"]:focus { outline: none; }
-body:has(.winter-box__dialog[open]) { overflow: hidden; }
 .winter-box__choices { display: flex; gap: 10px; }
 .winter-box__choices [data-no] { background: #edf1ef; color: #394b40; }
 .winter-box__choices [data-no]:hover { background: #e2e9e6; }

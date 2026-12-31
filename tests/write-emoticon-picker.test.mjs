@@ -27,8 +27,8 @@ function makeHarness() {
   const editor = { isConnected: true, contains: node => node === editor, blur() { document.activeElement = null; } };
   const attrs = new Map();
   const toggle = { ...eventTarget(), disabled: true, contains: node => node === toggle, setAttribute(key, value) { attrs.set(key, value); }, focus() { document.activeElement = toggle; } };
-  const panel = { ...eventTarget(), hidden: true, contains: node => node === panel };
-  const content = { innerHTML: '', setAttribute() {}, removeAttribute() {} };
+  const panel = { ...eventTarget(), hidden: true, querySelectorAll: () => [], contains: node => node === panel };
+  const content = { dataset: {}, innerHTML: '', replaceChildren() { this.innerHTML = ''; } };
   const window = eventTarget();
   let selectionSaves = 0;
   const requests = [], inserted = [], packs = [];
@@ -39,7 +39,21 @@ function makeHarness() {
     saveCurrentSelectionRange: () => { ++selectionSaves; },
     loadOwnedEmoticons: () => new Promise((resolve, reject) => requests.push({ resolve, reject })),
     renderOwnedEmoticonPicker: (items, { emptyText }) => items.length ? items.map(item => item.emoticon_code).join(',') : emptyText,
-    switchEmoticonPickerPack: (_, key) => packs.push(key),
+    async showAuthoringEmoticonPicker(host, loadRows, { isCurrent }) {
+      host.dataset.loadState = 'loading';
+      host.innerHTML = '이모티콘을 불러오는 중이야';
+      try {
+        const rows = await loadRows();
+        if (!isCurrent()) return;
+        host.dataset.loadState = 'ready';
+        host.innerHTML = rows.map(row => row.emoticon_code).join(',');
+      } catch {
+        if (!isCurrent()) return;
+        host.dataset.loadState = 'error';
+        host.innerHTML = '이모티콘을 불러오지 못했어.';
+      }
+    },
+    selectLazyEmoticonPickerPack: (_, key) => packs.push(key),
     createInlineEmoticonNode: item => item,
     insertInlineNodeAtCaret: item => inserted.push(item),
   });
@@ -79,7 +93,7 @@ test('장착팩을 가져오는 중에도 버튼을 누를 수 있고 커서를 
   assert.equal(h.panel.hidden, false);
   assert.equal(h.attrs.get('aria-expanded'), 'true');
   assert.equal(h.document.activeElement, null);
-  assert.match(h.content.innerHTML, /불러오고 있어/);
+  assert.match(h.content.innerHTML, /불러오는 중이야/);
   const item = { emoticon_code: 'free-1' };
   h.requests[0].resolve([item]);
   await new Promise(resolve => setImmediate(resolve));
@@ -94,16 +108,18 @@ test('장착팩을 가져오는 중에도 버튼을 누를 수 있고 커서를 
 
 test('조회 실패 후 다시 열면 재시도하고 페이지 이탈 후에는 응답을 무시한다', async () => {
   const h = makeHarness();
+  h.toggle.dispatch('click');
   h.requests[0].reject(new Error('offline'));
   await new Promise(resolve => setImmediate(resolve));
-  assert.match(h.content.innerHTML, /다시 열어줘/);
+  assert.match(h.content.innerHTML, /불러오지 못했어/);
+  h.toggle.dispatch('click');
   h.toggle.dispatch('click');
   assert.equal(h.requests.length, 2);
-  assert.match(h.content.innerHTML, /불러오고 있어/);
+  assert.match(h.content.innerHTML, /불러오는 중이야/);
   h.window.dispatch('mallin:before-pjax-swap');
   h.requests[1].resolve([{ emoticon_code: 'free-1' }]);
   await new Promise(resolve => setImmediate(resolve));
-  assert.match(h.content.innerHTML, /불러오고 있어/);
+  assert.match(h.content.innerHTML, /불러오는 중이야/);
   h.window.dispatch('focus');
   assert.equal(h.requests.length, 2);
 });
@@ -115,7 +131,8 @@ test('본문·댓글·답글의 이모티콘 선택 색상은 공통 테마를 �
     const css = read(path);
     assert.doesNotMatch(css, /#b26bff|#faf5ff|rgba\(178,\s*107,\s*255/i);
     assert.match(css, /\.emoticon-picker__pack-tab\.is-active\s*\{[^}]*border-color:\s*var\(--color-primary\);[^}]*background:\s*var\(--color-primary-sub\);/);
-    assert.match(css, /\.emoticon-picker__item:hover\s*\{[^}]*border-color:\s*var\(--color-primary\);/);
+    assert.match(css, /\.emoticon-picker__item\s*\{[^}]*border:\s*0;[^}]*background:\s*transparent;/);
+    assert.doesNotMatch(css, /\.emoticon-picker__item:hover\s*\{[^}]*border-color:/);
     assert.equal(css, read(`www/${path}`));
   }
 });

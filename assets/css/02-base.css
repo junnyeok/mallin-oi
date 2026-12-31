@@ -138,14 +138,22 @@ html.is-site-loading body {
   to { visibility: visible; }
 }
 
-/* 기본 모든 포커스 제거(마우스 클릭 시 안 생기게) */
+/* Use the theme's focus ring when the browser requests a visible indicator. */
 :focus {
   outline: none;
 }
-/* 그 후 키보드 접근일 때 표시 */
 :focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
+}
+
+/* Dialog focus can inherit a keyboard ring in WebKit even after a pointer event. */
+:root[data-site-focus-input='pointer'] :focus:is(
+  :not(input, textarea, [contenteditable]:not([contenteditable='false'])),
+  input:is([type='button'], [type='checkbox'], [type='color'], [type='file'],
+    [type='image'], [type='radio'], [type='range'], [type='reset'], [type='submit'])
+) {
+  outline: none !important;
 }
 
 /* 접근성: 스크린리더 전용 텍스트

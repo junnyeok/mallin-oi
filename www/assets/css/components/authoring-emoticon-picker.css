@@ -1,0 +1,52 @@
+/* Authoring pickers use the same loading regions without changing chat. */
+.emoticon-picker [data-role="emoticon-picker-status"],
+.emoticon-picker [data-role="emoticon-pack-status"] {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  min-block-size: 96px;
+  padding: 12px;
+  color: var(--color-text-sub);
+  font-size: 14px;
+  font-weight: 650;
+  text-align: center;
+  word-break: keep-all;
+}
+
+.emoticon-picker [data-role="emoticon-picker-status"] {
+  min-block-size: 120px;
+}
+
+.write-emoticon-panel:has([data-role="emoticon-picker-status"]) .emoticon-setting-link {
+  visibility: hidden;
+}
+
+.emoticon-picker .emoticon-picker__pack-pane:is([data-load-state="loading"], [data-load-state="error"]) {
+  position: relative;
+  min-block-size: 96px;
+}
+
+.emoticon-picker .emoticon-picker__pack-pane:is([data-load-state="loading"], [data-load-state="error"]) .emoticon-picker__grid {
+  visibility: hidden;
+}
+
+.emoticon-picker [data-role="emoticon-pack-status"] {
+  position: absolute;
+  inset: 0 0 auto;
+  block-size: min(100%, 120px);
+}
+
+.emoticon-picker :is([data-role="emoticon-picker-status"], [data-role="emoticon-pack-status"]) button {
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.emoticon-picker :is(.emoticon-picker__pack-tab, .emoticon-picker__item):focus-visible {
+  outline-offset: -2px;
+}

@@ -101,6 +101,7 @@ function getReloadResumeNotice() {
 function removeReloadResumeNotice() {
   const notice = getReloadResumeNotice();
   if (notice) {
+    notice.close();
     notice.remove();
   }
 }
@@ -108,26 +109,26 @@ function removeReloadResumeNotice() {
 function showReloadResumeNotice() {
   if (getReloadResumeNotice()) return;
 
-  const notice = document.createElement('div');
+  const notice = document.createElement('dialog');
   notice.id = BGM_RELOAD_NOTICE_ID;
   notice.className = 'bgm-reload-notice';
-  notice.setAttribute('role', 'dialog');
-  notice.setAttribute('aria-live', 'polite');
-  notice.setAttribute('aria-label', 'BGM 이어재생 안내');
+  notice.setAttribute('aria-labelledby', 'bgmReloadNoticeTitle');
+  notice.setAttribute('aria-describedby', 'bgmReloadNoticeText');
 
   notice.innerHTML = `
-    <div class="bgm-reload-notice__backdrop"></div>
+    <div class="bgm-reload-notice__backdrop" aria-hidden="true"></div>
     <div class="bgm-reload-notice__panel">
-      <strong class="bgm-reload-notice__title">BGM이 일시정지됐어</strong>
-      <p class="bgm-reload-notice__text">
-        브라우저가 재생을 일시정지했어.
-        화면을 한 번 클릭하거나 터치하면 이어서 재생할게.
+      <strong class="bgm-reload-notice__title" id="bgmReloadNoticeTitle">BGM이 일시정지됐어</strong>
+      <p class="bgm-reload-notice__text" id="bgmReloadNoticeText">
+        화면을 한 번 터치하면 이어서 재생할게.
       </p>
-      <p class="bgm-reload-notice__hint">화면 클릭 / 터치 시 닫힘</p>
+      <button type="button" class="bgm-reload-notice__resume" autofocus>이어서 재생</button>
     </div>
   `;
 
+  notice.addEventListener('cancel', event => event.preventDefault());
   document.body.appendChild(notice);
+  notice.showModal();
 }
 
 function finishNavigationResumeCheck() {
@@ -139,10 +140,10 @@ export function waitForBgmResumeCheck() {
   return navigationResumeCheck;
 }
 
-function clearNavigationResumeState() {
+function clearNavigationResumeState({ keepNotice = false } = {}) {
   navigationResumeState = null;
   finishNavigationResumeCheck();
-  removeReloadResumeNotice();
+  if (!keepNotice) removeReloadResumeNotice();
 }
 
 function getSavedTrackId() {
@@ -959,13 +960,15 @@ async function tryPlayCurrentTrack({ resumeNavigation = false, userInitiated = f
     return;
   }
 
-  if (!resumeNavigation) clearNavigationResumeState();
+  const released = releasedTrackPosition?.trackId === track.id ? releasedTrackPosition : null;
+  const resumeNotice = resumeNavigation || Boolean(released?.resumeOnForeground &&
+    (userInitiated || getReloadResumeNotice()));
+  if (!resumeNavigation) clearNavigationResumeState({ keepNotice: resumeNotice });
   isPlaybackPending = true;
   playBlocked = false;
   notifyPersonalBgmPlay(resumeNavigation ? 'restore' : 'play');
 
   try {
-    const released = releasedTrackPosition?.trackId === track.id ? releasedTrackPosition : null;
     setTrackSource(track, { waitForMetadata: false });
     // Setting currentTime before metadata is available stores the default playback
     // start position, without losing the user's activation by awaiting a load.
@@ -986,7 +989,7 @@ async function tryPlayCurrentTrack({ resumeNavigation = false, userInitiated = f
     if (request !== playbackRequest) return;
     isPlaying = false;
     playBlocked = error?.name === 'NotAllowedError';
-    if (resumeNavigation && playBlocked) showReloadResumeNotice();
+    if (resumeNotice && playBlocked) showReloadResumeNotice();
     else clearNavigationResumeState();
     if (!playBlocked) console.warn('[bgm] play failed:', error);
   }
@@ -1153,7 +1156,7 @@ export function pauseBgmForExternalAudio(source = 'external-audio', { resumeInte
 
 export async function restoreBgmAfterExternalAudio(
   handle,
-  { resume = true, canResume = () => true } = {},
+  { resume = true, canResume = () => true, resumeCurrentTrack = false } = {},
 ) {
   const handleId = Number(handle?.id);
   if (!externalPlaybackSession || externalPlaybackSession.id !== handleId) {
@@ -1161,6 +1164,26 @@ export async function restoreBgmAfterExternalAudio(
   }
 
   const resumeState = externalPlaybackSession;
+  if (resume && resumeState.shouldResume && resumeCurrentTrack && hasAuthenticatedUser() &&
+      resumeState.userId === authenticatedUserId && resumeState.trackId === getCurrentTrack()?.id && canResume()) {
+    // Keep the playhead even if the sound stops before the app's background event arrives.
+    releasedTrackPosition = {
+      trackId: resumeState.trackId,
+      index: currentIndex,
+      currentTime: resumeState.currentTime,
+      duration: trackDurations.get(resumeState.trackId) || 0,
+      resumeOnForeground: true,
+    };
+    externalPlaybackSession = null;
+    savePlaybackState();
+    if (!isBgmPlaybackForeground() || backgroundPaused) return false;
+
+    // This track already belongs to the current account and needs no playlist refresh.
+    const restored = await tryPlayCurrentTrack();
+    if (!restored) resumeBgmOnForeground();
+    return restored;
+  }
+
   if (!resume || !resumeState.shouldResume || !isBgmPlaybackForeground() || backgroundPaused) {
     externalPlaybackSession = null;
     savePlaybackState();
@@ -1665,12 +1688,16 @@ function bindRetryOnUserGesture() {
   if (retryBinded) return;
   retryBinded = true;
 
-  const retry = () => {
+  const retry = (event) => {
     if (!playBlocked || !isBgmPlaybackForeground() || backgroundPaused) return;
-    if (!hasAuthenticatedUser()) return;
-    if (externalPlaybackSession) return;
+    if (!hasAuthenticatedUser() || externalPlaybackSession || storePreviewResumeState) return;
+    // A focused button handles Enter and Space through its normal click event.
+    if (event.type === 'keydown' && getReloadResumeNotice()) return;
 
-    tryPlayCurrentTrack({ resumeNavigation: Boolean(navigationResumeState) }).catch((error) => {
+    tryPlayCurrentTrack({
+      resumeNavigation: Boolean(navigationResumeState),
+      userInitiated: true,
+    }).catch((error) => {
       console.error('[bgm] retry play failed:', error);
     });
   };
@@ -1698,7 +1725,7 @@ function cancelForegroundResume() {
   }
 }
 
-function resumeBgmOnForeground({ retry = false } = {}) {
+function resumeBgmOnForeground({ immediately = false, retry = false } = {}) {
   if (!isBgmPlaybackForeground()) return;
   backgroundPaused = false;
 
@@ -1710,21 +1737,34 @@ function resumeBgmOnForeground({ retry = false } = {}) {
   }
   const position = releasedTrackPosition;
   if (!position?.resumeOnForeground || !hasAuthenticatedUser() ||
-      !getCurrentTrack() || isPlaybackPending || isPlaying || foregroundResumeTimer !== null) return;
+      !getCurrentTrack() || isPlaybackPending || isPlaying) return;
+  const noticeOpen = Boolean(getReloadResumeNotice());
+  if (!immediately && (foregroundResumeTimer !== null || noticeOpen)) return;
 
-  foregroundResumeTimer = window.setTimeout(async () => {
+  const resume = async () => {
     foregroundResumeTimer = null;
-    if (!isBgmPlaybackForeground() || backgroundPaused || releasedTrackPosition !== position ||
-        externalPlaybackSession || storePreviewResumeState || isPlaybackPending || isPlaying) return;
-    if (hasForegroundPostVideo()) return;
+    const canResume = () => isBgmPlaybackForeground() && !backgroundPaused && hasAuthenticatedUser() &&
+      releasedTrackPosition === position && position.resumeOnForeground &&
+      !externalPlaybackSession && !storePreviewResumeState && !hasForegroundPostVideo();
+    if (!canResume() || isPlaybackPending || isPlaying) return;
 
     const started = await tryPlayCurrentTrack();
-    // An app-shell foreground notification can arrive just before WebKit
-    // unsuspends playback. Retry once, using the same saved position.
-    if (!started && !retry && releasedTrackPosition === position) {
+    if (started || !canResume()) return;
+
+    // Retry once for WebKit versions that briefly block playback on foregrounding.
+    if (!retry && !noticeOpen) {
       resumeBgmOnForeground({ retry: true });
+    } else if (playBlocked) {
+      showReloadResumeNotice();
     }
-  }, retry ? 250 : 60);
+  };
+
+  if (immediately) {
+    cancelForegroundResume();
+    void resume();
+  } else {
+    foregroundResumeTimer = window.setTimeout(resume, retry ? 250 : 60);
+  }
 }
 
 function pauseBgmForBackground() {
@@ -1817,13 +1857,16 @@ function bindPageLifecycleSave() {
     window.__MALLINOI_SITE_BACKGROUND__ = false;
     documentUnloading = false;
     continuingSiteNavigation = false;
-    resumeBgmOnForeground();
+    // The native event arrives after the WebView is ready to play media again.
+    resumeBgmOnForeground({ immediately: true });
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       // An explicit in-site reload may carry its playing position into the replacement document.
-      if (continuingSiteNavigation || documentUnloading) savePlaybackState();
-      else pauseBgmForBackground();
+      // The iOS app signals actual backgrounding separately from system overlays.
+      if (continuingSiteNavigation || documentUnloading || window.__MALLINOI_SITE_NATIVE_MEDIA_LIFECYCLE__) {
+        savePlaybackState();
+      } else pauseBgmForBackground();
     } else {
       documentUnloading = false;
       continuingSiteNavigation = false;
