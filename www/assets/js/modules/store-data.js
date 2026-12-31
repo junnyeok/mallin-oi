@@ -1196,6 +1196,12 @@ export const EGG_POTATO_CHARACTER_PREVIEW = [
 const mallodotGymDesktop = withAssetVersion('./images/profile-background/mallodot-gym.png');
 const mallodotGymMobile = withAssetVersion('./images/profile-background/mallodot-gym-mobile.png');
 const mallodotGymDescription = '채소 친구들이 운동하는 말오닷 헬스장이야.';
+const hambucksdayId = 'BG-09';
+const hambucksdayName = '말린져스 햄벅스데이';
+const hambucksdayDescription = '정크푸드와 맞서는 말린오이친구들이야.';
+const hambucksdayDesktop = withAssetVersion('./images/profile-background/hambucksday-pc.webp');
+const hambucksdayMobile = withAssetVersion('./images/profile-background/hambucksday-mobile.webp');
+const hambucksdayThumbnail = withAssetVersion('./images/store-thumbs/BG-09.webp');
 
 export const PROFILE_BACKGROUND_CATALOG = [
   {
@@ -1297,6 +1303,15 @@ export const PROFILE_BACKGROUND_CATALOG = [
     mobileImagePath: mallodotGymMobile,
     thumbImagePath: mallodotGymDesktop,
     displayOrder: 8,
+  },
+  {
+    itemId: hambucksdayId,
+    profileBioTone: 'light',
+    name: hambucksdayName,
+    pcImagePath: hambucksdayDesktop,
+    mobileImagePath: hambucksdayMobile,
+    thumbImagePath: hambucksdayThumbnail,
+    displayOrder: 9,
   },
 ];
 
@@ -2736,6 +2751,36 @@ export const STORE_ITEMS = [
     isPurchasable: true,
   },
   {
+    id: hambucksdayId,
+    name: hambucksdayName,
+    category: 'profile',
+    itemType: 'profile-background',
+    badge: '프로필배경',
+    icon: '🍔',
+    thumbImagePath: hambucksdayThumbnail,
+    price: 1720,
+    state: '판매 중',
+    description: hambucksdayDescription,
+    detailDescription:
+      `${hambucksdayDescription}<br>구매하면 인벤토리의 프로필배경 항목에 추가돼. 장착하면 프로필 카드에 이 배경이 표시돼.`,
+    previewImages: [
+      {
+        code: 'BG-09-pc',
+        label: 'PC 버전 미리보기',
+        imagePath: withAssetVersion('./images/profile-background/hambucksday-preview-pc.jpg'),
+        displayOrder: 1,
+      },
+      {
+        code: 'BG-09-mobile',
+        label: '모바일 버전 미리보기',
+        imagePath: withAssetVersion('./images/profile-background/hambucksday-preview-mobile.jpg'),
+        displayOrder: 2,
+      },
+    ],
+    releaseDate: '2027-01-01',
+    isPurchasable: true,
+  },
+  {
     id: 'emo-cristmas-01',
     name: '크리스마스가 왔오이 이모티콘팩',
     category: 'emoticon',
@@ -2880,6 +2925,7 @@ if (winterBoxPreview || winterBoxLive) {
 }
 
 const FEATURED_STORE_ITEM_PRIORITY = [
+  hambucksdayId,
   WINTER_BOX_ID,
   SLOW_BREW_BGM_ITEM_ID,
   STAY_A_LITTLE_BGM_ITEM_ID,

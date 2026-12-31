@@ -18,9 +18,9 @@ const local = await loadStore('http://127.0.0.1:8080');
 const box = local.getStoreItemById(boxId);
 const { createWinterDraw } = await import('../assets/js/modules/winter-box.js');
 
-test('겨울 박스를 첫 상품으로 등록하고 로컬과 운영의 구매 방식을 구분한다', () => {
+test('겨울 박스의 출시 순서와 로컬·운영 구매 방식을 검증한다', () => {
   const released = live.getStoreItemById(boxId);
-  assert.equal(live.getFeaturedStoreItems()[0], released);
+  assert.equal(live.getFeaturedStoreItems().find((item) => item.releaseDate <= released.releaseDate), released);
   assert.equal(released.category, 'skin');
   assert.equal(released.badge, '스킨');
   assert.equal(released.state, '판매 중');
@@ -34,7 +34,7 @@ test('겨울 박스를 첫 상품으로 등록하고 로컬과 운영의 구매 
   for (const store of [local, localhost]) {
     const item = store.STORE_ITEMS.find(({ id }) => id === boxId);
     assert.ok(item);
-    assert.equal(store.getFeaturedStoreItems()[0].id, boxId);
+    assert.equal(store.getFeaturedStoreItems().find((featured) => featured.releaseDate <= item.releaseDate), item);
     assert.equal(item.name, '겨울 에디션 랜덤 박스');
     assert.equal(item.category, 'skin');
     assert.equal(item.badge, '스킨');

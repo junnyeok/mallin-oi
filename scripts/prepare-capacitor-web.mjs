@@ -55,6 +55,11 @@ const nativeCharacterImageFiles = [
   'images/characters/eggplant.png',
 ];
 const nativeProfileBackgroundImageFiles = [
+  'images/profile-background/hambucksday-pc.webp',
+  'images/profile-background/hambucksday-mobile.webp',
+  'images/profile-background/hambucksday-preview-pc.jpg',
+  'images/profile-background/hambucksday-preview-mobile.jpg',
+  'images/store-thumbs/BG-09.webp',
   'images/profile-background/mallodot-gym.png',
   'images/profile-background/mallodot-gym-mobile.png',
   'images/profile-background/mafia.png',
