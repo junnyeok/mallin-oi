@@ -44,6 +44,7 @@
     <link rel="stylesheet" href="./assets/css/components/update-banner.css" />
     <link rel="stylesheet" href="./assets/css/main/main.css" />
     <link rel="stylesheet" href="./assets/css/main/suggestion-qna-main.css" />
+    <link rel="stylesheet" href="./assets/css/components/list-pagination.css" />
     <link rel="stylesheet" href="./assets/css/components/community-safety.css" />
   </head>
 
@@ -118,27 +119,12 @@
 
               <div class="suggestion-list" id="suggestionList"></div>
 
-              <div class="suggestion-pager" id="suggestionPager" hidden>
-                <button
-                  type="button"
-                  class="suggestion-btn"
-                  id="suggestionPrevBtn"
-                >
-                  이전
-                </button>
-
-                <div class="suggestion-pager__info" id="suggestionPageInfo">
-                  1 / 1
-                </div>
-
-                <button
-                  type="button"
-                  class="suggestion-btn"
-                  id="suggestionNextBtn"
-                >
-                  다음
-                </button>
-              </div>
+              <nav
+                class="list-pagination"
+                id="suggestionPager"
+                aria-label="건의사항 페이지 이동"
+                hidden
+              ></nav>
             </div>
           </div>
         </section>

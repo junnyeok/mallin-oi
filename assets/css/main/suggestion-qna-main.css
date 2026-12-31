@@ -400,22 +400,6 @@
   color: #188038;
 }
 
-.suggestion-pager {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-8);
-  margin-top: var(--space-12);
-  flex-wrap: wrap;
-}
-
-.suggestion-pager__info {
-  min-width: 56px;
-  text-align: center;
-  font-size: 13px;
-  color: var(--color-text);
-}
-
 /* hidden 속성 강제 적용 */
 .suggestion-edit-form[hidden],
 .suggestion-reply-edit-form[hidden],

@@ -1,5 +1,6 @@
 import { supabase } from './supabase-client.js';
 import { getCurrentUser, loginHref } from './auth-store.js';
+import { renderListPagination } from './list-pagination.js';
 import { formatPickleChange, formatPickleNumber, getSeoulDateKey, loadPickleWallet } from './pickle-wallet.js';
 
 const MODULE_VERSION = encodeURIComponent(
@@ -11,7 +12,6 @@ const { renderTextWithEmoticons } = await import(
 );
 
 const PAGE_SIZE = 5;
-const PAGE_GROUP_SIZE = 5;
 
 function $(id) {
   return document.getElementById(id);
@@ -378,18 +378,19 @@ function paginateItems(items, page, pageSize = PAGE_SIZE) {
   };
 }
 
-function getOrCreatePager(listEl, type) {
+function getOrCreatePager(listEl) {
   if (!listEl) return null;
 
   let pagerEl = listEl.nextElementSibling;
 
-  if (pagerEl && pagerEl.classList.contains('history-pager')) {
+  if (pagerEl && pagerEl.classList.contains('list-pagination')) {
     return pagerEl;
   }
 
   pagerEl = document.createElement('nav');
-  pagerEl.className = 'history-pager';
-  pagerEl.setAttribute('aria-label', `${type} 페이지 이동`);
+  pagerEl.className = 'list-pagination';
+  const title = listEl.parentElement.querySelector('.history-section__title')?.textContent;
+  pagerEl.setAttribute('aria-label', title ? `${title} 페이지 이동` : '페이지 이동');
   listEl.insertAdjacentElement('afterend', pagerEl);
   return pagerEl;
 }
@@ -405,100 +406,8 @@ function renderEmpty(listEl, pagerEl, emptyText) {
   }
 }
 
-function getPageGroup(currentPage) {
-  const groupIndex = Math.floor((currentPage - 1) / PAGE_GROUP_SIZE);
-  const startPage = groupIndex * PAGE_GROUP_SIZE + 1;
-  const endPage = startPage + PAGE_GROUP_SIZE - 1;
-
-  return { startPage, endPage };
-}
-
-function getPagerNumbers(totalPages, currentPage) {
-  const { startPage, endPage } = getPageGroup(currentPage);
-  const visibleEndPage = Math.min(endPage, totalPages);
-
-  return Array.from(
-    { length: visibleEndPage - startPage + 1 },
-    (_, i) => startPage + i,
-  );
-}
-
-function renderPager(pagerEl, currentPage, totalPages, onPageChange) {
-  if (!pagerEl) return;
-
-  if (totalPages <= 1) {
-    pagerEl.innerHTML = '';
-    pagerEl.hidden = true;
-    return;
-  }
-
-  const { startPage, endPage } = getPageGroup(currentPage);
-  const visibleEndPage = Math.min(endPage, totalPages);
-  const pageNumbers = getPagerNumbers(totalPages, currentPage);
-
-  pagerEl.hidden = false;
-  pagerEl.innerHTML = `
-    <button
-      type="button"
-      class="history-pager__btn"
-      data-history-page-action="prev"
-      ${startPage <= 1 ? 'disabled' : ''}
-    >
-      이전
-    </button>
-
-    <div class="history-pager__pages">
-      ${pageNumbers
-        .map(
-          (pageNo) => `
-            <button
-              type="button"
-              class="history-pager__btn history-pager__btn--page ${
-                pageNo === currentPage ? 'is-active' : ''
-              }"
-              data-history-page-no="${pageNo}"
-              aria-current="${pageNo === currentPage ? 'page' : 'false'}"
-            >
-              ${pageNo}
-            </button>
-          `,
-        )
-        .join('')}
-    </div>
-
-    <button
-      type="button"
-      class="history-pager__btn"
-      data-history-page-action="next"
-      ${visibleEndPage >= totalPages ? 'disabled' : ''}
-    >
-      다음
-    </button>
-  `;
-
-  pagerEl
-    .querySelector('[data-history-page-action="prev"]')
-    ?.addEventListener('click', () => {
-      onPageChange(Math.max(1, startPage - 1));
-    });
-
-  pagerEl
-    .querySelector('[data-history-page-action="next"]')
-    ?.addEventListener('click', () => {
-      onPageChange(Math.min(totalPages, endPage + 1));
-    });
-
-  pagerEl.querySelectorAll('[data-history-page-no]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const pageNo = Number(btn.dataset.historyPageNo || 1);
-      onPageChange(pageNo);
-    });
-  });
-}
-
 function renderSection({
   listEl,
-  countEl,
   items,
   renderItem,
   emptyText,
@@ -508,11 +417,7 @@ function renderSection({
 }) {
   if (!listEl) return;
 
-  const pagerEl = getOrCreatePager(listEl, type);
-
-  if (countEl) {
-    countEl.textContent = `${items.length}건`;
-  }
+  const pagerEl = getOrCreatePager(listEl);
 
   if (!items.length) {
     renderEmpty(listEl, pagerEl, emptyText);
@@ -528,9 +433,13 @@ function renderSection({
   pageState[type] = currentPage;
   listEl.innerHTML = pagedItems.map(renderItem).join('');
 
-  renderPager(pagerEl, currentPage, totalPages, (nextPage) => {
-    pageState[type] = nextPage;
-    onPageChange();
+  renderListPagination(pagerEl, {
+    page: currentPage,
+    totalPages,
+    onPageChange(nextPage) {
+      pageState[type] = nextPage;
+      onPageChange();
+    },
   });
 }
 
@@ -583,10 +492,6 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
   const pickleListEl = $('historyPickleList');
   const postListEl = $('historyPostList');
   const commentListEl = $('historyCommentList');
-
-  const pickleCountEl = $('historyPickleCount');
-  const postCountEl = $('historyPostCount');
-  const commentCountEl = $('historyCommentCount');
 
   let activeTab = getQueryTab();
   let allPickles = [];
@@ -682,7 +587,6 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
 
     renderSection({
       listEl: pickleListEl,
-      countEl: pickleCountEl,
       items: filteredPickles,
       renderItem: renderPickleRow,
       emptyText: '해당 조건의 피클 내역이 없어.',
@@ -693,7 +597,6 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
 
     renderSection({
       listEl: postListEl,
-      countEl: postCountEl,
       items: filteredPosts,
       renderItem: (post) => renderPostRow(post, selectedKeys),
       emptyText: '해당 조건의 글이 없어.',
@@ -704,7 +607,6 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
 
     renderSection({
       listEl: commentListEl,
-      countEl: commentCountEl,
       items: filteredComments,
       renderItem: (comment) =>
         renderCommentRow(comment, commentPostMap, selectedKeys),
@@ -818,19 +720,19 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
 
     renderEmpty(
       pickleListEl,
-      getOrCreatePager(pickleListEl, 'pickle'),
+      getOrCreatePager(pickleListEl),
       '피클 내역을 불러오지 못했어.',
     );
 
     renderEmpty(
       postListEl,
-      getOrCreatePager(postListEl, 'post'),
+      getOrCreatePager(postListEl),
       '글 내역을 불러오지 못했어.',
     );
 
     renderEmpty(
       commentListEl,
-      getOrCreatePager(commentListEl, 'comment'),
+      getOrCreatePager(commentListEl),
       '댓글/답글 내역을 불러오지 못했어.',
     );
 

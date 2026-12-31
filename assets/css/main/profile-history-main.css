@@ -300,10 +300,6 @@
 .history-section.is-hidden { display: none; }
 
 .history-section__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
   margin-bottom: 12px;
 }
 
@@ -312,20 +308,6 @@
   font-size: 18px;
   font-weight: 800;
   letter-spacing: -0.025em;
-}
-
-.history-section__count {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  min-height: 28px;
-  padding: 0 10px;
-  border: 1px solid #d8e5bd;
-  border-radius: var(--radius-pill);
-  background: var(--history-soft);
-  color: var(--history-ink);
-  font-size: 12px;
-  font-weight: 700;
 }
 
 .history-reward-guide {
@@ -468,31 +450,6 @@
   color: var(--color-text-sub);
   font-size: 13px;
 }
-
-.history-pager {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin-top: 12px;
-}
-.history-pager__pages { display: flex; align-items: center; justify-content: center; gap: 5px; flex-wrap: wrap; }
-.history-pager__btn {
-  min-width: 36px;
-  height: 36px;
-  padding: 0 9px;
-  border: 1px solid var(--color-border);
-  border-radius: 9px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.history-pager__btn:hover:not(:disabled) { border-color: var(--color-primary); background: var(--history-soft); }
-.history-pager__btn:disabled { opacity: .4; cursor: not-allowed; }
-.history-pager__btn--page.is-active { background: var(--color-primary-sub); border-color: var(--color-primary); color: var(--history-ink); }
 
 @media (max-width: 700px) {
   .history-card { gap: 16px; }

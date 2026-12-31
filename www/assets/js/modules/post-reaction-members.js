@@ -1,11 +1,13 @@
 import { publicProfileHref } from './auth-store.js';
 import { cleanupCharacterEffects, prepareCharacterEffects } from './character-effects.js';
 import { getAvatarSrc, renderScene } from './community-members.js';
+import { PAGES_PER_GROUP, renderListPagination } from './list-pagination.js';
 import { getReactionPostSecret, rememberReactionPostSecret } from './post-reaction-access.js';
 import { loadPostById } from './posts-repo.js';
 import { supabase } from './supabase-client.js';
 
 const PAGE_SIZE = 24;
+const RPC_ROW_LIMIT = 100;
 const REACTION_LABELS = new Map([['like', '좋아요'], ['dislike', '참신해요']]);
 const DEFAULT_AVATAR = './images/logo-home.png';
 let activeView;
@@ -60,10 +62,11 @@ export async function initPostReactionMembers() {
   const title = document.getElementById('postReactionMembersTitle');
   const status = document.getElementById('postReactionMembersStatus');
   const back = document.getElementById('postReactionMembersBack');
-  const more = document.getElementById('postReactionMembersMore');
+  const pager = document.getElementById('postReactionMembersPager');
+  const retry = document.getElementById('postReactionMembersRetry');
   const unlock = document.getElementById('postReactionMembersUnlock');
   const password = document.getElementById('postReactionMembersPassword');
-  if (!list || !title || !status || !back || !more || !unlock || !password) return;
+  if (!list || !title || !status || !back || !pager || !retry || !unlock || !password) return;
 
   const query = new URL(window.location.href).searchParams;
   const id = query.get('id') || '';
@@ -81,7 +84,8 @@ export async function initPostReactionMembers() {
     if (value === type) filter.setAttribute('aria-current', 'page');
     else filter.removeAttribute('aria-current');
   }
-  more.hidden = true;
+  pager.hidden = true;
+  retry.hidden = true;
   unlock.hidden = true;
   if (!validId) {
     status.textContent = '게시물을 찾을 수 없어.';
@@ -90,38 +94,79 @@ export async function initPostReactionMembers() {
 
   const events = new AbortController();
   const { signal } = events;
-  const seen = new Set();
-  let offset = 0;
+  let page = 1;
+  let totalPages = 1;
+  let retryPage = 1;
   let generation = 0;
   let loading = false;
   const isCurrent = (request) => !signal.aborted && list.isConnected && request === generation;
-  const clearMembers = () => {
+
+  function renderPager(disabled = false) {
+    renderListPagination(pager, {
+      page,
+      totalPages,
+      disabled,
+      onPageChange: (nextPage) => void load(nextPage),
+    });
+  }
+
+  function resetMembers() {
     cleanupCharacterEffects(list);
     list.replaceChildren();
-    seen.clear();
-    offset = 0;
-  };
+    page = 1;
+    totalPages = 1;
+    retryPage = 1;
+    renderPager();
+  }
 
-  async function load(secret = getReactionPostSecret(id), submitted = false) {
+  function requestRows(secret, offset, limit) {
+    return supabase.rpc('get_post_reaction_members', {
+      p_post_id: Number(id),
+      p_secret_password: secret || null,
+      p_reaction_type: type === 'all' ? null : type,
+      p_offset: offset,
+      p_limit: limit,
+    }).abortSignal(signal);
+  }
+
+  async function fetchPage(targetPage, secret, request) {
+    const offset = (targetPage - 1) * PAGE_SIZE;
+    const groupEnd = Math.ceil(targetPage / PAGES_PER_GROUP) * PAGES_PER_GROUP;
+    const nextGroupOffset = groupEnd * PAGE_SIZE;
+    const limit = Math.min(RPC_ROW_LIMIT, nextGroupOffset - offset + 1);
+    const result = await requestRows(secret, offset, limit);
+    if (!isCurrent(request) || result.error) return result;
+    if (!Array.isArray(result.data)) throw new Error('Invalid reaction member list');
+    if (!result.data.length && targetPage > 1) return fetchPage(1, secret, request);
+
+    let availablePages = Math.max(1, Math.ceil((offset + result.data.length) / PAGE_SIZE));
+    if (result.data.length === limit && offset + limit <= nextGroupOffset) {
+      // The RPC limit can end inside the last page of the current group.
+      const nextGroup = await requestRows(secret, nextGroupOffset, 1);
+      if (!isCurrent(request) || nextGroup.error) return nextGroup;
+      if (!Array.isArray(nextGroup.data)) throw new Error('Invalid reaction member list');
+      if (nextGroup.data.length) availablePages = groupEnd + 1;
+    }
+    return { rows: result.data.slice(0, PAGE_SIZE), page: targetPage, totalPages: availablePages };
+  }
+
+  async function load(targetPage = 1, secret = getReactionPostSecret(id), submitted = false) {
     if (loading || signal.aborted) return;
     loading = true;
     const request = ++generation;
-    const focusNextCard = offset > 0 && document.activeElement === more;
-    more.disabled = true;
+    const focusedControl = document.activeElement;
+    const restoreFocus = pager.contains(focusedControl) || focusedControl === retry;
+    retryPage = targetPage;
+    retry.disabled = true;
+    renderPager(true);
     list.setAttribute('aria-busy', 'true');
     status.textContent = '반응한 회원을 불러오는 중이야.';
     try {
-      const { data, error } = await supabase.rpc('get_post_reaction_members', {
-        p_post_id: Number(id),
-        p_secret_password: secret || null,
-        p_reaction_type: type === 'all' ? null : type,
-        p_offset: offset,
-        p_limit: PAGE_SIZE + 1,
-      }).abortSignal(signal);
+      const result = await fetchPage(targetPage, secret, request);
       if (!isCurrent(request)) return;
-      if (error?.code === '42501') {
-        clearMembers();
-        more.hidden = true;
+      if (result.error?.code === '42501') {
+        resetMembers();
+        retry.hidden = true;
         const post = await loadPostById(id, null, { includeCommentCount: false });
         if (!isCurrent(request)) return;
         const canUnlock = Boolean(post?.isPrivate && !post.isUnlocked);
@@ -132,47 +177,53 @@ export async function initPostReactionMembers() {
         if (submitted && canUnlock) password.focus();
         return;
       }
-      if (error) throw error;
-      if (!Array.isArray(data)) throw new Error('Invalid reaction member list');
+      if (result.error) throw result.error;
       if (submitted) rememberReactionPostSecret(id, secret);
       password.value = '';
       unlock.hidden = true;
-      const page = data.slice(0, PAGE_SIZE);
+      retry.hidden = true;
+      page = result.page;
+      totalPages = result.totalPages;
+
+      const seen = new Set();
       const cards = [];
-      for (const row of page) {
+      for (const row of result.rows) {
         if (!row?.id || seen.has(row.id) || !REACTION_LABELS.has(row.reaction_type)) continue;
         seen.add(row.id);
         cards.push(memberCard(row));
       }
-      list.append(...cards);
+      cleanupCharacterEffects(list);
+      list.replaceChildren(...cards);
       cards.forEach(prepareCharacterEffects);
-      offset += page.length;
-      more.hidden = data.length <= PAGE_SIZE;
-      more.textContent = '더 보기';
-      status.textContent = seen.size
-        ? `${seen.size.toLocaleString('ko-KR')}명의 회원을 표시했어.`
+      status.textContent = cards.length
+        ? `${cards.length.toLocaleString('ko-KR')}명의 회원을 표시했어.`
         : (type === 'all' ? '아직 반응한 회원이 없어.' : `아직 ‘${REACTION_LABELS.get(type)}’를 누른 회원이 없어.`);
-      if (focusNextCard) cards[0]?.querySelector('a')?.focus();
     } catch {
       if (!isCurrent(request)) return;
       status.textContent = '회원 목록을 불러오지 못했어. 잠시 후 다시 시도해줘.';
-      more.hidden = !unlock.hidden;
-      more.textContent = '다시 시도';
+      retry.hidden = !unlock.hidden;
     } finally {
       if (isCurrent(request)) {
         loading = false;
-        more.disabled = false;
+        retry.disabled = false;
+        renderPager();
         list.setAttribute('aria-busy', 'false');
+        if (restoreFocus && (document.activeElement === document.body || document.activeElement === focusedControl)) {
+          const nextFocus = retry.hidden
+            ? pager.querySelector('[aria-current="page"]') || list.querySelector('a')
+            : retry;
+          nextFocus?.focus({ preventScroll: true });
+        }
       }
     }
   }
 
-  more.addEventListener('click', () => void load(), { signal });
+  retry.addEventListener('click', () => void load(retryPage), { signal });
   unlock.addEventListener('submit', (event) => {
     event.preventDefault();
     const secret = password.value.trim();
     if (!secret || loading) return;
-    void load(secret, true);
+    void load(1, secret, true);
   }, { signal });
 
   let viewerId;
@@ -181,8 +232,8 @@ export async function initPostReactionMembers() {
     if (viewerId !== undefined && viewerId !== nextId && !signal.aborted) {
       generation += 1;
       loading = false;
-      clearMembers();
-      more.hidden = true;
+      resetMembers();
+      retry.hidden = true;
       unlock.hidden = true;
       password.value = '';
       rememberReactionPostSecret(id, '');

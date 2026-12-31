@@ -1,3 +1,4 @@
+import { renderListPagination } from './list-pagination.js';
 import { syncLeafFrameSize } from './profile-leaf-frame.js';
 import { loadProfileLevel } from './profile-level.js';
 import {
@@ -1549,75 +1550,59 @@ function getInventoryVisibleLimitByViewport(listEl) {
     limit = listEl?.classList?.contains('profile-character-grid--bgm') ? 8 : 6;
   }
 
-  // Fill the last visible row before placing remaining items behind More.
+  // Fill the last visible row before starting another page.
   return columnCount > 0
     ? Math.ceil(limit / columnCount) * columnCount
     : limit;
 }
 
-function removeInventoryMoreButton(wrapEl) {
-  wrapEl
-    ?.querySelectorAll(':scope > .inventory-more-area')
-    .forEach((node) => node.remove());
-}
-
-function applyInventoryLimit({ wrapEl, listEl } = {}) {
+function applyInventoryLimit({ wrapEl, listEl, revealIndex = -1 } = {}) {
   if (!wrapEl || !listEl) return;
 
   bindInventoryLimitResize();
 
-  const cards = Array.from(listEl.children).filter((node) =>
-    node.classList.contains('profile-character-card'),
+  const cards = Array.from(listEl.children).filter((card) =>
+    card.classList.contains('profile-character-card'),
   );
-
-  removeInventoryMoreButton(wrapEl);
-
-  cards.forEach((card) => {
-    card.classList.remove('inventory-item-hidden');
-  });
-
-  if (!cards.length) return;
-
-  const visibleLimit = getInventoryVisibleLimitByViewport(listEl);
-  const needsMoreButton = cards.length > visibleLimit;
-  const isExpanded = wrapEl.dataset.inventoryExpanded === 'true';
-
-  if (!needsMoreButton) {
-    wrapEl.dataset.inventoryExpanded = 'false';
-    return;
-  }
+  const perPage = getInventoryVisibleLimitByViewport(listEl);
+  const totalPages = Math.ceil(cards.length / perPage);
+  const requestedPage = revealIndex >= 0
+    ? Math.floor(revealIndex / perPage) + 1
+    : Number(listEl.dataset.inventoryPage) || 1;
+  const page = Math.max(1, Math.min(requestedPage, totalPages));
+  const start = (page - 1) * perPage;
+  listEl.dataset.inventoryPage = String(page);
 
   cards.forEach((card, index) => {
-    card.classList.toggle(
-      'inventory-item-hidden',
-      !isExpanded && index >= visibleLimit,
-    );
+    card.classList.toggle('inventory-item-hidden', index < start || index >= start + perPage);
   });
 
-  const hiddenCount = Math.max(cards.length - visibleLimit, 0);
-  const moreArea = document.createElement('div');
-  moreArea.className = 'inventory-more-area';
+  let pager = wrapEl.querySelector(':scope > .inventory-pagination');
+  if (!pager && totalPages <= 1) return;
+  if (!pager) {
+    pager = document.createElement('nav');
+    pager.className = 'list-pagination inventory-pagination';
+    pager.setAttribute('aria-controls', listEl.id);
+    listEl.insertAdjacentElement('afterend', pager);
+  }
 
-  const moreButton = document.createElement('button');
-  moreButton.type = 'button';
-  moreButton.className = 'inventory-more-btn';
-  moreButton.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
-  moreButton.textContent = isExpanded ? '접기' : `더보기 ${hiddenCount}개`;
-
-  moreButton.addEventListener('click', () => {
-    const nextExpanded = wrapEl.dataset.inventoryExpanded !== 'true';
-    wrapEl.dataset.inventoryExpanded = nextExpanded ? 'true' : 'false';
-    applyInventoryLimit({ wrapEl, listEl });
+  const title = wrapEl.querySelector('h3')?.textContent.trim();
+  pager.setAttribute('aria-label', title ? `${title} 페이지 이동` : '인벤토리 페이지 이동');
+  renderListPagination(pager, {
+    page,
+    totalPages,
+    onPageChange(nextPage) {
+      listEl.dataset.inventoryPage = String(nextPage);
+      applyInventoryLimit({ wrapEl, listEl });
+    },
   });
-
-  moreArea.appendChild(moreButton);
-  wrapEl.appendChild(moreArea);
 }
 
-function applyInventoryLimitByIds(wrapId, listId) {
+function applyInventoryLimitByIds(wrapId, listId, revealIndex) {
   applyInventoryLimit({
     wrapEl: $(wrapId),
     listEl: $(listId),
+    revealIndex,
   });
 }
 
@@ -2516,7 +2501,7 @@ function renderBgmSection({
     );
   }
 
-  function renderList() {
+  function renderList(movedTrackId = '') {
     const selectedTrackIds = pendingSelectedTrackIds ?? getNormalizedSelectedTrackIds();
 
 
@@ -2531,9 +2516,15 @@ function renderBgmSection({
     const orderItems = sortedBgmRows.filter(track => track.is_owned).map(track => ({id: track.id, label: track.title}));
     listEl.querySelectorAll('.profile-bgm-card').forEach((card, index) => {
       const track = sortedBgmRows[index];
-      if (track.is_owned) appendItemOrderButton(card, {userId: bgmPreferenceUserId, type: 'bgm', items: orderItems, itemId: track.id, onSaved: renderList});
+      if (track.is_owned) appendItemOrderButton(card, {
+        userId: bgmPreferenceUserId, type: 'bgm', items: orderItems, itemId: track.id,
+        onSaved: () => renderList(track.id),
+      });
     });
-    applyInventoryLimitByIds('profileBgmWrap', 'profileBgmList');
+    applyInventoryLimitByIds(
+      'profileBgmWrap', 'profileBgmList',
+      sortedBgmRows.findIndex((track) => track.id === movedTrackId),
+    );
 
     Array.from(listEl.querySelectorAll('[data-bgm-track-id]')).forEach(
       (button) => {
@@ -2749,7 +2740,7 @@ async function renderEmoticonInventorySection({
     return;
   }
 
-  function renderList() {
+  function renderList(movedPackId = '') {
     const order = getItemOrder(userId, 'emoticon');
     const sortedPacks = sortByItemOrder(packs, order, (pack) => pack.itemId);
     const orderItems = sortedPacks.map((pack) => ({ id: pack.itemId, label: pack.label }));
@@ -2759,7 +2750,7 @@ async function renderEmoticonInventorySection({
       const pack = sortedPacks[index];
       const { itemId } = pack;
       appendItemOrderButton(card, {
-        userId, type: 'emoticon', items: orderItems, itemId, onSaved: renderList,
+        userId, type: 'emoticon', items: orderItems, itemId, onSaved: () => renderList(itemId),
       });
       const button = card.querySelector('[data-emoticon-pack-item-id]');
       button.addEventListener('click', async () => {
@@ -2785,7 +2776,10 @@ async function renderEmoticonInventorySection({
         });
       });
     });
-    applyInventoryLimitByIds('profileEmoticonWrap', 'profileEmoticonList');
+    applyInventoryLimitByIds(
+      'profileEmoticonWrap', 'profileEmoticonList',
+      sortedPacks.findIndex((pack) => pack.itemId === movedPackId),
+    );
   }
 
   renderList();
@@ -3179,6 +3173,11 @@ function renderCharacterSection({
       'profileCharacterList',
     );
 
+    if (skinListEl.dataset.characterCode !== selectedCharacterCode) {
+      skinListEl.dataset.characterCode = selectedCharacterCode;
+      delete skinListEl.dataset.inventoryPage;
+    }
+
     const filteredSkins = safeSkinRows.filter((item) => {
       const isSameCharacter =
         normalizeCharacterCode(item?.character_code) === selectedCharacterCode;
@@ -3226,6 +3225,8 @@ function renderCharacterSection({
 
   ownedOnlyToggleEl?.addEventListener('change', () => {
     ownedOnly = !!ownedOnlyToggleEl.checked;
+    delete characterListEl.dataset.inventoryPage;
+    delete skinListEl.dataset.inventoryPage;
     renderOwnCharacterInventory();
   });
   renderOwnCharacterInventory();
@@ -3457,7 +3458,7 @@ async function revealInventoryAfterImages(main, profileRow, isCurrentPage) {
   const status = main.querySelector('#inventoryLoadStatus');
   if (!card) return;
 
-  // Cards under “More” can keep loading separately from the initial inventory.
+  // Cards on later pages can keep loading separately from the initial inventory.
   const artwork = [...card.querySelectorAll('img[src]:not([src=""])')]
     .filter((image) => !image.closest('[hidden], .inventory-item-hidden'))
     .map((image) => {

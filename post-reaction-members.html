@@ -24,6 +24,7 @@
     <link rel="stylesheet" href="./assets/css/components/character-effects.css" />
     <link rel="stylesheet" href="./assets/css/main/community-members-main.css?v=20261222-03" />
     <link rel="stylesheet" href="./assets/css/main/post-reaction-members-main.css" />
+    <link rel="stylesheet" href="./assets/css/components/list-pagination.css" />
   </head>
 
   <body class="theme-home" data-page="post-reaction-members">
@@ -49,8 +50,9 @@
           </form>
           <p class="people-status" id="postReactionMembersStatus" role="status">반응한 이용자를 불러오는 중이야.</p>
           <div class="people-grid" data-display="character" id="postReactionMembersList" role="list" aria-label="반응한 이용자"></div>
+          <nav class="list-pagination" id="postReactionMembersPager" aria-label="반응한 이용자 목록 페이지 이동" hidden></nav>
           <div class="reaction-members__more">
-            <button class="people-refresh" id="postReactionMembersMore" type="button" hidden>더보기</button>
+            <button class="people-refresh" id="postReactionMembersRetry" type="button" hidden>다시 시도</button>
           </div>
         </div>
       </main>

@@ -17,6 +17,7 @@ import {
   deleteBoardReply,
   groupRepliesByThread,
 } from './inquiry-board-repo.js';
+import { renderListPagination } from './list-pagination.js';
 
 function $(id) {
   return document.getElementById(id);
@@ -67,9 +68,6 @@ export async function initInquiryBoard(config) {
   const textarea = $('suggestionBody');
   const listEl = $('suggestionList');
   const pagerEl = $('suggestionPager');
-  const prevBtn = $('suggestionPrevBtn');
-  const nextBtn = $('suggestionNextBtn');
-  const pageInfoEl = $('suggestionPageInfo');
   const userBox = $('suggestionUserBox');
   const hintEl = $('suggestionLoginHint');
   const msgEl = $('suggestionFormMsg');
@@ -80,17 +78,7 @@ export async function initInquiryBoard(config) {
     ? document.getElementById(config.exampleRootId)
     : null;
 
-  if (
-    !form ||
-    !textarea ||
-    !listEl ||
-    !pagerEl ||
-    !prevBtn ||
-    !nextBtn ||
-    !pageInfoEl
-  ) {
-    return;
-  }
+  if (!form || !textarea || !listEl || !pagerEl) return;
 
   const PER_PAGE = 3;
   const targetThread = new URLSearchParams(window.location.search).get('thread');
@@ -279,31 +267,24 @@ export async function initInquiryBoard(config) {
     `;
   }
 
-  function renderPager(totalPages) {
-    pagerEl.hidden = totalPages <= 1;
-    prevBtn.disabled = state.page <= 1;
-    nextBtn.disabled = state.page >= totalPages;
-    pageInfoEl.textContent = `${state.page} / ${totalPages}`;
-  }
-
   function render() {
-    const total = state.threads.length;
-    const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
-
-    if (!total) {
-      listEl.innerHTML = `<div class="suggestion-empty">${escapeHtml(config.emptyText)}</div>`;
-      pagerEl.hidden = true;
-      return;
-    }
-
-    if (state.page > totalPages) state.page = totalPages;
-    if (state.page < 1) state.page = 1;
+    const totalPages = Math.max(1, Math.ceil(state.threads.length / PER_PAGE));
+    state.page = Math.min(Math.max(1, state.page), totalPages);
 
     const start = (state.page - 1) * PER_PAGE;
     const pageItems = state.threads.slice(start, start + PER_PAGE);
 
-    listEl.innerHTML = pageItems.map(renderThread).join('');
-    renderPager(totalPages);
+    listEl.innerHTML = pageItems.length
+      ? pageItems.map(renderThread).join('')
+      : `<div class="suggestion-empty">${escapeHtml(config.emptyText)}</div>`;
+    renderListPagination(pagerEl, {
+      page: state.page,
+      totalPages,
+      onPageChange(page) {
+        state.page = page;
+        render();
+      },
+    });
     for (const item of pageItems) {
       if (item.is_secret) continue;
       const onBlock = () => refreshAll().catch((error) => {
@@ -513,19 +494,6 @@ export async function initInquiryBoard(config) {
         alert('답변 삭제에 실패했어.');
       }
     }
-  });
-
-  prevBtn.addEventListener('click', () => {
-    if (state.page <= 1) return;
-    state.page -= 1;
-    render();
-  });
-
-  nextBtn.addEventListener('click', () => {
-    const totalPages = Math.max(1, Math.ceil(state.threads.length / PER_PAGE));
-    if (state.page >= totalPages) return;
-    state.page += 1;
-    render();
   });
 
   await refreshAll({ keepPage: false });

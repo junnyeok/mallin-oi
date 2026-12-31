@@ -1,3 +1,4 @@
+import { renderListPagination } from './list-pagination.js';
 import { loadPostSummaries, sortByDateDesc, formatMMDD } from './posts-repo.js';
 import { updatePostListCommentCounts } from './post-list-counts.js';
 import { renderPostListStats } from './post-stats.js';
@@ -171,11 +172,9 @@ export async function initPostDetailList() {
   const rows = track?.querySelector('.post-detail-list__rows');
   const prevRows = track?.querySelector('.post-detail-list__preview--prev');
   const nextRows = track?.querySelector('.post-detail-list__preview--next');
-  const prevBtn = document.getElementById('detailPrevBtn');
-  const nextBtn = document.getElementById('detailNextBtn');
-  const pageInfo = document.getElementById('detailPageInfo');
+  const pager = document.getElementById('detailPostPagination');
 
-  if (!rows || !prevRows || !nextRows || !prevBtn || !nextBtn || !pageInfo) return;
+  if (!rows || !prevRows || !nextRows || !pager) return;
 
   const listeners = new AbortController();
   const { signal } = listeners;
@@ -225,9 +224,15 @@ export async function initPostDetailList() {
       visiblePosts.push(...pagePosts);
     }
 
-    pageInfo.textContent = `${page} / ${totalPages}`;
-    prevBtn.disabled = !canChangePage(-1);
-    nextBtn.disabled = !canChangePage(1);
+    renderListPagination(pager, {
+      page,
+      totalPages,
+      onPageChange(nextPage) {
+        if (signal.aborted) return;
+        resetSwipe?.();
+        changePage(nextPage - page);
+      },
+    });
     void updatePostListCommentCounts(visiblePosts, listEl);
   }
 
@@ -240,15 +245,6 @@ export async function initPostDetailList() {
   const resetSwipe = totalPages > 1
     ? bindListSwipe(listEl, track, { canChangePage, changePage }, signal)
     : null;
-
-  prevBtn.addEventListener('click', () => {
-    resetSwipe?.();
-    changePage(-1);
-  }, { signal });
-  nextBtn.addEventListener('click', () => {
-    resetSwipe?.();
-    changePage(1);
-  }, { signal });
 
   render();
 }

@@ -1,4 +1,7 @@
+import { renderListPagination } from './list-pagination.js';
 import { getSavedArticles as getLegacyArticles, removeArticle as removeLegacyArticle, savedArticlesChanged } from './saved-articles.js';
+
+const PAGE_SIZE = 10;
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -20,24 +23,37 @@ export function initSavedArticlesPage() {
 async function loadSavedArticlesPage(page) {
   const heading = page.querySelector('h1');
   const list = page.querySelector('ul');
+  const pager = page.querySelector('.list-pagination');
   const empty = page.querySelector('#savedArticlesEmpty');
   const status = page.querySelector('#savedArticlesStatus');
   const login = page.querySelector('#savedArticlesLogin');
   const legacy = page.querySelector('#legacySavedArticles');
   const listeners = new AbortController();
   const active = () => !listeners.signal.aborted && page.isConnected;
+  let currentPage = 1;
 
   window.addEventListener('mallin:before-pjax-swap', () => listeners.abort(), {
     once: true,
     signal: listeners.signal,
   });
 
+  function clearList() {
+    list.replaceChildren();
+    list.hidden = true;
+    empty.hidden = true;
+    renderListPagination(pager, { page: currentPage, totalPages: 0 });
+  }
+
   function render(articles, removeArticle, { showSnapshot = false } = {}) {
+    const totalPages = Math.ceil(articles.length / PAGE_SIZE);
+    currentPage = Math.min(currentPage, Math.max(1, totalPages));
+    const start = (currentPage - 1) * PAGE_SIZE;
+
     empty.hidden = articles.length > 0;
     list.hidden = articles.length === 0;
     list.replaceChildren();
 
-    for (const article of articles) {
+    for (const article of articles.slice(start, start + PAGE_SIZE)) {
       const item = element('li', 'saved-articles__item');
       const row = element('div', 'saved-articles__row');
       const link = element(article.url ? 'a' : 'div', 'saved-articles__link');
@@ -73,6 +89,15 @@ async function loadSavedArticlesPage(page) {
       }
       list.append(item);
     }
+
+    renderListPagination(pager, {
+      page: currentPage,
+      totalPages,
+      onPageChange(nextPage) {
+        currentPage = nextPage;
+        render(articles, removeArticle, { showSnapshot });
+      },
+    });
   }
 
   // The old device-only downloads remain available through the explicit offline route.
@@ -102,9 +127,7 @@ async function loadSavedArticlesPage(page) {
       const current = ++generation;
       if (clear) {
         userId = null;
-        list.replaceChildren();
-        list.hidden = true;
-        empty.hidden = true;
+        clearList();
         if (login) login.hidden = true;
         status.textContent = '저장한 게시글을 불러오는 중이야.';
       }
@@ -114,9 +137,7 @@ async function loadSavedArticlesPage(page) {
         if (!isCurrent()) return;
         if (!user) {
           userId = null;
-          list.replaceChildren();
-          list.hidden = true;
-          empty.hidden = true;
+          clearList();
           const anonymous = auth.getAuthStatus() === 'anonymous';
           if (login) login.hidden = !anonymous;
           status.textContent = anonymous
@@ -137,7 +158,10 @@ async function loadSavedArticlesPage(page) {
       }
     }
 
-    window.addEventListener('auth-changed', () => void refresh({ clear: true }), { signal: listeners.signal });
+    window.addEventListener('auth-changed', () => {
+      currentPage = 1;
+      void refresh({ clear: true });
+    }, { signal: listeners.signal });
     window.addEventListener('online', () => void refresh({ clear: true }), { signal: listeners.signal });
     document.addEventListener(bookmarks.postBookmarksChanged, (event) => {
       if (event.detail?.userId === userId) void refresh();

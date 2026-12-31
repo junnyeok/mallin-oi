@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
+import { renderListPagination } from '../assets/js/modules/list-pagination.js';
 const source=fs.readFileSync('assets/js/modules/community-members.js','utf8').replace(/^import .*;\n/gm,'').replace(/^export (?=(?:async )?function )/gm,'');
 class Element {
   constructor(){this.style={values:{},setProperty(key,value){this.values[key]=value;}};this.dataset={};this.children=[];this.attrs={};this.hidden=false;this.textContent='';this.classList={add(){}};}
@@ -15,9 +16,10 @@ async function run({view='today',data,error,signOut=false,display='photo'}){
  const root=new Element();root.isConnected=true;
  const state={root,view,display,search:'',page:1,request:0};
  for(const key of ['refresh','submit','status','grid','message','pagination','totalLabel','total','guestNote','form'])state[key]=new Element();
+ state.pagination.ownerDocument={createElement(tag){return Object.assign(new Element(), {tagName:tag.toUpperCase()});}};
  state.total.textContent='99';state.guestNote.hidden=false;
  let authHandler;
- const context={getProfileBackgroundByItemId:id=>id?{pcImagePath:'/background.png',mobileImagePath:'/background-mobile.png'}:null,getProfileFrameByItemId:id=>id?{pcImagePath:'/frame.png',mobileImagePath:'/frame-mobile.png'}:null,getCharacterEffectRenderMeta:id=>id?{itemId:id}:null,renderCharacterEffectHtml:effect=>'<effect>'+effect.itemId+'</effect>',cleanupCharacterEffects:()=>{},prepareCharacterEffects:()=>{},supabase:{auth:{onAuthStateChange:fn=>{authHandler=fn;}}},window:{location:{href:'https://mallin-oi.com/community-members.html?view='+view,origin:'https://mallin-oi.com'}},document:{querySelector:()=>root,body:{dataset:{page:'community-members'}},createElement:()=>new Element()},URL,console:{warn(){}},loadSitePeople:async()=>{if(error)throw error;return data;},state};
+ const context={renderListPagination,getProfileBackgroundByItemId:id=>id?{pcImagePath:'/background.png',mobileImagePath:'/background-mobile.png'}:null,getProfileFrameByItemId:id=>id?{pcImagePath:'/frame.png',mobileImagePath:'/frame-mobile.png'}:null,getCharacterEffectRenderMeta:id=>id?{itemId:id}:null,renderCharacterEffectHtml:effect=>'<effect>'+effect.itemId+'</effect>',cleanupCharacterEffects:()=>{},prepareCharacterEffects:()=>{},supabase:{auth:{onAuthStateChange:fn=>{authHandler=fn;}}},window:{location:{href:'https://mallin-oi.com/community-members.html?view='+view,origin:'https://mallin-oi.com'}},document:{querySelector:()=>root,body:{dataset:{page:'community-members'}},createElement:()=>new Element()},URL,console:{warn(){}},loadSitePeople:async()=>{if(error)throw error;return data;},state};
  await vm.runInNewContext(source+';states.set(state.root,state);loadPage(state);',context);
  if(signOut){
    const start=source.indexOf('    supabase.auth.onAuthStateChange(');
@@ -55,4 +57,16 @@ test('decorated cards render equipped character, background, frame and animated 
  assert.equal(scene.children[0].style.values['--people-background'],'url("/background.png")');
  assert.equal(scene.children[1].children[0].src,'https://mallin-oi.com/skin.png');
  assert.match(scene.children[1].effectHtml,/cha-fall-01/);
+});
+
+test('member page links retain their filters and switch groups after five pages', async () => {
+ const state=await run({view:'members',display:'photo',data:{access:'allowed',items:[{user_id:'one'}],total:150}});
+ const [previous, pages, next] = state.pagination.children;
+ assert.equal(previous.disabled, true);
+ assert.deepEqual(pages.children.map((page) => page.textContent), ['1','2','3','4','5']);
+ assert.equal(pages.children[0].attrs['aria-current'], 'page');
+ const url = new URL(next.href, 'https://mallin-oi.com');
+ assert.equal(url.searchParams.get('view'), 'members');
+ assert.equal(url.searchParams.get('cards'), 'photo');
+ assert.equal(url.searchParams.get('page'), '6');
 });

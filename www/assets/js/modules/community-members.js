@@ -1,3 +1,4 @@
+import { renderListPagination } from './list-pagination.js';
 import { loadSitePeople } from './site-people-data.js';
 import { supabase } from './supabase-client.js';
 import { getProfileBackgroundByItemId, getProfileFrameByItemId, getCharacterEffectRenderMeta } from './store-data.js';
@@ -171,26 +172,16 @@ function renderPeople(state, items) {
 }
 
 function renderPagination(state, total) {
-  const count = Math.ceil(total / PAGE_SIZE);
-  state.pagination.replaceChildren();
-  state.pagination.hidden = count <= 1;
-  if (count <= 1) return;
-  const add = (label, page, { disabled = false, current = false, ariaLabel } = {}) => {
-    const control = document.createElement(disabled ? 'span' : 'a');
-    control.textContent = label;
-    if (disabled) control.setAttribute('aria-disabled', 'true');
-    else control.href = pageHref({ view: state.view, display: state.display, search: state.search, page });
-    if (current) control.setAttribute('aria-current', 'page');
-    if (ariaLabel) control.setAttribute('aria-label', ariaLabel);
-    state.pagination.append(control);
-  };
-  add('이전', state.page - 1, { disabled: state.page <= 1 });
-  const start = Math.max(1, Math.min(state.page - 2, count - 4));
-  const end = Math.min(count, start + 4);
-  for (let page = start; page <= end; page += 1) {
-    add(String(page), page, { current: page === state.page, ariaLabel: `${page}페이지` });
-  }
-  add('다음', state.page + 1, { disabled: state.page >= count });
+  renderListPagination(state.pagination, {
+    page: state.page,
+    totalPages: Math.ceil(total / PAGE_SIZE),
+    hrefForPage: (page) => pageHref({
+      view: state.view,
+      display: state.display,
+      search: state.search,
+      page,
+    }),
+  });
 }
 
 function renderSummary(state, data) {

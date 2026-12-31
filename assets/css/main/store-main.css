@@ -1286,66 +1286,6 @@ body[data-page='store'] .store-grid .store-card__body {
   STORE PAGE PAGINATION
 ========================= */
 
-.store-pager {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-12);
-  flex-wrap: wrap;
-  margin-top: var(--space-24);
-}
-
-.store-pager[hidden] {
-  display: none;
-}
-
-.store-pager__pages {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-8);
-  flex-wrap: wrap;
-}
-
-.store-pager__btn {
-  min-width: 44px;
-  height: 44px;
-  padding: 0 14px;
-  border: 2px solid var(--color-border);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-  font-size: var(--text-small);
-  font-weight: 700;
-  cursor: pointer;
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease,
-    opacity 0.15s ease;
-}
-
-.store-pager__btn:hover {
-  opacity: 1;
-  border-color: var(--color-primary);
-  background: rgba(170, 208, 94, 0.12);
-}
-
-.store-pager__btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.store-pager__btn--page {
-  min-width: 44px;
-  padding: 0 12px;
-}
-
-.store-pager__btn--page.is-active {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-}
-
 /* =========================
   STORE PAGE MOBILE COMPACT CARDS
 ========================= */
@@ -1499,20 +1439,5 @@ body[data-page='store'] .store-grid .store-card__body {
   body[data-page='store'] .store-grid .store-card__btn {
     min-height: 30px;
     font-size: 12px;
-  }
-
-  body[data-page='store'] .store-pager {
-    gap: var(--space-8);
-    margin-top: var(--space-16);
-  }
-
-  body[data-page='store'] .store-pager__pages {
-    gap: var(--space-6);
-  }
-
-  body[data-page='store'] .store-pager__btn {
-    min-width: 40px;
-    height: 40px;
-    padding: 0 12px;
   }
 }

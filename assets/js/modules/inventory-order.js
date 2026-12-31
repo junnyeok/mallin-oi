@@ -195,8 +195,8 @@ export function appendItemOrderButton(card, options) {
     const cards = getCards();
     const parent = card.parentElement;
     const hiddenCards = cards.filter(el => el.classList.contains('inventory-item-hidden'));
-    const more = parent.parentElement?.querySelector(':scope > .inventory-more-area');
-    const moreWasHidden = more?.hidden;
+    const pager = parent.parentElement?.querySelector(':scope > .inventory-pagination');
+    const pagerWasHidden = pager?.hidden;
     let scroller = parent;
     while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
     button.setPointerCapture(pointerId);
@@ -247,7 +247,7 @@ export function appendItemOrderButton(card, options) {
       document.body.append(ghost);
       card.classList.add('item-order-dragging');
       hiddenCards.forEach(el => el.classList.remove('inventory-item-hidden'));
-      if (more) more.hidden = true;
+      if (pager) pager.hidden = true;
       button.setAttribute('aria-pressed', 'true');
       moveGhost();
       frame = requestAnimationFrame(tick);
@@ -281,7 +281,7 @@ export function appendItemOrderButton(card, options) {
       card.classList.remove('item-order-dragging');
       if (ghost) {
         hiddenCards.forEach(el => el.classList.add('inventory-item-hidden'));
-        if (more) more.hidden = moreWasHidden;
+        if (pager) pager.hidden = pagerWasHidden;
       }
       button.removeAttribute('aria-pressed');
       button.removeEventListener('pointermove', move);

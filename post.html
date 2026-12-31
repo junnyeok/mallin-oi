@@ -51,6 +51,7 @@
       rel="stylesheet"
       href="./assets/css/components/character-effects.css"
     />
+    <link rel="stylesheet" href="./assets/css/components/list-pagination.css" />
     <link rel="stylesheet" href="./assets/css/main/posts-all-main.css?v=20261222-04" />
     <link rel="stylesheet" href="./assets/css/components/community-safety.css?layout=compact" />
   </head>
@@ -401,27 +402,13 @@
                 </div>
               </div>
 
-              <div class="post-detail-list__pager" role="group" aria-label="다른 게시물 페이지 이동">
-                <button
-                  type="button"
-                  class="post-detail-list__nav post-detail-list__nav--prev"
-                  id="detailPrevBtn"
-                  aria-label="이전 페이지"
-                  aria-controls="detailPostList"
-                  disabled
-                ></button>
-
-                <span class="post-detail-list__page" id="detailPageInfo" role="status">1 / 1</span>
-
-                <button
-                  type="button"
-                  class="post-detail-list__nav post-detail-list__nav--next"
-                  id="detailNextBtn"
-                  aria-label="다음 페이지"
-                  aria-controls="detailPostList"
-                  disabled
-                ></button>
-              </div>
+              <nav
+                class="list-pagination"
+                id="detailPostPagination"
+                aria-label="다른 게시물 페이지 이동"
+                aria-controls="detailPostList"
+                hidden
+              ></nav>
             </section>
           </div>
         </section>

@@ -1,6 +1,6 @@
 // sw.js
 
-const SITE_VERSION = '20261230-15';
+const SITE_VERSION = '20261231-01';
 
 const STATIC_CACHE = `mallin-static-${SITE_VERSION}`;
 const HTML_CACHE = `mallin-html-${SITE_VERSION}`;
@@ -44,6 +44,7 @@ const APP_SHELL_FILES = [
   './assets/css/components/app-update-popup.css',
   './assets/css/components/refresh-control.css',
   './assets/css/components/saved-articles.css',
+  './assets/css/components/list-pagination.css',
 
   './assets/css/main/home-landing.css',
   './assets/css/main/main.css',
@@ -67,6 +68,7 @@ const APP_SHELL_FILES = [
   './assets/js/modules/refresh-control.js',
   './assets/js/modules/saved-articles.js',
   './assets/js/modules/saved-articles-page.js',
+  './assets/js/modules/list-pagination.js',
   './assets/js/modules/profile-appearance.js',
 
   './images/favicon.ico',

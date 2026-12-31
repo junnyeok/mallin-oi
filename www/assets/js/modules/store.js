@@ -1,3 +1,4 @@
+import { renderListPagination } from './list-pagination.js';
 import {
   configureBgmPlaybackSession,
   isBgmPlaybackForeground,
@@ -1082,10 +1083,8 @@ async function initStorePage() {
   const balanceValueEl = $('#storeBalanceValue');
   const balanceHintEl = $('#storeBalanceHint');
   const pagerEl = $('#storePagination');
-  const pagerPagesEl = $('#storePaginationPages');
 
   const STORE_PAGE_SIZE = 8;
-  const STORE_PAGER_VISIBLE_COUNT = 5;
 
   const initialState = readStoreListState();
   let currentCategory = initialState.category;
@@ -1175,57 +1174,6 @@ async function initStorePage() {
     return Math.max(1, Math.ceil(items.length / STORE_PAGE_SIZE));
   }
 
-  function getVisiblePageNumbers(current, total) {
-    const visibleCount = Math.min(STORE_PAGER_VISIBLE_COUNT, total);
-    let start = Math.max(1, current - Math.floor(visibleCount / 2));
-    let end = start + visibleCount - 1;
-
-    if (end > total) {
-      end = total;
-      start = Math.max(1, end - visibleCount + 1);
-    }
-
-    return Array.from({ length: end - start + 1 }, (_, index) => start + index);
-  }
-
-  function renderPagination(totalPages) {
-    if (!pagerEl || !pagerPagesEl) return;
-
-    if (totalPages <= 1) {
-      pagerEl.hidden = true;
-      pagerPagesEl.innerHTML = '';
-      return;
-    }
-
-    pagerEl.hidden = false;
-
-    const prevBtn = pagerEl.querySelector('[data-store-page-action="prev"]');
-    const nextBtn = pagerEl.querySelector('[data-store-page-action="next"]');
-
-    if (prevBtn) {
-      prevBtn.disabled = currentPage <= 1;
-    }
-
-    if (nextBtn) {
-      nextBtn.disabled = currentPage >= totalPages;
-    }
-
-    pagerPagesEl.innerHTML = getVisiblePageNumbers(currentPage, totalPages)
-      .map(
-        (pageNumber) => `
-          <button
-            type="button"
-            class="store-pager__btn store-pager__btn--page ${pageNumber === currentPage ? 'is-active' : ''}"
-            data-store-page="${pageNumber}"
-            aria-current="${pageNumber === currentPage ? 'page' : 'false'}"
-          >
-            ${pageNumber}
-          </button>
-        `,
-      )
-      .join('');
-  }
-
   function scrollToStoreSection() {
     const sectionHead = document.querySelector('.store-section__head');
 
@@ -1274,52 +1222,17 @@ async function initStorePage() {
       emptyEl.hidden = filtered.length > 0;
     }
 
-    renderPagination(totalPages);
+    if (pagerEl) {
+      renderListPagination(pagerEl, {
+        page: currentPage,
+        totalPages,
+        onPageChange: (page) => render(currentCategory, { page, shouldScroll: true }),
+      });
+    }
 
     if (shouldScroll) {
       scrollToStoreSection();
     }
-  }
-
-  if (pagerEl) {
-    pagerEl.addEventListener('click', (event) => {
-      const button = event.target.closest('button');
-      if (!button || button.disabled) return;
-
-      const pageAction = button.dataset.storePageAction;
-      const pageNumber = button.dataset.storePage;
-
-      const filtered = getFilteredItems(currentCategory);
-      const totalPages = getTotalPages(filtered);
-
-      if (pageAction === 'prev') {
-        render(currentCategory, {
-          page: currentPage - 1,
-          shouldScroll: true,
-        });
-        return;
-      }
-
-      if (pageAction === 'next') {
-        render(currentCategory, {
-          page: currentPage + 1,
-          shouldScroll: true,
-        });
-        return;
-      }
-
-      if (pageNumber) {
-        const nextPage = Math.min(
-          Math.max(1, Number(pageNumber) || 1),
-          totalPages,
-        );
-
-        render(currentCategory, {
-          page: nextPage,
-          shouldScroll: true,
-        });
-      }
-    });
   }
 
   bindStoreFilter((nextCategory) => {

@@ -1,3 +1,4 @@
+import { renderListPagination } from './list-pagination.js';
 import { getCurrentUser, loginHref, saveRedirect } from './auth-store.js';
 
 const MODULE_VERSION = encodeURIComponent(
@@ -15,7 +16,6 @@ const {
 } = await import(`./notifications.js?v=${MODULE_VERSION}`);
 
 const PAGE_SIZE = 5;
-const PAGINATION_WINDOW = 5;
 const pageStates = new WeakMap();
 let lifecycleEventsBound = false;
 
@@ -146,68 +146,18 @@ function syncBusyState(state) {
   state.readAllButton.disabled = busy || !state.sections.unread.total;
 }
 
-function renderPagination(section) {
-  const totalPages = getTotalPages(section.total);
-
-  if (totalPages <= 1) {
-    section.pagination.hidden = true;
-    section.pagination.innerHTML = '';
-    return;
-  }
-
-  const blockStart =
-    Math.floor((section.page - 1) / PAGINATION_WINDOW) * PAGINATION_WINDOW + 1;
-  const blockEnd = Math.min(blockStart + PAGINATION_WINDOW - 1, totalPages);
-  const buttons = [];
-  const previousDisabled = section.loading || section.page <= 1;
-  const nextDisabled = section.loading || section.page >= totalPages;
-
-  buttons.push(`
-    <button
-      class="notifications-pagination__button"
-      type="button"
-      data-notifications-page-number="${section.page - 1}"
-      aria-label="이전 페이지"
-      ${previousDisabled ? 'disabled' : ''}
-    >이전</button>
-  `);
-
-  for (let page = blockStart; page <= blockEnd; page += 1) {
-    const isCurrent = page === section.page;
-    buttons.push(`
-      <button
-        class="notifications-pagination__button"
-        type="button"
-        data-notifications-page-number="${page}"
-        aria-label="${page}페이지"
-        ${isCurrent ? 'aria-current="page"' : ''}
-        ${section.loading ? 'disabled' : ''}
-      >${page}</button>
-    `);
-  }
-
-  buttons.push(`
-    <button
-      class="notifications-pagination__button"
-      type="button"
-      data-notifications-page-number="${section.page + 1}"
-      aria-label="다음 페이지"
-      ${nextDisabled ? 'disabled' : ''}
-    >다음</button>
-  `);
-
-  section.pagination.innerHTML = `
-    <div class="notifications-pagination__controls">
-      ${buttons.join('')}
-    </div>
-  `;
-  section.pagination.hidden = false;
+function renderPagination(state, sectionKey) {
+  const section = state.sections[sectionKey];
+  renderListPagination(section.pagination, {
+    page: section.page,
+    totalPages: getTotalPages(section.total),
+    disabled: section.loading,
+    onPageChange: (page) => loadSection(state, sectionKey, { page, scroll: true }),
+  });
 }
 
 function syncSectionCount(section) {
-  const totalPages = getTotalPages(section.total);
-  const pageLabel = totalPages > 1 ? ` · ${section.page}/${totalPages}페이지` : '';
-  setSectionStatus(section, `${section.countLabel} ${section.total}개${pageLabel}`, {
+  setSectionStatus(section, `${section.countLabel} ${section.total}개`, {
     hidden: !section.total && !section.list.querySelector('.notifications-list__item[open]'),
   });
 }
@@ -268,7 +218,7 @@ async function loadSection(
     });
   }
 
-  renderPagination(section);
+  renderPagination(state, sectionKey);
   syncBusyState(state);
 
   let succeeded = false;
@@ -318,7 +268,7 @@ async function loadSection(
     if (isActiveState(state) && section.requestId === requestId) {
       section.loading = false;
       section.root.setAttribute('aria-busy', 'false');
-      renderPagination(section);
+      renderPagination(state, sectionKey);
       syncBusyState(state);
     }
   }
@@ -383,7 +333,7 @@ async function markItemRead(state, item) {
       const section = state.sections.unread;
       section.total = Math.max(0, section.total - 1);
       syncSectionCount(section);
-      renderPagination(section);
+      renderPagination(state, 'unread');
       syncBusyState(state);
       refreshUnreadWhenClosed(state);
     }
@@ -404,28 +354,6 @@ async function markItemRead(state, item) {
   }
 }
 
-function bindSectionPagination(state, sectionKey) {
-  const section = state.sections[sectionKey];
-
-  section.pagination.addEventListener('click', (event) => {
-    const button = event.target.closest('[data-notifications-page-number]');
-    if (!button || button.disabled || section.loading) return;
-
-    const nextPage = Number(button.dataset.notificationsPageNumber || 0);
-    const totalPages = getTotalPages(section.total);
-    if (
-      !Number.isInteger(nextPage) ||
-      nextPage < 1 ||
-      nextPage > totalPages ||
-      nextPage === section.page
-    ) {
-      return;
-    }
-
-    loadSection(state, sectionKey, { page: nextPage, scroll: true });
-  });
-}
-
 function bindPageEvents(state) {
   state.refreshButton.addEventListener('click', () => {
     refreshPage(state);
@@ -443,9 +371,6 @@ function bindPageEvents(state) {
       setSectionStatus(state.sections.unread, '전체 읽기를 완료하지 못했어. 다시 시도해줘.', { isError: true });
     }
   });
-
-  bindSectionPagination(state, 'unread');
-  bindSectionPagination(state, 'all');
 
   state.root.addEventListener('click', async (event) => {
     const link = event.target.closest('[data-notification-action]');
