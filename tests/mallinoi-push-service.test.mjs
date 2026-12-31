@@ -4,6 +4,7 @@ import test from 'node:test';
 import { createPushSender, runPushBatch } from '../supabase/functions/mallinoi-site-push/service.mjs';
 
 const id = '11111111-2222-4333-8444-555555555555';
+const batch = '99999999-2222-4333-8444-555555555555';
 const appleKey = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' });
 const googleKey = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' });
 const config = {
@@ -23,7 +24,7 @@ const defaultRow = {
   path: '/post.html?id=123&comment=56',
   delivery_id: id,
   lease_id: id,
-  group_id: 'batch-123',
+  group_id: batch,
 };
 const now = () => Date.UTC(2026, 10, 29);
 
@@ -37,14 +38,14 @@ test('APNs sends an alert that opens the precise content and deduplicates a batc
   assert.equal(await send({ ...defaultRow, path: '//different.test/posts' }), 'sent');
   const [{ url, options }] = calls;
   assert.equal(url, 'https://api.sandbox.push.apple.com/3/device/' + defaultRow.token);
-  assert.equal(options.headers['apns-collapse-id'], 'batch-123');
+  assert.equal(options.headers['apns-collapse-id'], batch);
   assert.equal(options.headers['apns-topic'], 'com.mallinoi.site');
   assert.equal(options.headers['apns-id'], id);
   assert.equal(options.headers.Authorization, calls[1].options.headers.Authorization);
   assert.deepEqual(JSON.parse(options.body), {
     aps: { alert: { title: '새 반응', body: '내 게시물에 좋아요가 5개 달렸오이' }, sound: 'default' },
-    path: '/post.html?id=123&comment=56',
-    group_id: 'batch-123',
+    path: '/post.html?id=123&comment=56&pushBatch=' + batch,
+    group_id: batch,
   });
   assert.equal(JSON.parse(calls[1].options.body).path, '/notifications.html');
 });
@@ -66,8 +67,8 @@ test('FCM sends data-only so Android can suppress it while visible, and reuses O
   assert.equal(calls.length, 3);
   const message = JSON.parse(calls[1].options.body).message;
   assert.equal(message.notification, undefined);
-  assert.equal(message.data.group_id, 'batch-123');
-  assert.equal(message.data.path, defaultRow.path);
+  assert.equal(message.data.group_id, batch);
+  assert.equal(message.data.path, defaultRow.path + '&pushBatch=' + batch);
   assert.equal(message.android.ttl, '300s');
 });
 
@@ -97,11 +98,13 @@ test('both providers keep product and chat routes and fall back for invalid link
     '/notifications.html?chatRoom=not-a-room',
     '/notifications.html?chatRoom=' + id + '&next=//example.invalid',
     '/notifications.html?chatRoom=' + id + '&chatRoom=' + id,
+    '/post.html?id=123&pushBatch=' + id,
   ];
   for (const platform of ['ios', 'android']) {
     const token = platform === 'ios' ? defaultRow.token : 'mock-registration-token:one';
     for (const [path, expected] of [
       ...validPaths.map(path => [path, path]),
+      ['/post.html?id=123', '/post.html?id=123&pushBatch=' + batch],
       ...invalidPaths.map(path => [path, '/notifications.html']),
     ]) {
       assert.equal(await send({ ...defaultRow, platform, token, path }), 'sent');

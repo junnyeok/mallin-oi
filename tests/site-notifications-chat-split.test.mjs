@@ -19,6 +19,7 @@ function setup() {
   let onChange;
   let countReads = 0;
   const window = new EventTarget();
+  window.location = new URL('https://mallin-oi.com/notifications.html');
   const badge = { hidden: true, textContent: '' };
   const elements = {
     notificationMenu: { dataset: {} },
@@ -57,9 +58,10 @@ function setup() {
   };
   const timers = new Set();
   const module = runInNewContext(script + `
-    ({ fetchUnreadNotificationCount, initNotifications, markNotificationsRead, markAllNotificationsRead })
+    ({ buildNotificationHref, fetchUnreadNotificationCount, initNotifications, markNotificationsRead, markAllNotificationsRead })
   `, {
-    AbortController, CustomEvent, Event, URL, console, supabase, window,
+    AbortController, CustomEvent, Event, URL, URLSearchParams, console, supabase, window,
+    resolveSitePath: (path) => '/' + path,
     document: { getElementById: (id) => elements[id] },
     getCurrentUser: async () => ({ id: 'member' }),
     setTimeout(callback) { timers.add(callback); return callback; },
@@ -97,4 +99,18 @@ test('chat inserts update the chat channel without refreshing the general bell',
 
   notificationEvent({ eventType: 'INSERT', new: records[1] });
   assert.equal(timers.size, 1);
+});
+
+test('reaction alerts open the matching member filter without changing comment destinations', () => {
+  const { buildNotificationHref } = setup();
+  assert.equal(buildNotificationHref({ notification_type: 'post_reaction_like', post_id: 525 }),
+    '/post-reaction-members.html?id=525&type=like');
+  assert.equal(buildNotificationHref({
+    notification_type: 'post_reaction_dislike', action_url: '/post.html?id=525',
+  }), '/post-reaction-members.html?id=525&type=dislike');
+  assert.equal(buildNotificationHref({
+    notification_type: 'post_reaction_like', action_url: 'https://another.example/post.html?id=525',
+  }), '/notifications.html');
+  assert.equal(buildNotificationHref({ notification_type: 'post_comment', post_id: 525, comment_id: 28 }),
+    '/post.html?id=525&comment=28');
 });

@@ -42,11 +42,12 @@ function getActiveState() {
 function setSectionStatus(
   section,
   text,
-  { hidden = false, isError = false } = {},
+  { hidden = false, isError = false, screenReaderOnly = false } = {},
 ) {
   section.status.textContent = text;
   section.status.hidden = hidden;
   section.status.classList.toggle('is-error', isError);
+  section.status.classList.toggle('sr-only', screenReaderOnly);
 }
 
 function renderPageState(section, { message, type = '' }) {
@@ -168,8 +169,16 @@ function renderPagination(state, sectionKey) {
   });
 }
 
-function syncSectionCount(section) {
-  setSectionStatus(section, `${section.countLabel} ${section.total}개`, {
+function syncSectionStatus(section) {
+  if (!section.unreadOnly) {
+    setSectionStatus(section, '전체 알림을 불러왔어.', {
+      hidden: !section.total,
+      screenReaderOnly: true,
+    });
+    return;
+  }
+
+  setSectionStatus(section, `확인하지 않은 알림 ${section.total}개`, {
     hidden: !section.total && !section.list.querySelector('.notifications-list__item[open]'),
   });
 }
@@ -256,7 +265,7 @@ async function loadSection(
       });
     }
 
-    syncSectionCount(section);
+    syncSectionStatus(section);
     succeeded = true;
   } catch (error) {
     console.error(`[notifications-page] ${sectionKey} fetch failed:`, error);
@@ -340,7 +349,7 @@ async function markItemRead(state, item) {
       adjustNotificationBadge(-1);
       const section = state.sections.unread;
       section.total = Math.max(0, section.total - 1);
-      syncSectionCount(section);
+      syncSectionStatus(section);
       renderPagination(state, 'unread');
       syncBusyState(state);
       refreshUnreadWhenClosed(state);
@@ -534,7 +543,6 @@ export async function initNotificationsPage({ isNavigationCurrent = () => true }
     sections: {
       unread: {
         ...unreadElements,
-        countLabel: '확인하지 않은 알림',
         emptyMessage: '확인하지 않은 알림이 없어.',
         hasRendered: false,
         loading: false,
@@ -546,7 +554,6 @@ export async function initNotificationsPage({ isNavigationCurrent = () => true }
       },
       all: {
         ...allElements,
-        countLabel: '전체 알림',
         emptyMessage: '아직 알림이 없어.',
         hasRendered: false,
         loading: false,

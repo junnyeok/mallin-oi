@@ -1,6 +1,6 @@
 // sw.js
 
-const SITE_VERSION = '20261231-03';
+const SITE_VERSION = '20261231-04';
 
 const STATIC_CACHE = `mallin-static-${SITE_VERSION}`;
 const HTML_CACHE = `mallin-html-${SITE_VERSION}`;
@@ -66,6 +66,7 @@ const APP_SHELL_FILES = [
   './assets/js/modules/floating-panel-motion.js',
   './assets/js/modules/notifications.js',
   './assets/js/modules/notifications-page.js',
+  './assets/js/modules/post-push-open.js',
   './assets/js/modules/refresh-control.js',
   './assets/js/modules/saved-articles.js',
   './assets/js/modules/saved-articles-page.js',

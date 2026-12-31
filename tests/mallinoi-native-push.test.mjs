@@ -15,6 +15,10 @@ const postPreviewsMigration = await readFile(
   new URL('../supabase/migrations/20261208000000_mallinoi_push_public_post_previews.sql', import.meta.url),
   'utf8',
 );
+const postPushReceiptsMigration = await readFile(
+  new URL('../supabase/migrations/20261231090000_mallinoi_post_push_receipts.sql', import.meta.url),
+  'utf8',
+);
 
 const id = (suffix) => `00000000-0000-4000-8000-${String(suffix).padStart(12, '0')}`;
 const owner = id(1);
@@ -65,7 +69,8 @@ async function database(t, { upgrade = true } = {}) {
       title text not null default '개별 알림',
       message text not null default '잠금 화면에 표시하지 않는 본문',
       action_url text,
-      is_read boolean not null default false
+      is_read boolean not null default false,
+      read_at timestamptz
     );
     create table public.posts (id bigint primary key, title text, is_private boolean not null default false);
     create table public.post_comments (id bigint primary key, post_id bigint not null, author_id uuid not null, body text not null);
@@ -400,4 +405,93 @@ test('push previews use the current public title or comment and never persist pr
   const retried = await read();
   assert.equal(retried.length, claimed.length);
   assert.ok(retried.every((row) => row.body === '앱에서 내용을 확인해줘.'));
+});
+
+test('opening a system alert reads only its recipient and batch, after the delivery queue expires', async (t) => {
+  const db = await database(t);
+  await registerIOS(db);
+
+  const postId = '9007199254740993';
+  const newestSurvivingComment = '9007199254740994';
+  await db.query('insert into public.post_comments values ($1, $2, $3, $4)', [
+    newestSurvivingComment, postId, secondUser, '댓글 본문은 경로 응답에 포함하지 않는다.',
+  ]);
+
+  const add = async (kind, commentId = null, recipient = owner) =>
+    (await insertNotification(db, kind, postId, commentId, null, recipient)).rows[0].id;
+  async function batchFor(notificationId) {
+    const result = await db.query('select batch_id from private.mallinoi_push_events where notification_id = $1',
+      [notificationId]);
+    return result.rows[0].batch_id;
+  }
+  async function readAt(notificationId) {
+    const result = await db.query('select is_read, read_at from public.user_notifications where id = $1',
+      [notificationId]);
+    return result.rows[0];
+  }
+  async function open(batchId, { role = 'authenticated', user = owner, session = ownerSession, mfa = 'verified' } = {}) {
+    const [row] = await rpc(db, role, 'open_mallinoi_post_push', [batchId], user, session, mfa);
+    return row.open_mallinoi_post_push;
+  }
+
+  const first = await add('post_comment', newestSurvivingComment);
+  const newestDeleted = await add('post_comment', '9007199254740995');
+  const originalBatch = await batchFor(first);
+  assert.equal(await batchFor(newestDeleted), originalBatch);
+
+  const someoneElsesNotification = await add('post_comment', newestSurvivingComment, secondUser);
+  await db.query('insert into private.mallinoi_push_events (notification_id, batch_id) values ($1, $2)',
+    [someoneElsesNotification, originalBatch]);
+  await db.exec(postPushReceiptsMigration);
+
+  const mapped = await db.query('select notification_id from private.mallinoi_post_push_receipts order by notification_id');
+  assert.deepEqual(mapped.rows.map(row => row.notification_id), [first, newestDeleted]);
+  await db.query('delete from private.mallinoi_push_batches where id = $1', [originalBatch]);
+
+  const samePostLater = await add('post_comment', newestSurvivingComment);
+  const participantComment = await add('post_participant_comment', newestSurvivingComment);
+  const like = await add('post_reaction_like');
+  const dislike = await add('post_reaction_dislike');
+  const generic = await add('qna_new');
+  const otherAccountAfterUpgrade = await add('post_comment', newestSurvivingComment, secondUser);
+  await db.query('insert into private.mallinoi_push_events (notification_id, batch_id) values ($1, $2)',
+    [otherAccountAfterUpgrade, await batchFor(samePostLater)]);
+
+  assert.notEqual(await batchFor(samePostLater), originalBatch);
+  assert.equal(await open(originalBatch, { user: secondUser, session: secondSession }), null);
+  assert.equal(await open(await batchFor(samePostLater), { user: secondUser, session: secondSession }), null);
+  assert.equal(await open(await batchFor(generic)), null);
+  await assert.rejects(open(originalBatch, { role: 'anon' }), { code: '42501' });
+  await assert.rejects(open(originalBatch, { role: 'service_role' }), { code: '42501' });
+  await assert.rejects(open(originalBatch, { mfa: 'pending' }), /MFA_REQUIRED/);
+
+  const expected = { kind: 'comment', post_id: postId, comment_id: newestSurvivingComment };
+  assert.deepEqual(await open(originalBatch), expected);
+  const firstRead = await readAt(first);
+  assert.equal(firstRead.is_read, true);
+  assert.ok(firstRead.read_at);
+  assert.equal((await readAt(newestDeleted)).is_read, true);
+  assert.deepEqual(await open(originalBatch), expected);
+  assert.deepEqual(await readAt(first), firstRead);
+
+  for (const notification of [
+    samePostLater, participantComment, like, dislike, generic, someoneElsesNotification, otherAccountAfterUpgrade,
+  ]) {
+    assert.deepEqual(await readAt(notification), { is_read: false, read_at: null });
+  }
+
+  assert.deepEqual(await open(await batchFor(like)), { kind: 'like', post_id: postId, comment_id: null });
+  assert.equal((await readAt(like)).is_read, true);
+  assert.equal((await readAt(dislike)).is_read, false);
+  assert.deepEqual(await open(await batchFor(dislike)), { kind: 'dislike', post_id: postId, comment_id: null });
+  assert.deepEqual(await open(await batchFor(participantComment)), expected);
+  assert.equal((await readAt(samePostLater)).is_read, false);
+
+  await db.query('delete from public.post_comments where id = $1', [newestSurvivingComment]);
+  assert.deepEqual(await open(originalBatch), { kind: 'comment', post_id: postId, comment_id: null });
+
+  await db.query('delete from public.user_notifications where id in ($1, $2)', [first, newestDeleted]);
+  assert.equal(await open(originalBatch), null);
+  assert.equal((await db.query('select count(*)::int as total from private.mallinoi_post_push_receipts where batch_id = $1',
+    [originalBatch])).rows[0].total, 0);
 });

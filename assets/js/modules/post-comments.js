@@ -1092,7 +1092,26 @@ function bindMainCommentFormExtras() {
 }
 
 function focusTargetCommentFromUrl() {
-  focusDisplayedComment(getPostCommentTargetId());
+  const commentId = getPostCommentTargetId();
+  if (!focusDisplayedComment(commentId)) return;
+
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('comment') || url.searchParams.has('pushBatch')) return;
+  const postId = getPostIdFromUrl();
+  if (!postId) return;
+
+  // Older alerts delivered only the exact comment link, with no batch ID.
+  void import(`./post-push-open.js?v=${MODULE_VERSION}`)
+    .then(({ acknowledgeOpenedComment }) =>
+      acknowledgeOpenedComment({ supabase, getCurrentUser, postId, commentId }),
+    )
+    .then(async (ids) => {
+      if (!ids.length) return;
+      window.dispatchEvent(new CustomEvent('mallin:notifications-read', { detail: { ids } }));
+      const { refreshNotifications } = await import(`./notifications.js?v=${MODULE_VERSION}`);
+      await refreshNotifications();
+    })
+    .catch((error) => console.error('[post-comments] notification read failed:', error));
 }
 
 function focusDisplayedComment(commentId) {
@@ -1137,6 +1156,7 @@ function focusDisplayedComment(commentId) {
   window.setTimeout(() => {
     targetEl.classList.remove('is-target-comment');
   }, 2600);
+  return true;
 }
 
 function toggleReplyThread(commentId) {

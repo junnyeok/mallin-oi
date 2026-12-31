@@ -368,6 +368,17 @@ async function initApp() {
   if (await authStore.routePendingSecondFactor({ canRedirect: canResumePendingSignIn })) return;
   // Website header authentication runs once the shared layout is ready.
   await runSafe('auth session recovery', () => authStore.initAuthUI({ updateHeader: Boolean(calendarMode) }));
+  if (!calendarMode && page === 'post' && new URLSearchParams(window.location.search).has('pushBatch')) {
+    const redirected = await runSafe('open post notification', async () => {
+      const [{ openPostPush }, { supabase }] = await Promise.all([
+        loadModule('./modules/post-push-open.js'),
+        import('./modules/supabase-client.js'),
+      ]);
+      // Complete the read before the first bell count or destination renders.
+      return openPostPush({ supabase, auth: authStore });
+    });
+    if (redirected) return;
+  }
   if (!calendarMode) {
     void runSafe('native push', async () => {
       const push = await pushSetup;

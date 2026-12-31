@@ -79,7 +79,37 @@ export function getNotificationTypeMeta(type = '') {
     : { icon: 'bell', label: '알림' };
 }
 
+function normalizeNotificationPostId(value) {
+  const id = String(value ?? '').trim();
+  return /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)) ? id : '';
+}
+
+function getReactionNotificationPostId(item) {
+  const postId = normalizeNotificationPostId(item.post_id);
+  if (postId || !item.action_url) return postId;
+
+  const origin = window.location.origin;
+  try {
+    const url = new URL(item.action_url, origin);
+    const postPaths = ['post.html', 'post-reaction-members.html'];
+    if (url.origin !== origin || !postPaths.some(
+      (path) => url.pathname === resolveSitePath(path) || url.pathname === `/${path}`,
+    )) return '';
+    return normalizeNotificationPostId(url.searchParams.get('id'));
+  } catch {
+    return '';
+  }
+}
+
 export function buildNotificationHref(item = {}) {
+  const reaction = /^post_reaction_(like|dislike)$/.exec(item.notification_type)?.[1];
+  if (reaction) {
+    const id = getReactionNotificationPostId(item);
+    if (!id) return resolveSitePath('notifications.html');
+    const query = new URLSearchParams({ id, type: reaction });
+    return `${resolveSitePath('post-reaction-members.html')}?${query}`;
+  }
+
   if (item.action_url) {
     const url = new URL(item.action_url, window.location.origin);
     return `${url.pathname}${url.search}${url.hash}`;
