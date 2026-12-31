@@ -2219,3 +2219,7 @@
 ./supabase-SQLEditor/20261221-stay-a-little-bgm.sql
 ./supabase/migrations/20261221010000_stay_a_little_bgm.sql
 ./supabase/migrations/20261221020000_monthly_post_awards.sql
+./assets/mp3/Slow Brew.mp3
+./images/BGM/Slow Brew.png
+./supabase-SQLEditor/20261231-slow-brew-bgm.sql
+./supabase/migrations/20261231110500_slow_brew_bgm.sql

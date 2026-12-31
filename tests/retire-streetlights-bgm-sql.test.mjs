@@ -374,3 +374,67 @@ test('releasing Stay a Little preserves the old settlement and charges exactly 5
   assert.equal((await rpc(db, 5, 'purchase_store_item', shop)).success, true);
   assert.equal((await profile(db, 5)).pickles, 1422);
 });
+
+const slowBrewRelease = await readFile('supabase/migrations/20261231110500_slow_brew_bgm.sql', 'utf8');
+const slowBrewEditor = await readFile('supabase-SQLEditor/20261231-slow-brew-bgm.sql', 'utf8');
+const slowBrewAdditions = Array.from(
+  slowBrewRelease.match(/purchase_additions constant text\[\] := array\[([\s\S]*?)\n  \];/)[1]
+    .matchAll(/\$(\w+)\$([\s\S]*?)\$\1\$/g),
+  (match) => match[2],
+);
+
+test('Slow Brew release migration matches the existing SQL sources', () => {
+  assert.equal(slowBrewRelease, slowBrewEditor);
+  assert.ok(backup.includes(slowBrewRelease));
+  assert.equal(slowBrewAdditions.length, 5);
+  for (const branch of slowBrewAdditions) assert.equal(canonicalFunction.split(branch).length, 2);
+});
+
+test('Slow Brew requires 641 pickles and grants inventory, ledger, and featured BGM ownership once', localPostgres, async (t) => {
+  const itemId = 'bgm-avocado-02';
+  const trackId = 'mallin-oi-avocado-02';
+  const baseline = slowBrewAdditions.reduce((source, branch) => source.replace(branch, ''), canonicalFunction);
+  const db = await fixture(t, baseline);
+  const definition = async () => (await read(db, "select pg_get_functiondef('public.purchase_store_item(text)'::regprocedure) as sql"))[0].sql;
+  const before = await definition();
+
+  assert.equal((await rpc(db, 1, 'purchase_store_item', itemId)).success, false);
+  await db.exec(slowBrewRelease);
+  const after = await definition();
+  assert.equal(slowBrewAdditions.reduce((source, branch) => source.replace(branch, ''), after), before);
+  assert.equal((await rpc(db, 2, 'set_my_profile_featured_bgm', itemId)).success, false);
+
+  await db.query('update public.profiles set pickles = $1 where id = $2', [641, id(1)]);
+  const buyer = await rpc(db, 1, 'purchase_store_item', itemId);
+  assert.deepEqual(buyer, {
+    success: true,
+    message: 'Slow Brew 구매가 완료됐어. 641피클이 차감됐고 내프로필 BGM 인벤토리에서 선택할 수 있어.',
+    balance: 0,
+  });
+  assert.deepEqual(await read(db, 'select user_id, item_id, item_name, item_category, purchase_price from public.user_store_items'), [{
+    user_id: id(1), item_id: itemId, item_name: 'Slow Brew', item_category: 'bgm', purchase_price: 641,
+  }]);
+  assert.deepEqual(await read(db, 'select user_id, amount, reason_code, reason_label, description from public.pickle_ledger'), [{
+    user_id: id(1), amount: -641, reason_code: 'store_purchase', reason_label: '상점 구매', description: 'Slow Brew 구매',
+  }]);
+  assert.equal((await rpc(db, 1, 'set_my_profile_featured_bgm', itemId)).success, true);
+  await prefs(db, 1, [trackId], trackId);
+  assert.deepEqual(await profile(db, 1), {
+    ...expectedProfile(0, [trackId], trackId),
+    profile_featured_bgm_item_id: itemId,
+  });
+
+  // The fixture gives every account admin top-up eligibility. Prove a test bypass cannot grant the item either.
+  await db.query('update public.profiles set pickles = $1 where id = $2', [640, id(2)]);
+  await db.query('insert into public.store_purchase_test_permissions values ($1, true)', [id(2)]);
+  assert.deepEqual(await rpc(db, 2, 'purchase_store_item', itemId), {
+    success: false, message: '피클이 부족해.', balance: 640,
+  });
+  assert.deepEqual(await rpc(db, 1, 'purchase_store_item', itemId), {
+    success: false, message: '이미 보유 중인 품목이야.', balance: 0,
+  });
+  await db.exec(slowBrewRelease);
+  assert.equal(await definition(), after);
+  assert.equal(await count(db, 'public.user_store_items'), 1);
+  assert.equal(await count(db, 'public.pickle_ledger'), 1);
+});

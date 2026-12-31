@@ -201,6 +201,18 @@ const STAY_A_LITTLE_BGM_PREVIEW = [
   },
 ];
 
+const SLOW_BREW_BGM_ITEM_ID = 'bgm-avocado-02';
+const SLOW_BREW_BGM_TITLE = 'Slow Brew';
+const SLOW_BREW_BGM_AUDIO = withAssetVersion('./assets/mp3/Slow Brew.mp3');
+const SLOW_BREW_BGM_PREVIEW = [
+  {
+    code: 'bgm-avocado-02-lp',
+    label: `${SLOW_BREW_BGM_TITLE} LP`,
+    imagePath: withAssetVersion('./images/BGM/Slow Brew.png'),
+    displayOrder: 1,
+  },
+];
+
 export const BGM_CATALOG = [
   {
     id: 'mallin-oi-welcome',
@@ -413,6 +425,16 @@ export const BGM_CATALOG = [
     coverPath: STAY_A_LITTLE_BGM_PREVIEW[0].imagePath,
     isDefault: false,
     displayOrder: 22,
+  },
+  {
+    id: 'mallin-oi-avocado-02',
+    storeItemId: SLOW_BREW_BGM_ITEM_ID,
+    title: SLOW_BREW_BGM_TITLE,
+    artist: '말린오이닷컴',
+    audioPath: SLOW_BREW_BGM_AUDIO,
+    coverPath: SLOW_BREW_BGM_PREVIEW[0].imagePath,
+    isDefault: false,
+    displayOrder: 23,
   },
 ];
 
@@ -2783,6 +2805,23 @@ export const STORE_ITEMS = [
     releaseDate: '2026-12-21',
     isPurchasable: true,
   },
+  {
+    id: SLOW_BREW_BGM_ITEM_ID,
+    name: SLOW_BREW_BGM_TITLE,
+    category: 'bgm',
+    badge: 'BGM',
+    icon: '🥑🎵',
+    thumbImagePath: SLOW_BREW_BGM_PREVIEW[0].imagePath,
+    previewAudioPath: SLOW_BREW_BGM_AUDIO,
+    price: 641,
+    state: '판매 중',
+    description: '아보카도 사장님도 26년 마지막 장사를 했어',
+    detailDescription:
+      '구매하면 내프로필의 인벤토리에 추가되고, 장착 후 상단 BGM 버튼 팝업에서 재생할 수 있어.',
+    previewImages: SLOW_BREW_BGM_PREVIEW,
+    releaseDate: '2026-12-31',
+    isPurchasable: true,
+  },
 ].map((item, index) => ({
   ...item,
   // 정확한 출시일 데이터가 없어서 현재 등록 순서를 기준으로 임시값 부여
@@ -2792,6 +2831,7 @@ export const STORE_ITEMS = [
 }));
 
 const FEATURED_STORE_ITEM_PRIORITY = [
+  SLOW_BREW_BGM_ITEM_ID,
   STAY_A_LITTLE_BGM_ITEM_ID,
   CHRISTMAS_BGM_ITEM_ID,
   'emo-cristmas-01',

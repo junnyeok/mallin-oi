@@ -509,6 +509,11 @@ begin
     v_name := 'Shop''s Closed';
     v_category := 'bgm';
 
+  elsif p_item_id = 'bgm-avocado-02' then
+    v_price := 641;
+    v_name := 'Slow Brew';
+    v_category := 'bgm';
+
   elsif p_item_id = 'bgm-eggplant-02' then
     v_price := 527;
     v_name := 'Stay a Little';
@@ -656,6 +661,10 @@ begin
       v_can_bypass_store_balance := false;
     end if;
 
+    if p_item_id = 'bgm-avocado-02' then
+      v_can_bypass_store_balance := false;
+    end if;
+
     if p_item_id = 'bgm-eggplant-02' then
       v_can_bypass_store_balance := false;
     end if;
@@ -753,6 +762,10 @@ begin
       end if;
 
       if p_item_id = 'cha-fall-01' then
+        v_is_auto_topup_admin := false;
+      end if;
+
+      if p_item_id = 'bgm-avocado-02' then
         v_is_auto_topup_admin := false;
       end if;
 
@@ -1692,6 +1705,9 @@ begin
   elsif p_item_id = 'bgm-paprikegirl-01' then
     null;
 
+  elsif p_item_id = 'bgm-avocado-02' then
+    null;
+
   elsif p_item_id = 'bgm-eggplant-02' then
     null;
 
@@ -2018,6 +2034,8 @@ begin
         then 'Where the Streetlights Quit 구매가 완료됐어. 532피클이 차감됐고 내프로필 BGM 인벤토리에서 선택할 수 있어.'
       when p_item_id = 'bgm-paprikegirl-01'
         then 'Shop''s Closed 구매가 완료됐어. 578피클이 차감됐고 내프로필 BGM 인벤토리에서 선택할 수 있어.'
+      when p_item_id = 'bgm-avocado-02'
+        then 'Slow Brew 구매가 완료됐어. 641피클이 차감됐고 내프로필 BGM 인벤토리에서 선택할 수 있어.'
       when p_item_id = 'bgm-eggplant-02'
         then 'Stay a Little 구매가 완료됐어. 527피클이 차감됐고 내프로필 BGM 인벤토리에서 선택할 수 있어.'
       when p_item_id = 'bgm-cristmas-01'
