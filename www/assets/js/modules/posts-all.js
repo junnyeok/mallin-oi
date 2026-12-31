@@ -1,3 +1,4 @@
+import { syncListSwipe } from './list-swipe.js';
 import { loadPostSummaries, fillPostCommentCounts, sortByDateDesc, formatMMDD } from './posts-repo.js';
 import { updatePostListCommentCounts } from './post-list-counts.js';
 import { renderPostListStats } from './post-stats.js';
@@ -444,14 +445,29 @@ export async function initPostsAll() {
     if (state.page > totalPages) state.page = totalPages;
     if (state.page < 1) state.page = 1;
 
-    const start = (state.page - 1) * PER_PAGE;
-    const pagePosts = filtered.slice(start, start + PER_PAGE);
-
+    const postsForPage = (page) => {
+      const start = (page - 1) * PER_PAGE;
+      return filtered.slice(start, start + PER_PAGE);
+    };
+    const pagePosts = postsForPage(state.page);
     rowsEl.innerHTML = pagePosts.length
       ? pagePosts.map(renderRow).join('')
-      : `<div class="empty">조건에 맞는 게시물이 없어.</div>`;
+      : '<div class="empty">조건에 맞는 게시물이 없어.</div>';
 
     renderPager(totalPages);
+    syncListSwipe(rowsEl, {
+      page: state.page,
+      totalPages,
+      onPageChange(page) {
+        state.page = page;
+        render();
+      },
+      renderPreview(nextPage, preview) {
+        const previewPosts = postsForPage(nextPage);
+        preview.innerHTML = previewPosts.map(renderRow).join('');
+        void updatePostListCommentCounts(previewPosts, preview);
+      },
+    });
     return pagePosts;
   }
 
@@ -463,6 +479,7 @@ export async function initPostsAll() {
     let featuredReady;
     if (state.featured) {
       renderPager(1);
+      syncListSwipe(rowsEl, { page: 1, totalPages: 1 });
       featuredReady = renderFeatured(version);
       void updatePostListCommentCounts(pinnedPosts, noticeListEl);
     } else {

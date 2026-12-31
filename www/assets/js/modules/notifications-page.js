@@ -1,4 +1,5 @@
 import { renderListPagination } from './list-pagination.js';
+import { syncListSwipe } from './list-swipe.js';
 import { getCurrentUser, loginHref, saveRedirect } from './auth-store.js';
 
 const MODULE_VERSION = encodeURIComponent(
@@ -148,11 +149,22 @@ function syncBusyState(state) {
 
 function renderPagination(state, sectionKey) {
   const section = state.sections[sectionKey];
+  const totalPages = getTotalPages(section.total);
   renderListPagination(section.pagination, {
     page: section.page,
-    totalPages: getTotalPages(section.total),
+    totalPages,
     disabled: section.loading,
     onPageChange: (page) => loadSection(state, sectionKey, { page, scroll: true }),
+  });
+  syncListSwipe(section.list, {
+    page: section.page,
+    totalPages,
+    disabled: section.loading,
+    onPageChange: (page) => loadSection(state, sectionKey, { page }),
+    renderPreview(page, pane) {
+      const items = section.previewPages?.get(page);
+      if (items?.length) pane.innerHTML = items.map(renderNotificationItem).join('');
+    },
   });
 }
 
@@ -163,35 +175,30 @@ function syncSectionCount(section) {
 }
 
 async function fetchSectionPage(state, section, requestedPage, requestId) {
-  const firstPage = Math.max(1, Number(requestedPage) || 1);
-  const firstOffset = (firstPage - 1) * PAGE_SIZE;
-
-  let result = await fetchNotificationItems({
-    userId: state.userId,
-    offset: firstOffset,
-    limit: PAGE_SIZE,
-    includeCount: true,
-    unreadOnly: section.unreadOnly,
-  });
-
-  if (!isActiveState(state) || section.requestId !== requestId) return null;
-
-  const totalPages = getTotalPages(result.count);
-  const validPage = totalPages ? Math.min(firstPage, totalPages) : 1;
-
-  if (validPage !== firstPage) {
-    result = await fetchNotificationItems({
+  function fetchWindow(page) {
+    const first = Math.max(1, page - 1);
+    return fetchNotificationItems({
       userId: state.userId,
-      offset: (validPage - 1) * PAGE_SIZE,
-      limit: PAGE_SIZE,
+      offset: (first - 1) * PAGE_SIZE,
+      limit: (page - first + 2) * PAGE_SIZE,
       includeCount: true,
       unreadOnly: section.unreadOnly,
     });
   }
 
+  let result = await fetchWindow(requestedPage);
   if (!isActiveState(state) || section.requestId !== requestId) return null;
 
-  return { page: validPage, result };
+  const validPage = Math.min(requestedPage, getTotalPages(result.count) || 1);
+  if (validPage !== requestedPage) result = await fetchWindow(validPage);
+  if (!isActiveState(state) || section.requestId !== requestId) return null;
+
+  const first = Math.max(1, validPage - 1);
+  const pages = new Map();
+  for (let offset = 0; offset < result.items.length; offset += PAGE_SIZE) {
+    pages.set(first + offset / PAGE_SIZE, result.items.slice(offset, offset + PAGE_SIZE));
+  }
+  return { page: validPage, total: result.count, items: pages.get(validPage) ?? [], previewPages: pages };
 }
 
 async function loadSection(
@@ -232,13 +239,14 @@ async function loadSection(
     );
     if (!response) return false;
 
-    const { page: validPage, result } = response;
+    const { page: validPage, total, items, previewPages } = response;
     section.page = validPage;
-    section.total = result.count;
+    section.total = total;
+    section.previewPages = previewPages;
     section.hasRendered = true;
 
-    if (result.items.length) {
-      section.list.innerHTML = result.items
+    if (items.length) {
+      section.list.innerHTML = items
         .map(renderNotificationItem)
         .join('');
     } else {
@@ -421,12 +429,14 @@ function bindLifecycleEvents() {
     if (event.detail?.all === true) {
       if (event.detail.userId !== state.userId) return;
       state.unreadRefreshPending = false;
+      for (const section of Object.values(state.sections)) section.previewPages?.clear();
       loadSection(state, 'unread', { force: true, page: 1 });
       loadSection(state, 'all', { force: true });
       return;
     }
 
     const ids = (event.detail?.ids || []).map((id) => String(id || '').trim());
+    for (const section of Object.values(state.sections)) section.previewPages?.clear();
     updateRenderedReadState(state, ids);
 
     const hasExternalRead = ids.some((id) => !state.readingIds.has(id));
@@ -442,7 +452,20 @@ function bindLifecycleEvents() {
     const user = await getCurrentUser();
     if (!isActiveState(state)) return;
 
-    if (!user) {
+    const nextUserId = String(user?.id || '').trim();
+    if (nextUserId === state.userId) return;
+
+    state.userId = nextUserId;
+    state.unreadRefreshPending = false;
+    for (const [key, section] of Object.entries(state.sections)) {
+      section.requestId += 1;
+      section.hasRendered = false;
+      section.previewPages?.clear();
+      section.total = 0;
+      section.list.replaceChildren();
+      renderPagination(state, key);
+    }
+    if (!nextUserId) {
       saveRedirect(
         `${window.location.pathname}${window.location.search}${window.location.hash}`,
       );
@@ -450,13 +473,6 @@ function bindLifecycleEvents() {
       return;
     }
 
-    const nextUserId = String(user.id || '').trim();
-    if (!nextUserId || nextUserId === state.userId) return;
-
-    state.userId = nextUserId;
-    state.unreadRefreshPending = false;
-    state.sections.unread.hasRendered = false;
-    state.sections.all.hasRendered = false;
     await Promise.all([
       loadSection(state, 'unread', { force: true, page: 1 }),
       loadSection(state, 'all', { force: true, page: 1 }),

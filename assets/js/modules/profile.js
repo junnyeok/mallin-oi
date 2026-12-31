@@ -1,4 +1,5 @@
 import { renderListPagination } from './list-pagination.js';
+import { syncListSwipe } from './list-swipe.js';
 import { syncLeafFrameSize } from './profile-leaf-frame.js';
 import { loadProfileLevel } from './profile-level.js';
 import {
@@ -1588,12 +1589,23 @@ function applyInventoryLimit({ wrapEl, listEl, revealIndex = -1 } = {}) {
 
   const title = wrapEl.querySelector('h3')?.textContent.trim();
   pager.setAttribute('aria-label', title ? `${title} 페이지 이동` : '인벤토리 페이지 이동');
-  renderListPagination(pager, {
+  function changePage(nextPage) {
+    listEl.dataset.inventoryPage = String(nextPage);
+    applyInventoryLimit({ wrapEl, listEl });
+  }
+
+  renderListPagination(pager, { page, totalPages, onPageChange: changePage });
+  syncListSwipe(listEl, {
     page,
     totalPages,
-    onPageChange(nextPage) {
-      listEl.dataset.inventoryPage = String(nextPage);
-      applyInventoryLimit({ wrapEl, listEl });
+    onPageChange: changePage,
+    renderPreview(nextPage, pane) {
+      const firstIndex = (nextPage - 1) * perPage;
+      for (const card of cards.slice(firstIndex, firstIndex + perPage)) {
+        const previewCard = card.cloneNode(true);
+        previewCard.classList.remove('inventory-item-hidden');
+        pane.append(previewCard);
+      }
     },
   });
 }

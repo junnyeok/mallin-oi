@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { renderListPagination } from '../assets/js/modules/list-pagination.js';
+import { syncListSwipe } from '../assets/js/modules/list-swipe.js';
 
 const source = (await readFile(new URL('../assets/js/modules/post-detail-list.js', import.meta.url), 'utf8'))
   .replace(/^import .*\n/gm, '').replace(/^export /gm, '');
@@ -10,17 +11,61 @@ const source = (await readFile(new URL('../assets/js/modules/post-detail-list.js
 async function fixture({ currentId = 8, count = 12 } = {}) {
   const window = new EventTarget();
   window.location = { search: `?id=${currentId}` };
-  const createPane = () => ({ hidden: false, innerHTML: '', replaceChildren() { this.innerHTML = ''; } });
-  const rows = createPane();
-  const previews = { prev: createPane(), next: createPane() };
-  const track = {
-    style: { removeProperty(key) { delete this[key]; } },
-    motions: [],
-    querySelector: selector => ({
-      '.post-detail-list__rows': rows,
-      '.post-detail-list__preview--prev': previews.prev,
-      '.post-detail-list__preview--next': previews.next,
-    })[selector],
+  window.performance = performance;
+  window.matchMedia = () => ({ matches: false });
+  class Element extends EventTarget {
+    constructor(tag) {
+      super();
+      this.ownerDocument = document;
+      this.tagName = tag.toUpperCase();
+      this.hidden = false;
+      this.children = [];
+      this.attributes = new Map();
+      this.classes = new Set();
+      this.classList = {
+        add: (...classes) => classes.forEach((item) => this.classes.add(item)),
+        remove: (...classes) => classes.forEach((item) => this.classes.delete(item)),
+      };
+      this.style = { removeProperty(key) { delete this[key]; } };
+      this.motions = [];
+      this.clientWidth = 340;
+      this.isConnected = true;
+      this.innerHTML = '';
+    }
+    append(...nodes) {
+      for (const node of nodes) {
+        node.remove();
+        node.parentElement = this;
+        this.children.push(node);
+      }
+    }
+    before(node) {
+      node.remove();
+      const parent = this.parentElement;
+      parent.children.splice(parent.children.indexOf(this), 0, node);
+      node.parentElement = parent;
+    }
+    remove() {
+      if (!this.parentElement) return;
+      const siblings = this.parentElement.children;
+      siblings.splice(siblings.indexOf(this), 1);
+      this.parentElement = null;
+    }
+    replaceChildren(...nodes) {
+      for (const child of this.children) child.parentElement = null;
+      this.children = [];
+      this.innerHTML = '';
+      this.append(...nodes);
+    }
+    setAttribute(name, value) { this.attributes.set(name, value); }
+    removeAttribute(name) { this.attributes.delete(name); }
+    cloneNode() { return new Element(this.tagName); }
+    hasChildNodes() { return this.children.length > 0 || this.innerHTML.length > 0; }
+    querySelectorAll() { return []; }
+    closest() { return null; }
+    click() {
+      if (!this.disabled) this.dispatchEvent(new Event('click'));
+    }
     animate(frames) {
       let finish;
       let cancel;
@@ -28,35 +73,22 @@ async function fixture({ currentId = 8, count = 12 } = {}) {
       const motion = { frames, finished, finish, cancel };
       this.motions.push(motion);
       return motion;
-    },
-  };
-  const list = Object.assign(new EventTarget(), {
-    clientWidth: 340, isConnected: true, closest: () => null,
-    querySelector: selector => selector === '.post-detail-list__track' ? track : null,
-  });
+    }
+  }
   const document = {
-    createElement(tag) {
-      return Object.assign(new EventTarget(), {
-        ownerDocument: document,
-        tagName: tag.toUpperCase(),
-        children: [],
-        attributes: new Map(),
-        append(...nodes) { this.children.push(...nodes); },
-        replaceChildren(...nodes) { this.children = nodes; },
-        setAttribute(name, value) { this.attributes.set(name, value); },
-        click() {
-          if (!this.disabled) this.dispatchEvent(new Event('click'));
-        },
-      });
-    },
+    defaultView: window,
+    createElement: (tag) => new Element(tag),
     getElementById: (id) => elements[id],
   };
+  const root = document.createElement('div');
+  const rows = document.createElement('div');
   const pager = document.createElement('nav');
-  const elements = { detailPostList: list, detailPostPagination: pager };
+  root.append(rows, pager);
+  const elements = { detailPostList: rows, detailPostPagination: pager };
   const posts = Array.from({ length: count }, (_, index) => ({ id: index + 1, title: `게시물 ${index + 1}` }));
   const init = runInNewContext(`${source}\ninitPostDetailList;`, {
     window, URLSearchParams, AbortController, performance,
-    document, renderListPagination,
+    document, renderListPagination, syncListSwipe,
     loadPostSummaries: async () => posts,
     sortByDateDesc: (rows) => rows,
     formatMMDD: () => '',
@@ -65,18 +97,21 @@ async function fixture({ currentId = 8, count = 12 } = {}) {
     getDisplayViews: () => 0,
   });
   await init();
+  const viewport = root.children[0];
+  const track = viewport.children[0];
+  const previews = { prev: track?.children[1], next: track?.children[2] };
 
   function touch(type, x, y, { cancelable = true, count: fingers = 1 } = {}) {
     const position = { identifier: 0, clientX: x, clientY: y };
     const event = Object.assign(new Event(type, { cancelable }), {
       touches: Array.from({ length: fingers }, () => position), changedTouches: [position],
     });
-    list.dispatchEvent(event);
+    viewport.dispatchEvent(event);
     return event;
   }
   function tap(detail = 1) {
     const event = Object.assign(new Event('click', { cancelable: true }), { detail });
-    list.dispatchEvent(event);
+    viewport.dispatchEvent(event);
     return event;
   }
   async function finishMotion() {
@@ -86,7 +121,7 @@ async function fixture({ currentId = 8, count = 12 } = {}) {
   const activePage = () => Number(numberButtons().find(
     (button) => button.attributes.get('aria-current') === 'page',
   )?.textContent);
-  return { window, pager, activePage, numberButtons, touch, tap, track, rows, previews, finishMotion };
+  return { window, root, viewport, pager, activePage, numberButtons, touch, tap, track, rows, previews, finishMotion };
 }
 
 test('horizontal swipe prevents vertical drift and stays in sync with the page buttons', async () => {
@@ -197,4 +232,10 @@ test('other posts show five numbered pages and arrows move between groups', asyn
   numberButtons()[1].click();
   assert.equal(activePage(), 77);
   assert.equal(pager.children[2].disabled, true);
+});
+
+test('single-page lists keep their original scroll surface', async () => {
+  const { root, pager, rows } = await fixture({ currentId: 1, count: 5 });
+  assert.equal(root.children[0], rows);
+  assert.equal(pager.hidden, true);
 });

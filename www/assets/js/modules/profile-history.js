@@ -1,6 +1,7 @@
 import { supabase } from './supabase-client.js';
 import { getCurrentUser, loginHref } from './auth-store.js';
 import { renderListPagination } from './list-pagination.js';
+import { syncListSwipe } from './list-swipe.js';
 import { formatPickleChange, formatPickleNumber, getSeoulDateKey, loadPickleWallet } from './pickle-wallet.js';
 
 const MODULE_VERSION = encodeURIComponent(
@@ -381,7 +382,8 @@ function paginateItems(items, page, pageSize = PAGE_SIZE) {
 function getOrCreatePager(listEl) {
   if (!listEl) return null;
 
-  let pagerEl = listEl.nextElementSibling;
+  const listBlock = listEl.closest('.list-swipe') || listEl;
+  let pagerEl = listBlock.nextElementSibling;
 
   if (pagerEl && pagerEl.classList.contains('list-pagination')) {
     return pagerEl;
@@ -389,15 +391,16 @@ function getOrCreatePager(listEl) {
 
   pagerEl = document.createElement('nav');
   pagerEl.className = 'list-pagination';
-  const title = listEl.parentElement.querySelector('.history-section__title')?.textContent;
+  const title = listBlock.parentElement.querySelector('.history-section__title')?.textContent;
   pagerEl.setAttribute('aria-label', title ? `${title} 페이지 이동` : '페이지 이동');
-  listEl.insertAdjacentElement('afterend', pagerEl);
+  listBlock.insertAdjacentElement('afterend', pagerEl);
   return pagerEl;
 }
 
 function renderEmpty(listEl, pagerEl, emptyText) {
   if (listEl) {
     listEl.innerHTML = `<div class="history-empty">${emptyText}</div>`;
+    syncListSwipe(listEl, { page: 1, totalPages: 0 });
   }
 
   if (pagerEl) {
@@ -433,12 +436,19 @@ function renderSection({
   pageState[type] = currentPage;
   listEl.innerHTML = pagedItems.map(renderItem).join('');
 
-  renderListPagination(pagerEl, {
+  function changePage(nextPage) {
+    pageState[type] = nextPage;
+    onPageChange();
+  }
+
+  renderListPagination(pagerEl, { page: currentPage, totalPages, onPageChange: changePage });
+  syncListSwipe(listEl, {
     page: currentPage,
     totalPages,
-    onPageChange(nextPage) {
-      pageState[type] = nextPage;
-      onPageChange();
+    onPageChange: changePage,
+    renderPreview(nextPage, pane) {
+      const { pagedItems: previewItems } = paginateItems(items, nextPage);
+      pane.innerHTML = previewItems.map(renderItem).join('');
     },
   });
 }

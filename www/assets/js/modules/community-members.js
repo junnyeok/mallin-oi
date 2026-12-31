@@ -1,4 +1,5 @@
 import { renderListPagination } from './list-pagination.js';
+import { syncListSwipe } from './list-swipe.js';
 import { loadSitePeople } from './site-people-data.js';
 import { supabase } from './supabase-client.js';
 import { getProfileBackgroundByItemId, getProfileFrameByItemId, getCharacterEffectRenderMeta } from './store-data.js';
@@ -27,6 +28,7 @@ function isActive(state) {
 }
 
 function setBusy(state, busy) {
+  state.busy = busy;
   state.root.setAttribute('aria-busy', String(busy));
   state.refresh.disabled = busy;
   state.submit.disabled = busy;
@@ -35,6 +37,9 @@ function setBusy(state, busy) {
 function setMessage(state, text, { actionText, href, retry = false } = {}) {
   cleanupCharacterEffects(state.grid);
   state.grid.replaceChildren();
+  state.items = [];
+  state.previewPages?.clear();
+  syncListSwipe(state.grid, { page: state.page, totalPages: 0 });
   state.message.replaceChildren();
   state.message.hidden = false;
   const message = document.createElement('p');
@@ -111,11 +116,13 @@ function updateDisplayButtons(state) {
   });
 }
 
-function renderPeople(state, items) {
-  cleanupCharacterEffects(state.grid);
-  state.grid.replaceChildren();
-  state.message.hidden = true;
-  state.grid.dataset.display = state.display;
+function renderPeople(state, items, grid = state.grid) {
+  if (grid === state.grid) {
+    cleanupCharacterEffects(grid);
+    state.message.hidden = true;
+  }
+  grid.replaceChildren();
+  grid.dataset.display = state.display;
   for (const item of items) {
     const userId = String(item.user_id || '').trim();
     if (!userId) continue;
@@ -166,21 +173,34 @@ function renderPeople(state, items) {
     xp.title = `다음 레벨까지 ${progress.max - progress.value} XP`;
     link.append(state.display === 'photo' ? avatar : renderScene(item), nickname, level, xp, progress, cta);
     card.append(link);
-    state.grid.append(card);
+    grid.append(card);
   }
-  if (state.display !== 'photo') prepareCharacterEffects(state.grid);
+  if (grid === state.grid && state.display !== 'photo') prepareCharacterEffects(grid);
 }
 
 function renderPagination(state, total) {
+  const disabled = state.busy;
+  const totalPages = Math.ceil(total / PAGE_SIZE);
   renderListPagination(state.pagination, {
     page: state.page,
-    totalPages: Math.ceil(total / PAGE_SIZE),
+    totalPages,
+    disabled,
     hrefForPage: (page) => pageHref({
       view: state.view,
       display: state.display,
       search: state.search,
       page,
     }),
+  });
+  syncListSwipe(state.grid, {
+    page: state.page,
+    totalPages,
+    disabled,
+    onPageChange: (page) => loadPage(state, { page, swipe: true }),
+    renderPreview(page, pane) {
+      const items = state.previewPages?.get(page);
+      if (items?.length) renderPeople(state, items, pane);
+    },
   });
 }
 
@@ -205,15 +225,36 @@ function clearSummary(state) {
   state.guestNote.hidden = true;
 }
 
-async function loadPage(state) {
+async function loadPage(state, { page = state.page, swipe = false } = {}) {
   if (!isActive(state)) return;
   const request = ++state.request;
+  const oldPage = state.page;
+  const oldItems = state.items;
+  const hasPreviousPreview = swipe && page - 1 === oldPage;
+  const isCurrent = () => isActive(state) && request === state.request;
   setBusy(state, true);
   state.status.textContent = `${state.view === 'today' ? '오늘 방문한 회원' : '회원'} 목록을 불러오는 중이야.`;
-  setMessage(state, '잠시만 기다려줘. 이웃들을 불러오고 있어.');
+  if (swipe) renderPagination(state, state.itemsTotal);
+  else setMessage(state, '잠시만 기다려줘. 이웃들을 불러오고 있어.');
+
+  const { view, search } = state;
+  function fetchWindow(first, limit = 2 * PAGE_SIZE) {
+    return loadSitePeople({ view, search, offset: (first - 1) * PAGE_SIZE, limit });
+  }
+
   try {
-    const data = await loadSitePeople({ view: state.view, search: state.search, offset: (state.page - 1) * PAGE_SIZE, limit: PAGE_SIZE });
-    if (!isActive(state) || request !== state.request) return;
+    // Request the current page and a neighboring preview in one authorized read.
+    let first = !hasPreviousPreview && page > 1 ? page - 1 : page;
+    let data = await fetchWindow(first);
+    if (!isCurrent()) return;
+    let validPage = Math.min(page, Math.max(1, Math.ceil((Number(data.total) || 0) / PAGE_SIZE)));
+    if (data.access === 'allowed' && validPage < first) {
+      first = Math.max(1, validPage - 1);
+      data = await fetchWindow(first);
+      if (!isCurrent()) return;
+      validPage = Math.min(page, Math.max(1, Math.ceil((Number(data.total) || 0) / PAGE_SIZE)));
+    }
+
     state.form.hidden = false;
     if (data.access === 'login_required') {
       clearSummary(state);
@@ -229,33 +270,53 @@ async function loadPage(state) {
       setMessage(state, '목록을 확인할 수 있는 권한이 없어.');
       return;
     }
+
     const total = renderSummary(state, data);
     state.itemsTotal = total;
-    if (state.page > Math.max(1, Math.ceil(total / PAGE_SIZE))) {
-      state.page = Math.max(1, Math.ceil(total / PAGE_SIZE));
-      history.replaceState(history.state, '', pageHref({ view: state.view, display: state.display, search: state.search, page: state.page }));
-      await loadPage(state);
-      return;
-    }
+    state.page = validPage;
+    const href = () => pageHref({ view: state.view, display: state.display, search: state.search, page: validPage });
+    if (swipe && validPage !== oldPage) history.pushState({ pjax: true }, '', href());
+    else if (validPage !== page) history.replaceState(history.state, '', href());
+
     state.status.textContent = state.search
       ? `‘${state.search}’ 검색 결과 ${total.toLocaleString('ko-KR')}명`
       : `${state.view === 'today' ? '오늘 방문한 회원' : '함께하는 회원'} ${total.toLocaleString('ko-KR')}명 · 프로필을 눌러 이웃을 만나봐.`;
-    const items = Array.isArray(data.items) ? data.items : [];
+    const allItems = Array.isArray(data.items) ? data.items : [];
+    const pages = new Map();
+    if (swipe && Math.abs(validPage - oldPage) === 1 && oldItems?.length) {
+      pages.set(oldPage, oldItems);
+    }
+    for (let offset = 0; offset < allItems.length; offset += PAGE_SIZE) {
+      pages.set(first + offset / PAGE_SIZE, allItems.slice(offset, offset + PAGE_SIZE));
+    }
+    const items = pages.get(validPage) ?? [];
     if (!items.length) {
       setMessage(state, state.search ? '일치하는 닉네임이 없어. 다른 닉네임으로 찾아봐.' : state.view === 'today' ? '아직 오늘 방문한 회원이 없어.' : '표시할 회원이 아직 없어.');
       return;
     }
     state.items = items;
+    state.previewPages = pages;
     renderPeople(state, items);
-    renderPagination(state, total);
+
+    const next = validPage + 1;
+    if (next <= Math.ceil(total / PAGE_SIZE) && !pages.has(next)) {
+      void fetchWindow(next, PAGE_SIZE).then((preview) => {
+        if (isCurrent() && preview.access === 'allowed') pages.set(next, preview.items);
+      }).catch(() => {});
+    }
   } catch (error) {
-    if (!isActive(state) || request !== state.request) return;
+    if (!isCurrent()) return;
     console.warn('[community-members] list load failed:', error?.message || error);
-    clearSummary(state);
     state.status.textContent = '목록을 불러오지 못했어.';
-    setMessage(state, '잠시 후 다시 시도해줘.', { actionText: '다시 불러오기', retry: true });
+    if (!swipe) {
+      clearSummary(state);
+      setMessage(state, '잠시 후 다시 시도해줘.', { actionText: '다시 불러오기', retry: true });
+    }
   } finally {
-    if (isActive(state) && request === state.request) setBusy(state, false);
+    if (isCurrent()) {
+      setBusy(state, false);
+      if (state.items.length && state.message.hidden) renderPagination(state, state.itemsTotal);
+    }
   }
 }
 

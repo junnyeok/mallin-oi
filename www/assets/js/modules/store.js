@@ -1,4 +1,5 @@
 import { renderListPagination } from './list-pagination.js';
+import { syncListSwipe } from './list-swipe.js';
 import {
   configureBgmPlaybackSession,
   isBgmPlaybackForeground,
@@ -1195,13 +1196,19 @@ async function initStorePage() {
 
     currentPage = Math.min(Math.max(1, Number(page) || 1), totalPages);
 
-    const startIndex = (currentPage - 1) * STORE_PAGE_SIZE;
-    const pageItems = filtered.slice(startIndex, startIndex + STORE_PAGE_SIZE);
-
     const listState = {
       category: currentCategory, sortKey: currentSortKey,
       direction: currentSortDirection, page: currentPage,
     };
+
+    function renderCards(pageNumber) {
+      const start = (pageNumber - 1) * STORE_PAGE_SIZE;
+      return filtered.slice(start, start + STORE_PAGE_SIZE).map((item) =>
+        renderStoreCard(item, {
+          detailHref: storeListStateHref(getStoreItemDetailHref(item.id), { ...listState, page: pageNumber }),
+        }),
+      ).join('');
+    }
     // 현재 기록만 갱신하여 필터 클릭이 뒤로가기 기록을 늘리지 않게 한다.
     const listHref = storeListStateHref(window.location.href, listState);
     if (listHref !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
@@ -1213,9 +1220,7 @@ async function initStorePage() {
       button.setAttribute('aria-pressed', String(active));
     });
     updateSortControls();
-    gridEl.innerHTML = pageItems.map((item) => renderStoreCard(item, {
-      detailHref: storeListStateHref(getStoreItemDetailHref(item.id), listState),
-    })).join('');
+    gridEl.innerHTML = renderCards(currentPage);
     prepareCharacterEffects(gridEl);
 
     if (emptyEl) {
@@ -1229,6 +1234,15 @@ async function initStorePage() {
         onPageChange: (page) => render(currentCategory, { page, shouldScroll: true }),
       });
     }
+
+    syncListSwipe(gridEl, {
+      page: currentPage,
+      totalPages,
+      onPageChange: (page) => render(currentCategory, { page }),
+      renderPreview(page, pane) {
+        pane.innerHTML = renderCards(page);
+      },
+    });
 
     if (shouldScroll) {
       scrollToStoreSection();

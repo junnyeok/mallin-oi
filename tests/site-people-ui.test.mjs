@@ -12,14 +12,16 @@ class Element {
   addEventListener(){}
   insertAdjacentHTML(where,html){this.effectHtml=html;}
 }
-async function run({view='today',data,error,signOut=false,display='photo'}){
+async function run({view='today',data,error,signOut=false,display='photo',search=''}){
  const root=new Element();root.isConnected=true;
- const state={root,view,display,search:'',page:1,request:0};
+ const state={root,view,display,search,page:1,request:0,historyUrls:[]};
  for(const key of ['refresh','submit','status','grid','message','pagination','totalLabel','total','guestNote','form'])state[key]=new Element();
  state.pagination.ownerDocument={createElement(tag){return Object.assign(new Element(), {tagName:tag.toUpperCase()});}};
  state.total.textContent='99';state.guestNote.hidden=false;
  let authHandler;
- const context={renderListPagination,getProfileBackgroundByItemId:id=>id?{pcImagePath:'/background.png',mobileImagePath:'/background-mobile.png'}:null,getProfileFrameByItemId:id=>id?{pcImagePath:'/frame.png',mobileImagePath:'/frame-mobile.png'}:null,getCharacterEffectRenderMeta:id=>id?{itemId:id}:null,renderCharacterEffectHtml:effect=>'<effect>'+effect.itemId+'</effect>',cleanupCharacterEffects:()=>{},prepareCharacterEffects:()=>{},supabase:{auth:{onAuthStateChange:fn=>{authHandler=fn;}}},window:{location:{href:'https://mallin-oi.com/community-members.html?view='+view,origin:'https://mallin-oi.com'}},document:{querySelector:()=>root,body:{dataset:{page:'community-members'}},createElement:()=>new Element()},URL,console:{warn(){}},loadSitePeople:async()=>{if(error)throw error;return data;},state};
+ const context={renderListPagination,syncListSwipe:(_list, options)=>{state.swipe=options;},
+ history:{pushState:(_state,_unused,url)=>state.historyUrls.push(url),replaceState:(_state,_unused,url)=>state.historyUrls.push(url)},
+ getProfileBackgroundByItemId:id=>id?{pcImagePath:'/background.png',mobileImagePath:'/background-mobile.png'}:null,getProfileFrameByItemId:id=>id?{pcImagePath:'/frame.png',mobileImagePath:'/frame-mobile.png'}:null,getCharacterEffectRenderMeta:id=>id?{itemId:id}:null,renderCharacterEffectHtml:effect=>'<effect>'+effect.itemId+'</effect>',cleanupCharacterEffects:()=>{},prepareCharacterEffects:()=>{},supabase:{auth:{onAuthStateChange:fn=>{authHandler=fn;}}},window:{location:{href:'https://mallin-oi.com/community-members.html?view='+view,origin:'https://mallin-oi.com'}},document:{querySelector:()=>root,body:{dataset:{page:'community-members'}},createElement:()=>new Element()},URL,console:{warn(){}},loadSitePeople:async(options)=>{if(error)throw error;return typeof data==='function'? data(options):data;},state};
  await vm.runInNewContext(source+';states.set(state.root,state);loadPage(state);',context);
  if(signOut){
    const start=source.indexOf('    supabase.auth.onAuthStateChange(');
@@ -69,4 +71,32 @@ test('member page links retain their filters and switch groups after five pages'
  assert.equal(url.searchParams.get('view'), 'members');
  assert.equal(url.searchParams.get('cards'), 'photo');
  assert.equal(url.searchParams.get('page'), '6');
+});
+
+
+test('member swipe previews and opens the adjacent page while retaining search and display', async () => {
+ const people=Array.from({length:55},(_,index)=>({user_id:String(index+1),nickname:'오이 '+(index+1)}));
+ const state=await run({
+  view:'members',search:'오이',display:'photo',
+  data:({offset,limit})=>({access:'allowed',items:people.slice(offset,offset+limit),total:people.length}),
+ });
+ const preview=new Element();
+ state.swipe.renderPreview(2,preview);
+ assert.equal(preview.children[0].children[0].href,'./profile.html?user=25');
+
+ await state.swipe.onPageChange(2);
+ assert.equal(state.page,2);
+ assert.equal(state.items[0].user_id,'25');
+ const address=new URL(state.historyUrls.at(-1),'https://mallin-oi.com');
+ assert.equal(address.searchParams.get('q'),'오이');
+ assert.equal(address.searchParams.get('cards'),'photo');
+ assert.equal(address.searchParams.get('page'),'2');
+ state.swipe.renderPreview(1,preview);
+ assert.equal(preview.children[0].children[0].href,'./profile.html?user=1');
+ state.swipe.renderPreview(3,preview);
+ assert.equal(preview.children[0].children[0].href,'./profile.html?user=49');
+
+ await state.swipe.onPageChange(1);
+ assert.equal(state.page,1);
+ assert.equal(state.items[0].user_id,'1');
 });

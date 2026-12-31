@@ -128,6 +128,7 @@ export function appendItemOrderButton(card, options) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'item-order-button';
+  button.dataset.listSwipeIgnore = '';
   button.textContent = '↔';
   card.dataset.orderItemId = options.itemId;
   const item = options.items.find(item => item.id === options.itemId);
@@ -195,7 +196,8 @@ export function appendItemOrderButton(card, options) {
     const cards = getCards();
     const parent = card.parentElement;
     const hiddenCards = cards.filter(el => el.classList.contains('inventory-item-hidden'));
-    const pager = parent.parentElement?.querySelector(':scope > .inventory-pagination');
+    const inventorySection = parent.closest('.profile-character-inventory');
+    const pager = inventorySection?.querySelector(':scope > .inventory-pagination');
     const pagerWasHidden = pager?.hidden;
     let scroller = parent;
     while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;

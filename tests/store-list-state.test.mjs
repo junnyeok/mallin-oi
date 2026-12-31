@@ -17,6 +17,7 @@ async function harness(search = '') {
   const window = { location: new URL('https://example.com/shop/store.html' + search) };
   const state = {pjax: true, unrelated: 42};
   let replacements = 0;
+  let swipe;
   window.history = { state, replaceState(s,_,href) { assert.equal(s,state); replacements++; window.location = new URL(href,window.location); } };
   const items = Array.from({length: 12},(_,i)=>({id:'char'+i,category:'character',price:i,releaseDate:'2026-11-10'}));
   items.push({id:'skin',category:'skin',price:99,releaseDate:'2026-11-10'});
@@ -24,13 +25,14 @@ async function harness(search = '') {
     $: s => s==='#storeGrid'?grid:s==='[data-store-sort-direction]'?direction:null,
     $all:s=>s==='[data-store-filter]'?filters:sorts,
     prepareCharacterEffects(){}, loadMyPickles:async()=>null,
+    syncListSwipe(target, options) { assert.equal(target, grid); swipe = options; },
     loadStoreAccount:async()=>({loginHref: () => './login.html'}),
     getStoreItemDetailHref:id=>'./store-item.html?id='+id,
     renderStoreCard:(item,options)=>JSON.stringify({id:item.id,href:options.detailHref})+'\n',
   });
   vm.runInContext(code,ctx);
   await ctx.initStorePage();
-  return {ctx,grid,filters,sorts,direction,window,replacements:()=>replacements};
+  return {ctx,grid,filters,sorts,direction,window,replacements:()=>replacements,get swipe(){return swipe;}};
 }
 
 test('직접 상점 방문은 전체·출시일 내림차순이며 불필요한 history 기록이 없다', async()=>{
@@ -61,6 +63,24 @@ test('필터·정렬 변경은 현재 URL만 갱신하고 페이지를 1로 재�
   assert.equal(h.window.location.searchParams.get('sort'),'price');
   assert.equal(h.window.location.searchParams.get('direction'),'asc');
 });
+
+test('상점 스와이프는 옆 페이지에 실제 상품을 표시하고 페이지 상태를 이어서 반영한다', async () => {
+  const h = await harness('?category=character&sort=price&direction=asc');
+  assert.equal(h.swipe.page, 1);
+  assert.equal(h.swipe.totalPages, 2);
+
+  const preview = { innerHTML: '' };
+  h.swipe.renderPreview(2, preview);
+  const firstItem = JSON.parse(preview.innerHTML.trim().split('\n')[0]);
+  assert.equal(firstItem.id, 'char8');
+  assert.equal(new URL(firstItem.href, h.window.location).searchParams.get('page'), '2');
+
+  h.swipe.onPageChange(2);
+  assert.equal(h.swipe.page, 2);
+  assert.equal(h.window.location.searchParams.get('page'), '2');
+  assert.equal(h.grid.innerHTML, preview.innerHTML);
+});
+
 test('잘못된 필터·정렬·페이지를 안전하게 기본값으로 되돌리고 범위를 제한한다',async()=>{
   const h=await harness('?category=invalid&sort=bad&direction=bad&page=-2');
   assert.equal(h.window.location.search,'');

@@ -1,6 +1,6 @@
 // sw.js
 
-const SITE_VERSION = '20261231-01';
+const SITE_VERSION = '20261231-02';
 
 const STATIC_CACHE = `mallin-static-${SITE_VERSION}`;
 const HTML_CACHE = `mallin-html-${SITE_VERSION}`;
@@ -69,6 +69,7 @@ const APP_SHELL_FILES = [
   './assets/js/modules/saved-articles.js',
   './assets/js/modules/saved-articles-page.js',
   './assets/js/modules/list-pagination.js',
+  './assets/js/modules/list-swipe.js',
   './assets/js/modules/profile-appearance.js',
 
   './images/favicon.ico',

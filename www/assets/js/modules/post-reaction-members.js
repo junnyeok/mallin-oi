@@ -2,6 +2,7 @@ import { publicProfileHref } from './auth-store.js';
 import { cleanupCharacterEffects, prepareCharacterEffects } from './character-effects.js';
 import { getAvatarSrc, renderScene } from './community-members.js';
 import { PAGES_PER_GROUP, renderListPagination } from './list-pagination.js';
+import { syncListSwipe } from './list-swipe.js';
 import { getReactionPostSecret, rememberReactionPostSecret } from './post-reaction-access.js';
 import { loadPostById } from './posts-repo.js';
 import { supabase } from './supabase-client.js';
@@ -56,6 +57,17 @@ function memberCard(row) {
   return card;
 }
 
+function memberCards(rows) {
+  const seen = new Set();
+  const cards = [];
+  for (const row of rows) {
+    if (!row?.id || seen.has(row.id) || !REACTION_LABELS.has(row.reaction_type)) continue;
+    seen.add(row.id);
+    cards.push(memberCard(row));
+  }
+  return cards;
+}
+
 export async function initPostReactionMembers() {
   if (document.body.dataset.page !== 'post-reaction-members') return;
   const list = document.getElementById('postReactionMembersList');
@@ -99,6 +111,8 @@ export async function initPostReactionMembers() {
   let retryPage = 1;
   let generation = 0;
   let loading = false;
+  let currentRows = [];
+  let previewPages = new Map();
   const isCurrent = (request) => !signal.aborted && list.isConnected && request === generation;
 
   function renderPager(disabled = false) {
@@ -108,6 +122,16 @@ export async function initPostReactionMembers() {
       disabled,
       onPageChange: (nextPage) => void load(nextPage),
     });
+    syncListSwipe(list, {
+      page,
+      totalPages,
+      disabled,
+      onPageChange: (nextPage) => load(nextPage),
+      renderPreview(nextPage, pane) {
+        const rows = previewPages.get(nextPage);
+        if (rows?.length) pane.replaceChildren(...memberCards(rows));
+      },
+    });
   }
 
   function resetMembers() {
@@ -116,6 +140,8 @@ export async function initPostReactionMembers() {
     page = 1;
     totalPages = 1;
     retryPage = 1;
+    currentRows = [];
+    previewPages.clear();
     renderPager();
   }
 
@@ -133,7 +159,7 @@ export async function initPostReactionMembers() {
     const offset = (targetPage - 1) * PAGE_SIZE;
     const groupEnd = Math.ceil(targetPage / PAGES_PER_GROUP) * PAGES_PER_GROUP;
     const nextGroupOffset = groupEnd * PAGE_SIZE;
-    const limit = Math.min(RPC_ROW_LIMIT, nextGroupOffset - offset + 1);
+    const limit = Math.min(RPC_ROW_LIMIT, nextGroupOffset - offset + PAGE_SIZE);
     const result = await requestRows(secret, offset, limit);
     if (!isCurrent(request) || result.error) return result;
     if (!Array.isArray(result.data)) throw new Error('Invalid reaction member list');
@@ -147,7 +173,12 @@ export async function initPostReactionMembers() {
       if (!Array.isArray(nextGroup.data)) throw new Error('Invalid reaction member list');
       if (nextGroup.data.length) availablePages = groupEnd + 1;
     }
-    return { rows: result.data.slice(0, PAGE_SIZE), page: targetPage, totalPages: availablePages };
+    return {
+      rows: result.data.slice(0, PAGE_SIZE),
+      nextRows: result.data.slice(PAGE_SIZE, PAGE_SIZE * 2),
+      page: targetPage,
+      totalPages: availablePages,
+    };
   }
 
   async function load(targetPage = 1, secret = getReactionPostSecret(id), submitted = false) {
@@ -182,16 +213,16 @@ export async function initPostReactionMembers() {
       password.value = '';
       unlock.hidden = true;
       retry.hidden = true;
+      const previousRows = result.page === page + 1 ? currentRows : previewPages.get(result.page - 1);
       page = result.page;
       totalPages = result.totalPages;
+      currentRows = result.rows;
+      previewPages = new Map([
+        [page - 1, previousRows],
+        [page + 1, result.nextRows],
+      ]);
 
-      const seen = new Set();
-      const cards = [];
-      for (const row of result.rows) {
-        if (!row?.id || seen.has(row.id) || !REACTION_LABELS.has(row.reaction_type)) continue;
-        seen.add(row.id);
-        cards.push(memberCard(row));
-      }
+      const cards = memberCards(currentRows);
       cleanupCharacterEffects(list);
       list.replaceChildren(...cards);
       cards.forEach(prepareCharacterEffects);

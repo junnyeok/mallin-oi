@@ -1,4 +1,5 @@
 import { renderListPagination } from './list-pagination.js';
+import { syncListSwipe } from './list-swipe.js';
 import { getSavedArticles as getLegacyArticles, removeArticle as removeLegacyArticle, savedArticlesChanged } from './saved-articles.js';
 
 const PAGE_SIZE = 10;
@@ -42,18 +43,13 @@ async function loadSavedArticlesPage(page) {
     list.hidden = true;
     empty.hidden = true;
     renderListPagination(pager, { page: currentPage, totalPages: 0 });
+    syncListSwipe(list, { page: currentPage, totalPages: 0 });
   }
 
-  function render(articles, removeArticle, { showSnapshot = false } = {}) {
-    const totalPages = Math.ceil(articles.length / PAGE_SIZE);
-    currentPage = Math.min(currentPage, Math.max(1, totalPages));
-    const start = (currentPage - 1) * PAGE_SIZE;
+  function fillPage(target, articles, { showSnapshot, removeArticle }) {
+    target.replaceChildren();
 
-    empty.hidden = articles.length > 0;
-    list.hidden = articles.length === 0;
-    list.replaceChildren();
-
-    for (const article of articles.slice(start, start + PAGE_SIZE)) {
+    for (const article of articles) {
       const item = element('li', 'saved-articles__item');
       const row = element('div', 'saved-articles__row');
       const link = element(article.url ? 'a' : 'div', 'saved-articles__link');
@@ -66,7 +62,7 @@ async function loadSavedArticlesPage(page) {
       const remove = element('button', 'saved-articles__remove', '저장 취소');
       remove.type = 'button';
       remove.setAttribute('aria-label', article.title + ' 저장 취소');
-      remove.addEventListener('click', async () => {
+      if (removeArticle) remove.addEventListener('click', async () => {
         remove.disabled = true;
         try {
           await removeArticle(article.id);
@@ -87,15 +83,35 @@ async function loadSavedArticlesPage(page) {
         snapshot.append(element('summary', '', '기기에 저장한 본문'), element('p', '', article.body));
         item.append(snapshot);
       }
-      list.append(item);
+      target.append(item);
+    }
+  }
+
+  function render(articles, removeArticle, { showSnapshot = false } = {}) {
+    const totalPages = Math.ceil(articles.length / PAGE_SIZE);
+    currentPage = Math.min(currentPage, Math.max(1, totalPages));
+
+    function itemsOnPage(page) {
+      const start = (page - 1) * PAGE_SIZE;
+      return articles.slice(start, start + PAGE_SIZE);
     }
 
-    renderListPagination(pager, {
+    function changePage(nextPage) {
+      currentPage = nextPage;
+      render(articles, removeArticle, { showSnapshot });
+    }
+
+    empty.hidden = articles.length > 0;
+    list.hidden = articles.length === 0;
+    fillPage(list, itemsOnPage(currentPage), { showSnapshot, removeArticle });
+
+    renderListPagination(pager, { page: currentPage, totalPages, onPageChange: changePage });
+    syncListSwipe(list, {
       page: currentPage,
       totalPages,
-      onPageChange(nextPage) {
-        currentPage = nextPage;
-        render(articles, removeArticle, { showSnapshot });
+      onPageChange: changePage,
+      renderPreview(nextPage, pane) {
+        fillPage(pane, itemsOnPage(nextPage), { showSnapshot });
       },
     });
   }

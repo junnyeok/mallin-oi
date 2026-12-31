@@ -18,6 +18,7 @@ import {
   groupRepliesByThread,
 } from './inquiry-board-repo.js';
 import { renderListPagination } from './list-pagination.js';
+import { syncListSwipe } from './list-swipe.js';
 
 function $(id) {
   return document.getElementById(id);
@@ -271,18 +272,28 @@ export async function initInquiryBoard(config) {
     const totalPages = Math.max(1, Math.ceil(state.threads.length / PER_PAGE));
     state.page = Math.min(Math.max(1, state.page), totalPages);
 
-    const start = (state.page - 1) * PER_PAGE;
-    const pageItems = state.threads.slice(start, start + PER_PAGE);
+    function itemsOnPage(page) {
+      const start = (page - 1) * PER_PAGE;
+      return state.threads.slice(start, start + PER_PAGE);
+    }
 
+    function changePage(page) {
+      state.page = page;
+      render();
+    }
+
+    const pageItems = itemsOnPage(state.page);
     listEl.innerHTML = pageItems.length
       ? pageItems.map(renderThread).join('')
       : `<div class="suggestion-empty">${escapeHtml(config.emptyText)}</div>`;
-    renderListPagination(pagerEl, {
+
+    renderListPagination(pagerEl, { page: state.page, totalPages, onPageChange: changePage });
+    syncListSwipe(listEl, {
       page: state.page,
       totalPages,
-      onPageChange(page) {
-        state.page = page;
-        render();
+      onPageChange: changePage,
+      renderPreview(page, pane) {
+        pane.innerHTML = itemsOnPage(page).map(renderThread).join('');
       },
     });
     for (const item of pageItems) {
