@@ -2830,7 +2830,58 @@ export const STORE_ITEMS = [
     new Date(Date.UTC(2026, 6, 6 - index)).toISOString().slice(0, 10),
 }));
 
+const WINTER_BOX_ID = 'winter-edition-box';
+const winterBoxPreview =
+  window.location.protocol === 'http:' &&
+  ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname) &&
+  !window.Capacitor?.isNativePlatform?.();
+const winterBoxLive =
+  window.location.protocol === 'https:' &&
+  ['mallin-oi.com', 'www.mallin-oi.com'].includes(window.location.hostname);
+const winterBoxSkins = [
+    ['char-paprika-girl', '파프리카걸', '겨울 코트', 'paprikagirl-winter-coat'],
+    ['char-brocolli', '브로콜리 알바생', '파란 패딩', 'broccoli-winter-blue-puffer'],
+    ['char-cucumber-girl', '오이소녀', '눈꽃 케이프', 'cucumbergirl-winter-cape'],
+    ['char-cucumber-boy', '오이소년', '겨울 아노락', 'cucumberboy-winter-anorak'],
+    ['char-cucumber', '기본오이', '포근한 니트', 'cucumber-winter-knit'],
+    ['char-eggplant', '가지소년', '더플코트', 'eggplant-boy-winter-duffle'],
+    ['char-fat-avocado', '아보카도', '겨울 카페룩', 'avocado-winter-cafe'],
+    ['char-grilled-egg', '구운계란 형님', '겨울 트레이닝복', 'grilled-egg-winter-training'],
+    ['char-egg-potato', '알감자 교수님', '겨울 코트', 'potato-professor-winter-coat'],
+    ['char-teto-carrot', '테토당근', '겨울 로커룩', 'teto-carrot-winter-rocker'],
+    ['char-tomato', '방울토마토리토', '울 재킷', 'tomatorito-winter-wool-jacket'],
+].map(([characterCode, character, outfit, code]) => ({
+    code,
+    characterCode,
+    character,
+    outfit,
+    label: `${character} · ${outfit}`,
+    imagePath: withAssetVersion(`./images/skins/${code}.png`),
+}));
+if (winterBoxPreview || winterBoxLive) {
+  STORE_ITEMS.unshift({
+    id: WINTER_BOX_ID,
+    name: '겨울 에디션 랜덤 박스',
+    category: 'skin',
+    badge: '랜덤 박스',
+    icon: '🎁',
+    thumbImagePath: withAssetVersion('./images/skins/winter-edition-box.png'),
+    rewardSoundPath: withAssetVersion('./assets/mp3/mallinoi-reward.mp3'),
+    price: 1000,
+    state: winterBoxPreview ? '체험용' : '판매 중',
+    description: `겨울 스킨 ${winterBoxSkins.length}종 중 한 벌을 뽑아 봐!`,
+    detailDescription: '상자를 열 때마다 겨울 스킨 한 벌이 나와. 이미 뽑은 스킨은 다시 나오지 않아.',
+    previewImages: winterBoxSkins,
+    releaseDate: '2026-12-31',
+    isPurchasable: winterBoxLive,
+    notifyRelease: false,
+    isRandomBox: true,
+    isLocalRandomBox: winterBoxPreview,
+  });
+}
+
 const FEATURED_STORE_ITEM_PRIORITY = [
+  WINTER_BOX_ID,
   SLOW_BREW_BGM_ITEM_ID,
   STAY_A_LITTLE_BGM_ITEM_ID,
   CHRISTMAS_BGM_ITEM_ID,
@@ -3196,6 +3247,15 @@ export const CHARACTER_SKIN_CATALOG = [
     display_order: 1001,
     store_item_id: 'character-eggplant-01',
   },
+  ...(winterBoxLive ? winterBoxSkins.map((skin, index) => ({
+    character_code: skin.characterCode,
+    skin_code: skin.code,
+    skin_name: skin.label,
+    image_path: skin.imagePath,
+    display_order: 1101 + index,
+    store_item_id: null,
+    random_box_reward: true,
+  })) : []),
 ];
 
 export function getCharacterCatalogItemByCode(characterCode = '') {

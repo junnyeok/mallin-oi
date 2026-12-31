@@ -899,7 +899,7 @@ async function loadMyEquippedCharacterImageUrl({ supabase }, userId, signal) {
   );
 }
 
-function bindStoreAccount(root, { render, loadDetails = () => ({}) }) {
+function bindStoreAccount(root, { render, loadDetails = () => ({}), loadSnapshot }) {
   storeAccountCleanup?.();
   const lifetime = new AbortController();
   const { signal } = lifetime;
@@ -965,6 +965,10 @@ function bindStoreAccount(root, { render, loadDetails = () => ({}) }) {
     if (observedUserId === undefined) observedUserId = user.id;
     if (observedUserId && observedUserId !== user.id) {
       throw new Error('계정 변경을 확인하고 있어.');
+    }
+    if (loadSnapshot) {
+      const snapshot = await loadSnapshot(account, readSignal);
+      return { ...snapshot, status: 'ready', account, user };
     }
     const [balance, details] = await Promise.all([
       loadMyPickles(account, user.id, readSignal),
@@ -1459,6 +1463,27 @@ async function initStoreItemPage() {
         </div>
       </div>
     `;
+    return;
+  }
+
+  if (item.isRandomBox) {
+    destroyStoreItemBgmPreview();
+    const { renderWinterBox } = await importVersioned('./winter-box.js');
+    if (root.isConnected) {
+      const backHref = storeListStateHref('./store.html', readStoreListState());
+      const connect = item.isLocalRandomBox ? null : render => bindStoreAccount(root, {
+        render,
+        async loadSnapshot({ supabase }, signal) {
+          const { data, error } = await supabase.rpc('get_winter_box_status').abortSignal(signal).single();
+          if (error) throw error;
+          if (!Number.isSafeInteger(data?.balance) || !Array.isArray(data?.owned_codes)) {
+            throw new Error('겨울 상자 보유 정보를 확인하지 못했어.');
+          }
+          return { balance: data.balance, codes: data.owned_codes };
+        },
+      });
+      renderWinterBox(root, item, backHref, notifyStoreItemBgmPreview, connect);
+    }
     return;
   }
 

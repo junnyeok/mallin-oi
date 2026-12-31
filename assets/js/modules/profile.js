@@ -1351,7 +1351,10 @@ function getSafeSkinRows(skinRows = [], characterRows = []) {
     }),
   );
 
-  const merged = CHARACTER_SKIN_CATALOG.map((item) => {
+  const visibleSkins = CHARACTER_SKIN_CATALOG.filter(
+    (item) => !item.random_box_reward || ownedMap.has(item.skin_code),
+  );
+  const merged = visibleSkins.map((item) => {
     const skinCode = String(item?.skin_code || '').trim() || DEFAULT_SKIN_CODE;
     const requirement = getSkinParentRequirementBySkinCode(skinCode);
     const owned = ownedMap.get(skinCode);

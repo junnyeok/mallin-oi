@@ -11,7 +11,7 @@ export function buildStoreReleaseCatalog(storeItems) {
   const releases = new Map();
 
   for (const item of storeItems) {
-    if (item.isPurchasable !== true || !STORE_RELEASE_STATES.has(item.state)) {
+    if (item.notifyRelease === false || item.isPurchasable !== true || !STORE_RELEASE_STATES.has(item.state)) {
       continue;
     }
 
