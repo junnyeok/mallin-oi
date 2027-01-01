@@ -2883,7 +2883,7 @@ const winterBoxPreview =
 const winterBoxLive =
   window.location.protocol === 'https:' &&
   ['mallin-oi.com', 'www.mallin-oi.com'].includes(window.location.hostname);
-const winterBoxSkins = [
+export const WINTER_BOX_SKINS = [
     ['char-paprika-girl', '파프리카걸', '겨울 코트', 'paprikagirl-winter-coat'],
     ['char-brocolli', '브로콜리 알바생', '파란 패딩', 'broccoli-winter-blue-puffer'],
     ['char-cucumber-girl', '오이소녀', '눈꽃 케이프', 'cucumbergirl-winter-cape'],
@@ -2914,9 +2914,9 @@ if (winterBoxPreview || winterBoxLive) {
     rewardSoundPath: withAssetVersion('./assets/mp3/mallinoi-reward.mp3'),
     price: 1000,
     state: winterBoxPreview ? '체험용' : '판매 중',
-    description: `겨울 스킨 ${winterBoxSkins.length}종 중 한 벌을 뽑아 봐!`,
+    description: `겨울 스킨 ${WINTER_BOX_SKINS.length}종 중 한 벌을 뽑아 봐!`,
     detailDescription: '상자를 열 때마다 겨울 스킨 한 벌이 나와. 이미 뽑은 스킨은 다시 나오지 않아.',
-    previewImages: winterBoxSkins,
+    previewImages: WINTER_BOX_SKINS,
     releaseDate: '2026-12-31',
     isPurchasable: winterBoxLive,
     isRandomBox: true,
@@ -3318,7 +3318,7 @@ export const CHARACTER_SKIN_CATALOG = [
     display_order: 1001,
     store_item_id: 'character-eggplant-01',
   },
-  ...(winterBoxLive ? winterBoxSkins.map((skin, index) => ({
+  ...(winterBoxLive ? WINTER_BOX_SKINS.map((skin, index) => ({
     character_code: skin.characterCode,
     skin_code: skin.code,
     skin_name: skin.label,

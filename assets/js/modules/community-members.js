@@ -2,12 +2,26 @@ import { renderListPagination } from './list-pagination.js';
 import { syncListSwipe } from './list-swipe.js';
 import { loadSitePeople } from './site-people-data.js';
 import { supabase } from './supabase-client.js';
-import { getProfileBackgroundByItemId, getProfileFrameByItemId, getCharacterEffectRenderMeta } from './store-data.js';
+import {
+  CHARACTER_SKIN_CATALOG,
+  WINTER_BOX_SKINS,
+  getProfileBackgroundByItemId,
+  getProfileFrameByItemId,
+  getCharacterEffectRenderMeta,
+} from './store-data.js';
 import { prepareCharacterEffects, cleanupCharacterEffects, renderCharacterEffectHtml } from './character-effects.js';
 
 const PAGE_SIZE = 24;
 const DEFAULT_AVATAR = './images/logo-home.png';
+const TALL_CARD_CHARACTER_CODES = new Set([
+  'char-brocolli',
+  'char-paprika-girl',
+  'char-cucumber-girl',
+  'char-cucumber-boy',
+]);
 const states = new WeakMap();
+const cardCharacterFits = new Map();
+let characterSampleCanvas;
 let lifecycleBound = false;
 
 function getView() {
@@ -68,6 +82,59 @@ export function getAvatarSrc(value, fallback = DEFAULT_AVATAR) {
   return fallback;
 }
 
+function fitCardCharacter(image) {
+  const url = new URL(image.src);
+  if (url.origin !== window.location.origin || !/^\/images\/(characters|skins)\//.test(url.pathname)) return;
+
+  let fit = cardCharacterFits.get(url.href);
+  if (!fit) {
+    if (!image.naturalWidth || !image.naturalHeight) return;
+    // Measure just enough of the transparent artwork to size the visible sprite consistently.
+    const scale = 160 / Math.max(image.naturalWidth, image.naturalHeight);
+    const width = Math.max(1, Math.round(image.naturalWidth * scale));
+    const height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const canvas = characterSampleCanvas ??= document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (!context) return;
+
+    let alpha;
+    try {
+      context.drawImage(image, 0, 0, width, height);
+      alpha = context.getImageData(0, 0, width, height).data;
+    } catch {
+      return;
+    }
+    let top = height;
+    let bottom = -1;
+    for (let offset = 3; offset < alpha.length; offset += 4) {
+      if (alpha[offset] < 48) continue;
+      const row = Math.floor((offset - 3) / (width * 4));
+      top = Math.min(top, row);
+      bottom = row;
+    }
+    if (bottom < top) return;
+
+    const isTallCharacter = (code, path) => TALL_CARD_CHARACTER_CODES.has(code) &&
+      new URL(path, window.location.href).pathname === url.pathname;
+    const hasTallSilhouette = CHARACTER_SKIN_CATALOG.some(({ character_code, image_path }) =>
+      isTallCharacter(character_code, image_path),
+    ) || WINTER_BOX_SKINS.some(({ characterCode, imagePath }) => isTallCharacter(characterCode, imagePath));
+    // Match the knit cucumber for round silhouettes, leaving more room for taller proportions.
+    const targetHeight = hasTallSilhouette ? 100 : 85;
+    const visibleHeight = bottom - top + 1;
+    fit = {
+      height: targetHeight * height / visibleHeight,
+      bottom: -targetHeight * (height - bottom - 1) / visibleHeight,
+    };
+    cardCharacterFits.set(url.href, fit);
+  }
+  image.style.setProperty('--people-character-height', `${fit.height}%`);
+  image.style.setProperty('--people-character-bottom', `${fit.bottom}%`);
+  image.classList.add('is-height-normalized');
+}
+
 export function renderScene(item) {
   const scene = document.createElement('span');
   scene.className = 'people-card__scene';
@@ -83,10 +150,11 @@ export function renderScene(item) {
   character.className = 'character-effect-wrap people-card__character';
   const image = document.createElement('img');
   image.className = 'character-effect-character';
-  image.src = getAvatarSrc(item.character_image_url, './images/characters/cucumber.png');
   image.alt = '';
   image.loading = 'lazy';
+  image.addEventListener('load', () => fitCardCharacter(image));
   image.addEventListener('error', () => { image.src = './images/characters/cucumber.png'; }, {once: true});
+  image.src = getAvatarSrc(item.character_image_url, './images/characters/cucumber.png');
   character.append(image);
   const effect = getCharacterEffectRenderMeta(item.effect_item_id, 'profile');
   if (effect) character.insertAdjacentHTML('beforeend', renderCharacterEffectHtml(effect));

@@ -3,7 +3,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { renderListPagination } from '../assets/js/modules/list-pagination.js';
-const source=fs.readFileSync('assets/js/modules/community-members.js','utf8').replace(/^import .*;\n/gm,'').replace(/^export (?=(?:async )?function )/gm,'');
+const source=fs.readFileSync('assets/js/modules/community-members.js','utf8').replace(/^import [\s\S]*?;\n/gm,'').replace(/^export (?=(?:async )?function )/gm,'');
 class Element {
   constructor(){this.style={values:{},setProperty(key,value){this.values[key]=value;}};this.dataset={};this.children=[];this.attrs={};this.hidden=false;this.textContent='';this.classList={add(){}};}
   append(...items){this.children.push(...items);}
@@ -60,6 +60,48 @@ test('decorated cards use portrait backgrounds with the equipped character, fram
  assert.equal(scene.children[0].style.values['--people-background'],'url("/background-mobile.png")');
  assert.equal(scene.children[1].children[0].src,'https://mallin-oi.com/skin.png');
  assert.match(scene.children[1].effectHtml,/cha-fall-01/);
+});
+
+test('character cards size the visible artwork and align its feet using the transparent margins', () => {
+  const width = 80;
+  const height = 160;
+  const pixels = new Uint8ClampedArray(width * height * 4);
+  for (let row = 30; row < 130; row += 1) pixels[row * width * 4 + 3] = 255;
+  let samples = 0;
+  const images = [
+    './images/skins/demo.png',
+    './images/skins/demo.png',
+    'https://example.test/skins/demo.png',
+    './images/skins/tall-demo.png?v=profile',
+    './images/skins/winter-demo.png',
+  ].map(src => {
+    const image = new Element();
+    image.src = new URL(src, 'https://mallin-oi.com').href;
+    image.naturalWidth = width;
+    image.naturalHeight = height;
+    return image;
+  });
+  vm.runInNewContext(source + ';images.forEach(fitCardCharacter);', {
+    URL,
+    images,
+    CHARACTER_SKIN_CATALOG: [{ character_code: 'char-brocolli', image_path: './images/skins/tall-demo.png?v=catalog' }],
+    WINTER_BOX_SKINS: [{ characterCode: 'char-cucumber-girl', imagePath: './images/skins/winter-demo.png' }],
+    window: { location: new URL('https://mallin-oi.com/community-members.html') },
+    document: { createElement: () => ({ getContext: () => ({
+      drawImage() {},
+      getImageData() { samples += 1; return { data: pixels }; },
+    }) }) },
+  });
+  assert.equal(samples, 3);
+  for (const image of images.slice(0, 2)) {
+    assert.equal(image.style.values['--people-character-height'], '136%');
+    assert.equal(image.style.values['--people-character-bottom'], '-25.5%');
+  }
+  assert.deepEqual(images[2].style.values, {});
+  for (const image of images.slice(3)) {
+    assert.equal(image.style.values['--people-character-height'], '160%');
+    assert.equal(image.style.values['--people-character-bottom'], '-30%');
+  }
 });
 
 test('member page links retain their filters and switch groups after five pages', async () => {
