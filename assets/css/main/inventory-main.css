@@ -38,13 +38,15 @@
 ========================= */
 .inventory-profile-preview {
   position: relative;
+  display: grid;
+  grid-template-rows: 1fr auto;
   isolation: isolate;
   overflow: visible;
   width: calc(100% - var(--space-32));
   max-width: 760px;
   min-height: 520px;
   margin: 0 auto var(--space-16);
-  padding: var(--space-24);
+  padding: var(--profile-card-padding);
   border: 2px solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-surface);
@@ -132,44 +134,26 @@
   }
 }
 
-.inventory-profile-preview__content {
+.inventory-profile-preview > * {
   position: relative;
   z-index: 1;
-  min-height: 472px;
 }
 
-/* profile-main.css의 .profile-character-preview 중앙정렬을 인벤토리 미리보기 안에서만 무력화 */
-.inventory-profile-preview .inventory-character-preview {
-  position: absolute;
-  left: 50%;
-  bottom: 20px;
-  width: auto;
-  margin: 0;
-  display: inline-flex;
-  transform: translateX(-50%);
+.inventory-preview-actions {
+  margin-bottom: var(--space-16);
 }
 
-.inventory-profile-preview .inventory-preview-actions {
-  position: absolute;
-  left: 50%;
-  bottom: -15px;
-  width: auto;
-  margin: 0;
-  transform: translateX(-50%);
+.inventory-profile-preview.has-profile-frame + .inventory-preview-actions {
+  margin-top: var(--space-24);
 }
 
-.inventory-profile-preview .profile-character-image {
-  width: 180px;
-}
-
-.inventory-profile-preview .profile-inventory-link {
-  white-space: nowrap;
+.inventory-profile-preview.has-profile-frame--leaf + .inventory-preview-actions {
+  margin-top: 48px;
 }
 
 .inventory-msg {
-  min-height: 1.5em;
+  align-self: start;
   margin-top: var(--space-12);
-  margin-bottom: 0;
 }
 
 /* =========================
@@ -263,28 +247,11 @@
     width: calc(100% - var(--space-16));
     max-width: 100%;
     min-height: 560px;
-    padding: 20px;
   }
 
   .inventory-profile-preview::before {
     background-image: var(--profile-bg-mobile, var(--profile-bg-desktop, none));
     background-position: center;
-  }
-
-  .inventory-profile-preview__content {
-    min-height: 520px;
-  }
-
-  .inventory-profile-preview .inventory-character-preview {
-    bottom: 40px;
-  }
-
-  .inventory-profile-preview .profile-character-image {
-    width: 120px;
-  }
-
-  .inventory-profile-preview .inventory-preview-actions {
-    bottom: -10px;
   }
 }
 

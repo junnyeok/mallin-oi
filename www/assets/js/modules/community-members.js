@@ -76,8 +76,8 @@ export function renderScene(item) {
   backdrop.className = 'people-card__backdrop';
   const background = getProfileBackgroundByItemId(item.background_item_id);
   if (background) {
-    backdrop.style.setProperty('--people-background', `url("${background.pcImagePath}")`);
-    backdrop.style.setProperty('--people-background-mobile', `url("${background.mobileImagePath || background.pcImagePath}")`);
+    backdrop.dataset.backgroundItemId = background.itemId;
+    backdrop.style.setProperty('--people-background', `url("${background.mobileImagePath || background.pcImagePath}")`);
   }
   const character = document.createElement('span');
   character.className = 'character-effect-wrap people-card__character';

@@ -45,9 +45,9 @@
       rel="stylesheet"
       href="./assets/css/components/character-effects.css"
     />
-    <link rel="stylesheet" href="./assets/css/main/profile-main.css?v=20261231-10" />
+    <link rel="stylesheet" href="./assets/css/main/profile-main.css?v=20270101-02" />
     <link rel="stylesheet" href="./assets/css/components/list-pagination.css?v=20261231-03" />
-    <link rel="stylesheet" href="./assets/css/main/inventory-main.css?layout=open&amp;v=20261231-08" />
+    <link rel="stylesheet" href="./assets/css/main/inventory-main.css?layout=open&amp;v=20270101-02" />
     <link rel="stylesheet" href="./assets/css/components/update-banner.css" />
   </head>
   <body data-page="inventory">
@@ -86,33 +86,25 @@
               class="inventory-profile-preview"
               aria-label="프로필카드 미리보기"
             >
-              <div class="inventory-profile-preview__content">
-                <div class="profile-character-preview inventory-character-preview">
-                  <span
-                    class="character-effect-wrap inventory-character-effect-anchor"
-                  >
-                    <img
-                      id="profileCharacterImage"
-                      class="profile-character-image character-effect-character"
-                      src="./images/characters/cucumber.png"
-                      alt="현재 캐릭터"
-                    />
-                  </span>
-                </div>
-
-                <div
-                  class="profile-character-actions inventory-preview-actions"
+              <p class="profile-msg inventory-msg" id="profileMsg"></p>
+              <div class="profile-character-preview">
+                <span
+                  class="character-effect-wrap inventory-character-effect-anchor"
                 >
-                  <a
-                    class="profile-inventory-link is-secondary"
-                    href="./profile.html"
-                  >
-                    내프로필로 돌아가기
-                  </a>
-                </div>
-
-                <p class="profile-msg inventory-msg" id="profileMsg"></p>
+                  <img
+                    id="profileCharacterImage"
+                    class="profile-character-image character-effect-character"
+                    src="./images/characters/cucumber.png"
+                    alt="현재 캐릭터"
+                  />
+                </span>
               </div>
+            </div>
+
+            <div class="profile-character-actions inventory-preview-actions">
+              <a class="profile-inventory-link is-secondary" href="./profile.html">
+                내프로필로 돌아가기
+              </a>
             </div>
 
             <div

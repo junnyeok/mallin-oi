@@ -67,10 +67,44 @@
 .people-view button { min-height: 40px; padding: 0 16px; border: 1px solid #d5e2c0; border-radius: 12px; background: #fff; color: #65764d; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .people-view button[aria-pressed='true'] { background: #eaffb0; border-color: #a8c865; color: #426317; }
 .people-grid[data-display='character'] .people-card__link { padding: 20px 20px 20px; }
-.people-card__scene { position: relative; isolation: isolate; display: block; width: 100%; height: 190px; border-radius: 16px; background: #f2f9e7; }
-.people-card__backdrop { position: absolute; inset: 0; border-radius: inherit; background-image: var(--people-background, linear-gradient(145deg, #f4fbe7, #dceebd)); background-size: cover; background-position: center; }
-.people-card__character.character-effect-wrap { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); width: 108px; height: 130px; z-index: 1; }
-.people-card__character > .character-effect-character { width: 100%; height: 130px; min-height: 0; min-width: 0; object-fit: contain; }
+.people-card__scene {
+  position: relative;
+  isolation: isolate;
+  display: block;
+  flex: none;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 16px;
+  background: #f2f9e7;
+}
+.people-card__backdrop {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: var(--people-background, linear-gradient(145deg, #f4fbe7, #dceebd));
+  background-size: cover;
+  background-position: center 80%;
+}
+.people-card__backdrop[data-background-item-id='BG-01'] {
+  background-position: center;
+}
+.people-card__character.character-effect-wrap {
+  position: absolute;
+  bottom: 10%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(108px, 56%);
+  height: min(130px, 66%);
+  z-index: 1;
+}
+.people-card__character > .character-effect-character {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  object-fit: contain;
+  object-position: center bottom;
+}
 .people-card__scene.has-frame::after { content: ''; position: absolute; inset: -24px; border: 48px solid transparent; border-image-source: var(--people-frame); border-image-slice: 180; border-image-width: 1; border-image-repeat: stretch; pointer-events: none; z-index: 3; }
 .people-card__scene.has-frame--rainbow, .people-card__scene.has-frame--shiny { border-radius: 24px; }
 .people-card__scene.has-frame--rainbow::after {
@@ -118,10 +152,8 @@
 @media (max-width: 600px) {
   .people-view button { font-size: 12px; padding: 0 12px; }
   .people-grid[data-display='character'] .people-card__link { padding: 16px 16px 18px; }
-  .people-card__scene { height: 156px; border-radius: 12px; }
-  .people-card__character.character-effect-wrap { width: 78px; height: 100px; bottom: 12px; }
-  .people-card__character > .character-effect-character { height: 100px; }
-  .people-card__backdrop { background-image: var(--people-background-mobile, var(--people-background, linear-gradient(145deg, #f4fbe7, #dceebd))); }
+  .people-card__scene { border-radius: 12px; }
+  .people-card__character.character-effect-wrap { width: min(78px, 56%); height: min(100px, 66%); }
   .people-card__scene.has-frame::after { inset: -18px; border-width: 36px; border-image-width: 1; }
   .people-card__scene.has-frame--rainbow, .people-card__scene.has-frame--shiny { border-radius: 18px; }
   .people-card__scene.has-frame--shiny::after {
@@ -146,13 +178,6 @@
   inset: -13px;
   border-width: 26px;
   border-image-repeat: round;
-}
-
-@media (max-width: 600px) {
-  .people-card__scene.has-frame--leaf {
-    height: auto;
-    aspect-ratio: 1;
-  }
 }
 
 .people-card__level { margin: 0 0 5px; padding: 3px 10px; border-radius: 999px; background: #eaffb0; color: #426317; font-size: 13px; font-weight: 800; }

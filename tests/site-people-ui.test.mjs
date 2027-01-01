@@ -21,7 +21,7 @@ async function run({view='today',data,error,signOut=false,display='photo',search
  let authHandler;
  const context={renderListPagination,syncListSwipe:(_list, options)=>{state.swipe=options;},
  history:{pushState:(_state,_unused,url)=>state.historyUrls.push(url),replaceState:(_state,_unused,url)=>state.historyUrls.push(url)},
- getProfileBackgroundByItemId:id=>id?{pcImagePath:'/background.png',mobileImagePath:'/background-mobile.png'}:null,getProfileFrameByItemId:id=>id?{pcImagePath:'/frame.png',mobileImagePath:'/frame-mobile.png'}:null,getCharacterEffectRenderMeta:id=>id?{itemId:id}:null,renderCharacterEffectHtml:effect=>'<effect>'+effect.itemId+'</effect>',cleanupCharacterEffects:()=>{},prepareCharacterEffects:()=>{},supabase:{auth:{onAuthStateChange:fn=>{authHandler=fn;}}},window:{location:{href:'https://mallin-oi.com/community-members.html?view='+view,origin:'https://mallin-oi.com'}},document:{querySelector:()=>root,body:{dataset:{page:'community-members'}},createElement:()=>new Element()},URL,console:{warn(){}},loadSitePeople:async(options)=>{if(error)throw error;return typeof data==='function'? data(options):data;},state};
+ getProfileBackgroundByItemId:id=>id?{itemId:id,pcImagePath:'/background.png',mobileImagePath:'/background-mobile.png'}:null,getProfileFrameByItemId:id=>id?{pcImagePath:'/frame.png',mobileImagePath:'/frame-mobile.png'}:null,getCharacterEffectRenderMeta:id=>id?{itemId:id}:null,renderCharacterEffectHtml:effect=>'<effect>'+effect.itemId+'</effect>',cleanupCharacterEffects:()=>{},prepareCharacterEffects:()=>{},supabase:{auth:{onAuthStateChange:fn=>{authHandler=fn;}}},window:{location:{href:'https://mallin-oi.com/community-members.html?view='+view,origin:'https://mallin-oi.com'}},document:{querySelector:()=>root,body:{dataset:{page:'community-members'}},createElement:()=>new Element()},URL,console:{warn(){}},loadSitePeople:async(options)=>{if(error)throw error;return typeof data==='function'? data(options):data;},state};
  await vm.runInNewContext(source+';states.set(state.root,state);loadPage(state);',context);
  if(signOut){
    const start=source.indexOf('    supabase.auth.onAuthStateChange(');
@@ -51,12 +51,13 @@ test('directory UI gates identities, clears stale counts, handles errors and ren
  const link=allowed.grid.children[0].children[0];assert.equal(link.href,'./profile.html?user=id%261');assert.equal(link.children[0].src,'./images/logo-home.png');assert.equal(link.children[1].textContent,'<script>');
 });
 
-test('decorated cards render equipped character, background, frame and animated effect together',async()=>{
+test('decorated cards use portrait backgrounds with the equipped character, frame and animated effect',async()=>{
  const state=await run({view:'members',display:'character',data:{access:'allowed',items:[{user_id:'one',nickname:'꾸민 회원',character_image_url:'/skin.png',background_item_id:'BG-06',frame_item_id:'BF-01',effect_item_id:'cha-fall-01'}],total:1}});
  const scene=state.grid.children[0].children[0].children[0];
  assert.equal(scene.className,'people-card__scene');
  assert.equal(scene.style.values['--people-frame'],'url("/frame.png")');
- assert.equal(scene.children[0].style.values['--people-background'],'url("/background.png")');
+ assert.equal(scene.children[0].dataset.backgroundItemId,'BG-06');
+ assert.equal(scene.children[0].style.values['--people-background'],'url("/background-mobile.png")');
  assert.equal(scene.children[1].children[0].src,'https://mallin-oi.com/skin.png');
  assert.match(scene.children[1].effectHtml,/cha-fall-01/);
 });
