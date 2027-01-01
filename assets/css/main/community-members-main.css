@@ -73,7 +73,8 @@
   display: block;
   flex: none;
   width: 100%;
-  aspect-ratio: 1;
+  aspect-ratio: 4 / 5;
+  margin-bottom: 6px;
   border-radius: 16px;
   background: #f2f9e7;
 }
@@ -83,19 +84,29 @@
   border-radius: inherit;
   background-image: var(--people-background, linear-gradient(145deg, #f4fbe7, #dceebd));
   background-size: cover;
-  background-position: center 80%;
+  background-position: center bottom;
 }
 .people-card__backdrop[data-background-item-id='BG-01'] {
   background-position: center;
 }
 .people-card__character.character-effect-wrap {
   position: absolute;
-  bottom: 10%;
+  bottom: 6%;
   left: 50%;
   transform: translateX(-50%);
-  width: min(108px, 56%);
-  height: min(130px, 66%);
+  width: min(108px, 48%);
+  height: min(130px, 50%);
   z-index: 1;
+}
+/* Bring the feet closer to the front edge of these backgrounds. */
+.people-card__backdrop:is([data-background-item-id='BG-03'], [data-background-item-id='BG-07'], [data-background-item-id='BG-09'])
+  + .people-card__character.character-effect-wrap {
+  bottom: 3%;
+}
+/* Leave more of the fight visible above the character in Hambucksday. */
+.people-card__backdrop[data-background-item-id='BG-09'] + .people-card__character.character-effect-wrap {
+  width: min(92px, 39%);
+  height: min(100px, 35%);
 }
 .people-card__character > .character-effect-character {
   width: 100%;
@@ -153,7 +164,6 @@
   .people-view button { font-size: 12px; padding: 0 12px; }
   .people-grid[data-display='character'] .people-card__link { padding: 16px 16px 18px; }
   .people-card__scene { border-radius: 12px; }
-  .people-card__character.character-effect-wrap { width: min(78px, 56%); height: min(100px, 66%); }
   .people-card__scene.has-frame::after { inset: -18px; border-width: 36px; border-image-width: 1; }
   .people-card__scene.has-frame--rainbow, .people-card__scene.has-frame--shiny { border-radius: 18px; }
   .people-card__scene.has-frame--shiny::after {
