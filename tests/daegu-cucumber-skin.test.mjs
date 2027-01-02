@@ -93,5 +93,5 @@ test('상품 상세·인벤토리·프로필·글·댓글·답글·피클 내역
   assert.match(profile, /previewEl.src = getPreviewImageForCharacter/);
   assert.match(post, /select\('id, equipped_character_image_url'\)/);
   assert.match(comments, /renderAuthorProfileLink\([\s\S]*characterImageUrl/);
-  assert.match(history, /pickle_ledger/);
+  assert.match(history, /\.rpc\('get_pickle_activity_history'\)/);
 });

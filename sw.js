@@ -1,6 +1,6 @@
 // sw.js
 
-const SITE_VERSION = '20270101-04';
+const SITE_VERSION = '20270102-01';
 
 const STATIC_CACHE = `mallin-static-${SITE_VERSION}`;
 const HTML_CACHE = `mallin-html-${SITE_VERSION}`;
@@ -36,7 +36,7 @@ const APP_SHELL_FILES = [
   './assets/css/components/nav.css?v=20261231-10',
   './assets/css/components/footer.css',
   './assets/css/components/search-btn.css',
-  './assets/css/components/scroll-buttons.css?v=20261231-10',
+  './assets/css/components/scroll-buttons.css?v=20270102-01',
   './assets/css/components/write-btn.css',
   './assets/css/components/write-btn.css?v=20261230-07',
   './assets/css/components/auth-links.css',

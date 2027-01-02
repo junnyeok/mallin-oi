@@ -142,7 +142,7 @@ const OPEN_MODAL_SELECTORS = [
   '.work-category-manager__modal:not([hidden])',
   '.event-category-manager__modal:not([hidden])',
   '.work-repeat__modal:not([hidden])',
-  '[role="dialog"][aria-modal="true"]:not([hidden])',
+  '[role="dialog"][aria-modal="true"]:not([hidden], #serviceMenuPanel)',
 ].join(',');
 
 let globalFloatingObserver = null;

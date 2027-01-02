@@ -104,10 +104,6 @@ function getQueryTab() {
   return ['all', 'pickle', 'post', 'comment'].includes(tab) ? tab : 'all';
 }
 
-function getItemKey(type, id) {
-  return `${type}:${Number(id)}`;
-}
-
 function getPickleReasonLabel(entry) {
   const label = String(entry?.reason_label || '').trim();
   if (label) return label;
@@ -130,16 +126,7 @@ function getPickleDescription(entry) {
   return '피클 내역이야.';
 }
 
-function parseItemKey(key) {
-  const [type, rawId] = String(key || '').split(':');
-  const id = Number(rawId);
-
-  if (!['post', 'comment'].includes(type) || !Number.isFinite(id)) return null;
-
-  return { type, id };
-}
-
-function renderPickleRow(entry) {
+function renderPickleRow(entry, selectedIds) {
   const amount = Number(entry?.amount || 0);
   const amountText = formatPickleChange(amount);
   const amountClass = amount < 0 ? 'history-row__amount--spent' : 'history-row__amount--earned';
@@ -147,41 +134,42 @@ function renderPickleRow(entry) {
   const description = getPickleDescription(entry);
 
   return `
-    <div class="history-row history-row--pickle">
-      <div class="history-row__main">
-        <div class="history-row__title">${escapeHtml(reasonLabel)}</div>
-        <div class="history-row__body">${escapeHtml(description)}</div>
-        <div class="history-row__meta">${formatDateTime(entry?.created_at)}</div>
-      </div>
-      <div class="history-row__side">
-        <span class="history-row__amount ${amountClass}">${escapeHtml(amountText)} <span>피클</span></span>
+    <div class="history-row history-row--pickle${selectedIds ? ' history-row--selectable history-row--ledger-selectable' : ''}">
+      ${renderSelectCheckbox(entry.id, selectedIds, reasonLabel)}
+      <div class="history-row__ledger">
+        <div class="history-row__main">
+          <div class="history-row__title">${escapeHtml(reasonLabel)}</div>
+          <div class="history-row__body">${escapeHtml(description)}</div>
+          <div class="history-row__meta">${formatDateTime(entry?.created_at)}</div>
+        </div>
+        <div class="history-row__side">
+          <span class="history-row__amount ${amountClass}">${escapeHtml(amountText)} <span>피클</span></span>
+        </div>
       </div>
     </div>
   `;
 }
 
-function renderSelectCheckbox(type, id, selectedKeys) {
-  const key = getItemKey(type, id);
-  const checked = selectedKeys.has(key) ? 'checked' : '';
+function renderSelectCheckbox(id, selectedIds, label) {
+  if (!selectedIds) return '';
+  const checked = selectedIds.has(String(id)) ? 'checked' : '';
 
   return `
-    <label class="history-row__check" aria-label="항목 선택">
+    <label class="history-row__check" data-list-swipe-ignore>
       <input
         type="checkbox"
-        data-history-select-item="${escapeHtml(key)}"
+        aria-label="${escapeHtml(label)} 선택"
+        data-history-select-item="${escapeHtml(id)}"
         ${checked}
       />
     </label>
   `;
 }
 
-function renderPostRow(post, selectedKeys) {
+function renderPostRow(post, selectedIds) {
   return `
-    <div
-      class="history-row history-row--selectable"
-      data-history-item-key="${escapeHtml(getItemKey('post', post.id))}"
-    >
-      ${renderSelectCheckbox('post', post.id, selectedKeys)}
+    <div class="history-row history-row--selectable">
+      ${renderSelectCheckbox(post.id, selectedIds, post.title || '게시글')}
       <a class="history-row__link" href="${post.url}">
         <div class="history-row__main">
           <div class="history-row__title">${escapeHtml(post.title)}</div>
@@ -194,7 +182,7 @@ function renderPostRow(post, selectedKeys) {
   `;
 }
 
-function renderCommentRow(comment, postMap, selectedKeys) {
+function renderCommentRow(comment, postMap, selectedIds) {
   const post = postMap.get(Number(comment.post_id));
   const postTitle = post?.title || `게시물 #${comment.post_id}`;
   const postUrl = `./post.html?id=${encodeURIComponent(comment.post_id)}`;
@@ -207,11 +195,8 @@ function renderCommentRow(comment, postMap, selectedKeys) {
     : trimCommentPreview(comment.body);
 
   return `
-    <div
-      class="history-row history-row--selectable"
-      data-history-item-key="${escapeHtml(getItemKey('comment', comment.id))}"
-    >
-      ${renderSelectCheckbox('comment', comment.id, selectedKeys)}
+    <div class="history-row history-row--selectable">
+      ${renderSelectCheckbox(comment.id, selectedIds, `${postTitle} ${isReply ? '답글' : '댓글'}`)}
       <a class="history-row__link" href="${postUrl}">
         <div class="history-row__main">
           <div class="history-row__title">
@@ -232,13 +217,12 @@ function renderCommentRow(comment, postMap, selectedKeys) {
   `;
 }
 
-async function loadPickleLedger(userId) {
+async function loadPickleActivity() {
   const { data, error } = await supabase
-    .from('pickle_ledger')
+    .rpc('get_pickle_activity_history')
     .select(
       'id, amount, reason_code, reason_label, description, source_post_id, source_comment_id, awarded_on, created_at',
     )
-    .eq('user_id', userId)
     .order('created_at', { ascending: false })
     .order('id', { ascending: false });
 
@@ -454,29 +438,6 @@ function renderSection({
   });
 }
 
-function bindSelectionEvents(containerEl, selectedKeys, updateSelectionUi) {
-  containerEl
-    ?.querySelectorAll('[data-history-select-item]')
-    .forEach((input) => {
-      input.addEventListener('click', (event) => {
-        event.stopPropagation();
-      });
-
-      input.addEventListener('change', () => {
-        const key = input.dataset.historySelectItem;
-        if (!key) return;
-
-        if (input.checked) {
-          selectedKeys.add(key);
-        } else {
-          selectedKeys.delete(key);
-        }
-
-        updateSelectionUi();
-      });
-    });
-}
-
 export async function initProfileHistory({ isNavigationCurrent = () => true } = {}) {
   if (document.body?.dataset?.page !== 'profile-history') return;
   const pageRoot = document.querySelector('main');
@@ -496,21 +457,30 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
   const resetBtn = $('historyResetBtn');
   const resultEl = $('historySearchResult');
 
-  const deleteBarEl = $('historyDeleteBar');
-  const selectedCountEl = $('historySelectedCount');
-  const deleteSelectedBtn = $('historyDeleteSelectedBtn');
-
   const pickleListEl = $('historyPickleList');
   const postListEl = $('historyPostList');
   const commentListEl = $('historyCommentList');
+  const selectionControls = Object.entries({
+    pickle: pickleListEl,
+    post: postListEl,
+    comment: commentListEl,
+  }).map(([type, list]) => ({
+    type,
+    list,
+    toggle: pageRoot.querySelector(`[data-history-select="${type}"]`),
+    actions: pageRoot.querySelector(`[data-history-selection="${type}"]`),
+    count: pageRoot.querySelector(`[data-history-selection-count="${type}"]`),
+    remove: pageRoot.querySelector(`[data-history-delete="${type}"]`),
+  }));
 
   let activeTab = getQueryTab();
-  let allPickles = [];
-  let allPosts = [];
-  let allComments = [];
+  const rows = { pickle: [], post: [], comment: [] };
   let commentPostMap = new Map();
 
-  const selectedKeys = new Set();
+  let selectionType = null;
+  let historyReady = false;
+  let isDeleting = false;
+  const selectedIds = new Set();
 
   const pageState = {
     pickle: 1,
@@ -525,10 +495,19 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
   }
 
   function updateSelectionUi() {
-    const count = selectedKeys.size;
-    if (deleteBarEl) deleteBarEl.hidden = activeTab === 'pickle' || count === 0;
-    if (selectedCountEl) selectedCountEl.textContent = `${count}개 선택됨`;
-    if (deleteSelectedBtn) deleteSelectedBtn.disabled = count === 0;
+    for (const { type, list, toggle, actions, count, remove } of selectionControls) {
+      const selecting = selectionType === type;
+      const selectionCount = selecting ? selectedIds.size : 0;
+      toggle.textContent = selecting ? '선택 취소' : '선택';
+      toggle.setAttribute('aria-expanded', String(selecting));
+      toggle.disabled = !historyReady || isDeleting;
+      actions.hidden = !selecting;
+      count.textContent = `${selectionCount}개 선택됨`;
+      remove.disabled = isDeleting || selectionCount === 0;
+      list.querySelectorAll('[data-history-select-item]').forEach((input) => {
+        input.disabled = isDeleting;
+      });
+    }
   }
 
   function getFilteredData() {
@@ -536,14 +515,14 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
     const keyword = normalizeKeyword(keywordInput?.value);
 
     const filteredPickles = filterByDate(
-      allPickles,
+      rows.pickle,
       (item) => item.created_at,
       selectedDate,
     ).filter((item) => includesKeyword([getPickleReasonLabel(item), getPickleDescription(item), item.amount], keyword));
 
     const filteredPosts = filterPostsByKeyword(
       filterByDate(
-        allPosts,
+        rows.post,
         (item) => item.createdAt || item.date,
         selectedDate,
       ),
@@ -551,7 +530,7 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
     );
 
     const filteredComments = filterCommentsByKeyword(
-      filterByDate(allComments, (item) => item.created_at, selectedDate),
+      filterByDate(rows.comment, (item) => item.created_at, selectedDate),
       commentPostMap,
       keyword,
     );
@@ -595,11 +574,12 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
       filteredPosts,
       filteredComments,
     } = getFilteredData();
+    const selectionFor = (type) => selectionType === type ? selectedIds : null;
 
     renderSection({
       listEl: pickleListEl,
       items: filteredPickles,
-      renderItem: renderPickleRow,
+      renderItem: (pickle) => renderPickleRow(pickle, selectionFor('pickle')),
       emptyText: '해당 조건의 피클 내역이 없어.',
       type: 'pickle',
       pageState,
@@ -609,7 +589,7 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
     renderSection({
       listEl: postListEl,
       items: filteredPosts,
-      renderItem: (post) => renderPostRow(post, selectedKeys),
+      renderItem: (post) => renderPostRow(post, selectionFor('post')),
       emptyText: '해당 조건의 글이 없어.',
       type: 'post',
       pageState,
@@ -620,15 +600,12 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
       listEl: commentListEl,
       items: filteredComments,
       renderItem: (comment) =>
-        renderCommentRow(comment, commentPostMap, selectedKeys),
+        renderCommentRow(comment, commentPostMap, selectionFor('comment')),
       emptyText: '해당 조건의 댓글/답글이 없어.',
       type: 'comment',
       pageState,
       onPageChange: renderAll,
     });
-
-    bindSelectionEvents(postListEl, selectedKeys, updateSelectionUi);
-    bindSelectionEvents(commentListEl, selectedKeys, updateSelectionUi);
 
     renderResultText(selectedDate, keyword);
     applyTab(activeTab);
@@ -653,73 +630,71 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
 
   async function reloadHistory() {
     const [pickles, posts, commentBundle] = await Promise.all([
-      loadPickleLedger(currentUser.id),
+      loadPickleActivity(),
       loadMyPostsByAuthorId(currentUser.id),
       loadCommentsWithPostsByAuthorId(currentUser.id),
     ]);
 
-    allPickles = pickles;
-    allPosts = posts;
-    allComments = commentBundle.comments;
+    rows.pickle = pickles;
+    rows.post = posts;
+    rows.comment = commentBundle.comments;
     commentPostMap = commentBundle.postMap;
   }
 
-  async function deleteSelectedItems() {
-    if (selectedKeys.size === 0) {
-      alert('삭제할 항목을 선택해주세요.');
-      return;
-    }
+  async function deleteSelectedItems({ type, toggle }) {
+    if (isDeleting || selectionType !== type || !selectedIds.size) return;
 
-    const ok = window.confirm(
-      '선택한 항목을 삭제할까요? 삭제 후 되돌릴 수 없습니다.',
-    );
+    const prompt = {
+      pickle: '선택한 피클 내역을 목록에서 지울까? 보유 피클과 적립·사용 합계는 그대로야.',
+      post: '선택한 게시글을 삭제할까? 삭제 후 되돌릴 수 없어.',
+      comment: '선택한 댓글·답글을 삭제할까? 삭제 후 되돌릴 수 없어.',
+    }[type];
+    if (!window.confirm(prompt)) return;
 
-    if (!ok) return;
-
-    const selected = Array.from(selectedKeys).map(parseItemKey).filter(Boolean);
-    const postIds = selected
-      .filter((item) => item.type === 'post')
-      .map((item) => item.id);
-    const commentIds = selected
-      .filter((item) => item.type === 'comment')
-      .map((item) => item.id);
-
+    const ids = new Set(selectedIds);
+    isDeleting = true;
+    updateSelectionUi();
+    let deleted = false;
+    let message;
     try {
-      if (commentIds.length) {
-        const { error } = await supabase
-          .from('post_comments')
+      const { error } = type === 'pickle'
+        ? await supabase.rpc('hide_pickle_activity_entries', { p_ledger_ids: [...ids] })
+        : await supabase.from(type === 'post' ? 'posts' : 'post_comments')
           .delete()
           .eq('author_id', currentUser.id)
-          .in('id', commentIds);
+          .in('id', [...ids]);
+      if (error) throw error;
 
-        if (error) throw error;
+      deleted = true;
+      selectedIds.clear();
+      selectionType = null;
+      rows[type] = rows[type].filter((item) => !ids.has(String(item.id)));
+      if (type === 'post') {
+        rows.comment = rows.comment.filter((item) => !ids.has(String(item.post_id)));
       }
 
-      if (postIds.length) {
-        const { error } = await supabase
-          .from('posts')
-          .delete()
-          .eq('author_id', currentUser.id)
-          .in('id', postIds);
-
-        if (error) throw error;
-      }
-
-      selectedKeys.clear();
-      resetAllPages();
-      await reloadHistory();
       if (!isCurrent()) return;
-      renderAll();
-      alert('선택한 항목을 삭제했어.');
+      await reloadHistory();
+      message = '선택한 항목을 삭제했어.';
     } catch (error) {
-      console.error('[profile-history] delete failed:', error);
-      if (isCurrent()) alert('삭제 중 오류가 발생했어. 잠시 후 다시 시도해줘.');
+      console.error('[profile-history] history update failed:', error);
+      message = deleted
+        ? '선택한 항목을 삭제했어. 최신 목록은 페이지를 새로고침해서 확인해줘.'
+        : '삭제 중 오류가 발생했어. 잠시 후 다시 시도해줘.';
+    } finally {
+      isDeleting = false;
     }
+
+    if (!isCurrent()) return;
+    renderAll();
+    if (deleted && (activeTab === 'all' || activeTab === type)) toggle.focus({ preventScroll: true });
+    window.alert(message);
   }
 
   try {
     await Promise.all([walletReady, reloadHistory()]);
     if (!isCurrent()) return;
+    historyReady = true;
     renderAll();
     acknowledgeRelatedPage({ page: 'announcement', actionUrl: '/profile-history.html' }, pageRoot, isCurrent);
   } catch (error) {
@@ -751,42 +726,54 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
     return;
   }
 
-  searchBtn?.addEventListener('click', () => {
+  function applySearch() {
+    selectedIds.clear();
     resetAllPages();
     renderAll();
-  });
+  }
+
+  searchBtn?.addEventListener('click', applySearch);
 
   keywordInput?.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter') return;
 
     event.preventDefault();
-    resetAllPages();
-    renderAll();
+    applySearch();
   });
 
   resetBtn?.addEventListener('click', () => {
     if (dateInput) dateInput.value = '';
     if (keywordInput) keywordInput.value = '';
 
-    selectedKeys.clear();
-    resetAllPages();
-    renderAll();
+    applySearch();
   });
 
-  dateInput?.addEventListener('change', () => {
-    resetAllPages();
-    renderAll();
-  });
+  dateInput?.addEventListener('change', applySearch);
 
-  deleteSelectedBtn?.addEventListener('click', deleteSelectedItems);
+  for (const controls of selectionControls) {
+    const { type, toggle, remove, list } = controls;
+    toggle.addEventListener('click', () => {
+      if (isDeleting) return;
+      selectionType = selectionType === type ? null : type;
+      selectedIds.clear();
+      renderAll();
+    });
+    remove.addEventListener('click', () => deleteSelectedItems(controls));
+    list.addEventListener('change', ({ target }) => {
+      const id = target.dataset.historySelectItem;
+      if (!id || isDeleting || selectionType !== type) return;
+      if (target.checked) selectedIds.add(id);
+      else selectedIds.delete(id);
+      updateSelectionUi();
+    });
+  }
 
   document.querySelectorAll('[data-history-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       activeTab = btn.dataset.historyTab || 'all';
 
-      selectedKeys.clear();
-      resetAllPages();
-      renderAll();
+      selectionType = null;
+      applySearch();
     });
   });
 }

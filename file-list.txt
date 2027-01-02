@@ -2223,3 +2223,6 @@
 ./images/BGM/Slow Brew.png
 ./supabase-SQLEditor/20261231-slow-brew-bgm.sql
 ./supabase/migrations/20261231110500_slow_brew_bgm.sql
+./supabase-SQLEditor/20270102-pickle-activity-history.sql
+./supabase/migrations/20270102000000_pickle_activity_history.sql
+./tests/pickle-activity-history-sql.test.mjs

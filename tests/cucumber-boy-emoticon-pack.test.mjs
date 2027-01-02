@@ -145,5 +145,5 @@ test('구매 SQL은 391피클 차감·10종 즉시 지급·구매 내역 기록�
     migrationSql,
     /grant execute on function public\.purchase_store_item\(text\) to authenticated;/,
   );
-  assert.match(historySource, /\.from\('pickle_ledger'\)/);
+  assert.match(historySource, /\.rpc\('get_pickle_activity_history'\)/);
 });
