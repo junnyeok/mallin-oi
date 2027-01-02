@@ -106,7 +106,7 @@ test('기존 인벤토리 장착·소유 검사·반응형 프로필 배경·피
   assert.match(css,/background-image: var\(--profile-bg-desktop, none\)/);
   assert.match(css,/background-image: var\(--profile-bg-mobile, var\(--profile-bg-desktop, none\)\)/);
   assert.match(inventoryCss,/--profile-bg-mobile/);
-  assert.match(history,/pickle_ledger/);
+  assert.match(history,/\.rpc\('get_pickle_activity_history'\)/);
 });
 
 test('구매 SQL 네 관리 지점에 가격·지급·우회 금지·원자적 원장이 일치한다', async () => {

@@ -281,7 +281,6 @@ body.has-site-bottom-nav > .page {
   text-align: center;
 }
 
-body.service-menu-open .site-bottom-nav,
 body.has-global-floating-modal .site-bottom-nav,
 .site-bottom-nav.is-keyboard-open {
   visibility: hidden;

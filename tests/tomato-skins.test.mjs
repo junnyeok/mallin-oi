@@ -185,5 +185,5 @@ test('기존 프로필·인벤토리·글·댓글·답글·내역의 공통 표�
   assert.match(post, /select\('id, equipped_character_image_url'\)/);
   assert.match(comments, /profile_image_url, equipped_character_image_url/);
   assert.match(comments, /renderAuthorProfileLink\([\s\S]*characterImageUrl/);
-  assert.match(history, /pickle_ledger/);
+  assert.match(history, /\.rpc\('get_pickle_activity_history'\)/);
 });

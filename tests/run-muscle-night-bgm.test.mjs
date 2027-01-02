@@ -168,7 +168,7 @@ test('상점 미리듣기·BGM 복원·인벤토리·대표 BGM·구매 내역�
   assert.match(featuredSql, /usi\.item_id = v_item_id/);
   assert.match(featuredSql, /usi\.item_category = 'bgm'/);
   assert.doesNotMatch(featuredSql, /bgm-cucumbergirl-02|bgm-grilledegg-02/);
-  assert.match(historyJs, /\.from\('pickle_ledger'\)/);
+  assert.match(historyJs, /\.rpc\('get_pickle_activity_history'\)/);
   assert.match(historyJs, /const amountText = formatPickleChange\(amount\)/);
   assert.match(historyJs, /\$\{escapeHtml\(amountText\)\} <span>피클<\/span>/);
 });

@@ -278,18 +278,6 @@
   line-height: 1.5;
 }
 
-.history-delete-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  border: 1px solid #e8c9c6;
-  border-radius: 14px;
-  background: var(--color-danger-bg);
-}
-
-.history-delete-bar__info { color: var(--color-danger); font-size: 13px; font-weight: 700; }
 .history-btn--danger { border-color: #d9a29d; color: var(--color-danger); }
 .history-btn--danger:hover:not(:disabled) { border-color: var(--color-danger); }
 
@@ -300,6 +288,10 @@
 .history-section.is-hidden { display: none; }
 
 .history-section__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 10px;
   margin-bottom: 12px;
 }
 
@@ -309,6 +301,17 @@
   font-weight: 800;
   letter-spacing: -0.025em;
 }
+
+.history-section__actions,
+.history-section__selection {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.history-section__actions .history-btn { padding-inline: 10px; }
+.history-section__selection { color: var(--color-text-sub); font-size: 12px; font-weight: 700; }
+.history-section__selection[hidden] { display: none; }
 
 .history-reward-guide {
   margin-bottom: 12px;
@@ -389,6 +392,15 @@
 
 .history-row--selectable { align-items: stretch; gap: 0; padding: 0; overflow: hidden; }
 .history-row--selectable:has(input:checked) { border-color: var(--color-primary); background: #fbfdf4; }
+.history-row__ledger {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex: 1;
+  gap: 10px;
+  min-width: 0;
+}
+.history-row--ledger-selectable .history-row__ledger { padding: 13px 0 13px 8px; }
 .history-row__check {
   display: flex;
   align-items: center;
@@ -471,10 +483,16 @@
   .history-section__title { font-size: 17px; }
   .history-row { padding: 11px 0; }
   .history-row--selectable { padding: 0; }
+  .history-row--ledger-selectable .history-row__ledger { padding: 11px 0 11px 10px; }
   .history-row__link { flex-direction: column; gap: 5px; padding: 11px 10px; }
   .history-row__link .history-row__meta { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 6px; }
   .history-row__amount { font-size: 15px; }
   .history-row__check { flex-basis: 36px; width: 36px; }
+}
+
+@media (max-width: 380px) {
+  .history-section__actions { display: contents; }
+  .history-section__selection { grid-column: 1 / -1; justify-self: end; }
 }
 
 @media (max-width: 350px) {
