@@ -77,7 +77,6 @@
 }
 
 .history-hero__store-link:hover {
-  border-color: var(--color-primary);
   background: var(--history-soft);
 }
 
@@ -240,10 +239,14 @@
   padding: 0;
 }
 
-.history-search__field input:focus {
+:where(:root:not([data-site-focus-input='pointer'])) .history-search__field input:focus-visible {
   border-color: var(--color-primary);
   outline: 2px solid color-mix(in srgb, var(--color-primary) 30%, transparent);
   outline-offset: 0;
+}
+
+:root[data-site-focus-input='pointer'] .history-search__field input:focus {
+  outline: none;
 }
 
 .history-search__actions {
@@ -265,10 +268,10 @@
   font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .history-btn--primary { border-color: var(--color-primary); background: var(--color-primary); color: #25370f; }
-.history-btn:hover:not(:disabled) { border-color: var(--color-primary); }
 .history-btn:disabled { opacity: .45; cursor: not-allowed; }
 
 .history-search__result {
@@ -279,7 +282,6 @@
 }
 
 .history-btn--danger { border-color: #d9a29d; color: var(--color-danger); }
-.history-btn--danger:hover:not(:disabled) { border-color: var(--color-danger); }
 
 .history-section {
   padding: 4px 0 0;
@@ -302,16 +304,15 @@
   letter-spacing: -0.025em;
 }
 
-.history-section__actions,
-.history-section__selection {
+.history-section__actions {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
 .history-section__actions .history-btn { padding-inline: 10px; }
-.history-section__selection { color: var(--color-text-sub); font-size: 12px; font-weight: 700; }
-.history-section__selection[hidden] { display: none; }
+.history-section__count { color: var(--color-text-sub); font-size: 12px; font-weight: 700; }
+.history-section__count:empty { position: absolute; }
 
 .history-reward-guide {
   margin-bottom: 12px;
@@ -488,11 +489,6 @@
   .history-row__link .history-row__meta { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 6px; }
   .history-row__amount { font-size: 15px; }
   .history-row__check { flex-basis: 36px; width: 36px; }
-}
-
-@media (max-width: 380px) {
-  .history-section__actions { display: contents; }
-  .history-section__selection { grid-column: 1 / -1; justify-self: end; }
 }
 
 @media (max-width: 350px) {

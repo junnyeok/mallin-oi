@@ -467,10 +467,8 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
   }).map(([type, list]) => ({
     type,
     list,
-    toggle: pageRoot.querySelector(`[data-history-select="${type}"]`),
-    actions: pageRoot.querySelector(`[data-history-selection="${type}"]`),
+    button: pageRoot.querySelector(`[data-history-select="${type}"]`),
     count: pageRoot.querySelector(`[data-history-selection-count="${type}"]`),
-    remove: pageRoot.querySelector(`[data-history-delete="${type}"]`),
   }));
 
   let activeTab = getQueryTab();
@@ -495,15 +493,15 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
   }
 
   function updateSelectionUi() {
-    for (const { type, list, toggle, actions, count, remove } of selectionControls) {
+    for (const { type, list, button, count } of selectionControls) {
       const selecting = selectionType === type;
       const selectionCount = selecting ? selectedIds.size : 0;
-      toggle.textContent = selecting ? '선택 취소' : '선택';
-      toggle.setAttribute('aria-expanded', String(selecting));
-      toggle.disabled = !historyReady || isDeleting;
-      actions.hidden = !selecting;
-      count.textContent = `${selectionCount}개 선택됨`;
-      remove.disabled = isDeleting || selectionCount === 0;
+      const canDelete = selectionCount > 0;
+      button.textContent = canDelete ? '선택 삭제' : selecting ? '선택 취소' : '선택';
+      button.classList.toggle('history-btn--danger', canDelete);
+      button.setAttribute('aria-expanded', String(selecting));
+      button.disabled = !historyReady || isDeleting;
+      count.textContent = canDelete ? `${selectionCount}개 선택됨` : '';
       list.querySelectorAll('[data-history-select-item]').forEach((input) => {
         input.disabled = isDeleting;
       });
@@ -641,7 +639,7 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
     commentPostMap = commentBundle.postMap;
   }
 
-  async function deleteSelectedItems({ type, toggle }) {
+  async function deleteSelectedItems({ type, button }) {
     if (isDeleting || selectionType !== type || !selectedIds.size) return;
 
     const prompt = {
@@ -687,7 +685,7 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
 
     if (!isCurrent()) return;
     renderAll();
-    if (deleted && (activeTab === 'all' || activeTab === type)) toggle.focus({ preventScroll: true });
+    if (deleted && (activeTab === 'all' || activeTab === type)) button.focus({ preventScroll: true });
     window.alert(message);
   }
 
@@ -751,14 +749,17 @@ export async function initProfileHistory({ isNavigationCurrent = () => true } = 
   dateInput?.addEventListener('change', applySearch);
 
   for (const controls of selectionControls) {
-    const { type, toggle, remove, list } = controls;
-    toggle.addEventListener('click', () => {
+    const { type, button, list } = controls;
+    button.addEventListener('click', () => {
       if (isDeleting) return;
+      if (selectionType === type && selectedIds.size) {
+        void deleteSelectedItems(controls);
+        return;
+      }
       selectionType = selectionType === type ? null : type;
       selectedIds.clear();
       renderAll();
     });
-    remove.addEventListener('click', () => deleteSelectedItems(controls));
     list.addEventListener('change', ({ target }) => {
       const id = target.dataset.historySelectItem;
       if (!id || isDeleting || selectionType !== type) return;

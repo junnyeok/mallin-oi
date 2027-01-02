@@ -19,6 +19,11 @@
   z-index: 40;
 }
 
+/* Raise the drawer's stacking context above the bottom navigation. */
+body.service-menu-open .site-header--community .header-actions--corner {
+  z-index: 1100;
+}
+
 /* 공통 버튼 */
 .write-btn {
   position: relative;

@@ -36,11 +36,11 @@
     <link rel="stylesheet" href="./assets/css/components/footer.css" />
     <link rel="stylesheet" href="./assets/css/components/search-btn.css" />
     <link rel="stylesheet" href="./assets/css/components/scroll-buttons.css?v=20270102-01" />
-    <link rel="stylesheet" href="./assets/css/components/write-btn.css?v=20261230-07" />
+    <link rel="stylesheet" href="./assets/css/components/write-btn.css?v=20270102-02" />
     <link rel="stylesheet" href="./assets/css/components/auth-links.css" />
     <link rel="stylesheet" href="./assets/css/components/update-banner.css" />
     <link rel="stylesheet" href="./assets/css/components/list-pagination.css?v=20261231-03" />
-    <link rel="stylesheet" href="./assets/css/main/profile-history-main.css?v=20270102-01" />
+    <link rel="stylesheet" href="./assets/css/main/profile-history-main.css?v=20270102-02" />
   </head>
   <body class="theme-home" data-page="profile-history">
     <div class="page">
@@ -109,11 +109,8 @@
             <div class="history-section__head">
               <h2 class="history-section__title" id="historyPickleTitle">피클 내역</h2>
               <div class="history-section__actions">
+                <span class="history-section__count" data-history-selection-count="pickle" aria-live="polite"></span>
                 <button type="button" class="history-btn" data-history-select="pickle" aria-expanded="false" aria-controls="historyPickleList" aria-describedby="historyPickleTitle">선택</button>
-                <div class="history-section__selection" data-history-selection="pickle" hidden>
-                  <span data-history-selection-count="pickle" aria-live="polite">0개 선택됨</span>
-                  <button type="button" class="history-btn history-btn--danger" data-history-delete="pickle" disabled>선택 삭제</button>
-                </div>
               </div>
             </div>
             <details class="history-reward-guide">
@@ -151,11 +148,8 @@
             <div class="history-section__head">
               <h2 class="history-section__title" id="historyPostTitle">내가 쓴 글</h2>
               <div class="history-section__actions">
+                <span class="history-section__count" data-history-selection-count="post" aria-live="polite"></span>
                 <button type="button" class="history-btn" data-history-select="post" aria-expanded="false" aria-controls="historyPostList" aria-describedby="historyPostTitle">선택</button>
-                <div class="history-section__selection" data-history-selection="post" hidden>
-                  <span data-history-selection-count="post" aria-live="polite">0개 선택됨</span>
-                  <button type="button" class="history-btn history-btn--danger" data-history-delete="post" disabled>선택 삭제</button>
-                </div>
               </div>
             </div>
             <div id="historyPostList" class="history-list"><p class="history-empty">글 내역을 불러오는 중이야.</p></div>
@@ -165,11 +159,8 @@
             <div class="history-section__head">
               <h2 class="history-section__title" id="historyCommentTitle">내가 쓴 댓글·답글</h2>
               <div class="history-section__actions">
+                <span class="history-section__count" data-history-selection-count="comment" aria-live="polite"></span>
                 <button type="button" class="history-btn" data-history-select="comment" aria-expanded="false" aria-controls="historyCommentList" aria-describedby="historyCommentTitle">선택</button>
-                <div class="history-section__selection" data-history-selection="comment" hidden>
-                  <span data-history-selection-count="comment" aria-live="polite">0개 선택됨</span>
-                  <button type="button" class="history-btn history-btn--danger" data-history-delete="comment" disabled>선택 삭제</button>
-                </div>
               </div>
             </div>
             <div id="historyCommentList" class="history-list"><p class="history-empty">댓글 내역을 불러오는 중이야.</p></div>
